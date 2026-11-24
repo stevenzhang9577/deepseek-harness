@@ -97,6 +97,7 @@
     { "path": "./packages/experimental/session-inspector" },
     { "path": "./packages/experimental/client-ui-forge/tsconfig.client.json" },
     { "path": "./packages/experimental/research-workspace/tsconfig.client.json" },
+    { "path": "./packages/experimental/superagent/tsconfig.client.json" },
     { "path": "./packages/client/config" },
     { "path": "./packages/client/hmr/tsconfig.client.json" },
     { "path": "./packages/client/connection/tsconfig.client.json" },

@@ -471,6 +471,17 @@ export class PermissionPresetService extends TypertRemoteService {
     this.apply(session, name, (policy) => { setApprovalPolicy(session, policy) })
   }
 
+  /**
+   * Pin explicit permissions for a service-managed Session. Reapplying an existing override appends nothing.
+   * @param session - the Session the service manages.
+   * @param spec - the required sandbox mode and approval policy.
+   */
+  setOverrides(session: Session, spec: Pick<PresetSpec, 'sandbox' | 'approval'>): void {
+    const knobs = this.permissionState(session)
+    if (knobs.sandbox !== spec.sandbox) setSandboxMode(session, spec.sandbox)
+    if (knobs.approval !== spec.approval) setApprovalPolicy(session, spec.approval)
+  }
+
   /** Apply one preset through its durable identity and canonical knob setters. */
   private apply(session: Session, name: string, setApproval: (policy: ApprovalPolicy) => void): void {
     const spec = this.resolve(name)

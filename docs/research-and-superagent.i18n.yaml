@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for research-and-superagent.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/research-and-superagent.md
+/research-and-superagent-in-deepseek-harness:
+  en: 5e2df9e2e102d8ff
+  zh: b8e41014036998a7
+/research-and-superagent-in-deepseek-harness/summary:
+  en: cac56c1db0268014
+  zh: 8f20a859e5fea8b3
+/research-and-superagent-in-deepseek-harness/table-of-contents:
+  en: 7602cf10fe3d9fa7
+  zh: 02d4bb5c7589ae5f
+/research-and-superagent-in-deepseek-harness/what-each-plugin-owns:
+  en: 6a8d86176bbec922
+  zh: 87d265ac771e48d1
+/research-and-superagent-in-deepseek-harness/porting-decisions:
+  en: 5b3379796c31c1ef
+  zh: b5dc9d9e883f0c42
+/research-and-superagent-in-deepseek-harness/validation-scope:
+  en: f0538b3ec29c978b
+  zh: 6def555d7098bbd0

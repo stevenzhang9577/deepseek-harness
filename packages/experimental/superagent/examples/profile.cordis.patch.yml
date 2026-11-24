@@ -1,0 +1,11 @@
+# Home profile patch. Replace the example state directory before starting the profile.
+- id: webserver
+  config:
+    host: 127.0.0.1
+    port: 3082
+- id: dsh-superagent
+  config:
+    stateDir: /absolute/path/to/superagent-state
+    workerPermissionMode: workspace-write
+    enableFeishu: false
+    governedMergeReviewers: []

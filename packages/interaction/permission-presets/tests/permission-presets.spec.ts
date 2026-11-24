@@ -87,6 +87,22 @@ describe('permission preset fold', () => {
 })
 
 describe('PermissionPresetService', () => {
+  it('pins service-managed overrides once while preserving the selected preset record', async () => {
+    const ctx = await mounted()
+    const session = freshSession('managed-session')
+    session.append('permission/preset', { preset: 'workspace-write' })
+    const spec = { sandbox: 'read-only', approval: 'never' } as const
+    ctx.permissionPresets.setOverrides(session, spec)
+    ctx.permissionPresets.setOverrides(session, spec)
+    expect(session.snapshotEvents().filter(event =>
+      event.type === 'permission/preset' || event.type === 'sandbox/mode' || event.type === 'approval/policy',
+    ).map(event => [event.type, event.data])).toEqual([
+      ['permission/preset', { preset: 'workspace-write' }],
+      ['sandbox/mode', { mode: 'read-only' }],
+      ['approval/policy', { policy: 'never' }],
+    ])
+  })
+
   it('does not activate without the required projection registry', async () => {
     const ctx = await mounted({ projection: false })
     expect(ctx.get('permissionPresets')).toBeUndefined()

@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/superagent/README.md
+/:
+  en: 406de75be4719db9
+  zh: 867aae174eaaec7f
+/deepseek-ai-dsh-superagent:
+  en: 80d6f04797d9a9f7
+  zh: 4dd921fd22e5139a
+/deepseek-ai-dsh-superagent/summary:
+  en: 41eea41de86f26c6
+  zh: dce8982acef1bea4
+/deepseek-ai-dsh-superagent/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 63c9283e44a362f7
+/deepseek-ai-dsh-superagent/use-this-package:
+  en: 11fd1a01fbbfe59d
+  zh: d61ea20ea574bad6
+/deepseek-ai-dsh-superagent/understand-the-implementation:
+  en: 078a364ee98792fd
+  zh: 7c802276636f9f1a
+/deepseek-ai-dsh-superagent/further-exploration:
+  en: 955c6d153c9cf084
+  zh: 86be6ca0c3e1ec61
+/deepseek-ai-dsh-superagent/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-superagent/model-experience/router-and-worker-sessions:
+  en: 75d352ecb85c7300
+  zh: 682bc3b0e3e4769a
+/deepseek-ai-dsh-superagent/model-experience/router-and-worker-sessions/what-the-model-sees:
+  en: 2bd7970b59238d23
+  zh: 4c4d5bda992fd8cb
+/deepseek-ai-dsh-superagent/model-experience/router-and-worker-sessions/token-effect:
+  en: f6b0b3e1ea87a6db
+  zh: cee0d82ef59b3c77
+/deepseek-ai-dsh-superagent/model-experience/router-and-worker-sessions/kv-cache-effect:
+  en: db6f2565ce46902b
+  zh: 82f269c16fae0c8c
+/deepseek-ai-dsh-superagent/known-limitations-and-deferred-work:
+  en: 6380a48c6efb2919
+  zh: cf7b306ef7707892
+/deepseek-ai-dsh-superagent/known-limitations-and-deferred-work/dev-note:
+  en: 5a9dc692bf1fe25c
+  zh: 3ba81944716cbd50
