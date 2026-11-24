@@ -14,6 +14,8 @@ import type { ZoomLabels, ZoomPreference } from '../zoom/types.ts'
 import type {} from './locales.ts'
 import css from './PdfBody.module.css'
 
+export { openPdf, renderPdfPage }
+
 /** A record's viewing preferences survive body unmounts and leave with the tab. */
 export interface PdfBodyInjected {
   /**

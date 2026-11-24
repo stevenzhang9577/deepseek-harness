@@ -1,0 +1,42 @@
+{
+  "paper": "Fixed limits",
+  "tldr": "这项研究限制了每次检索的记忆条数，并单独记录各组输入 token。",
+  "coverage": "fulltext",
+  "coveredPages": [
+    1,
+    2
+  ],
+  "totalPages": 2,
+  "sections": [
+    {
+      "title": "研究背景与动机",
+      "text": "比较检索时需要说明预算的单位。",
+      "evidence": []
+    },
+    {
+      "title": "方法",
+      "text": "每次检索最多返回五条记忆。",
+      "evidence": [
+        {
+          "page": 1,
+          "quote": "At most five memories."
+        }
+      ]
+    },
+    {
+      "title": "实验与结果",
+      "text": "作者记录了各组的输入 token 数。",
+      "evidence": [
+        {
+          "page": 2,
+          "quote": "Each group logs input tokens."
+        }
+      ]
+    },
+    {
+      "title": "讨论与可借鉴点",
+      "text": "相同的条数上限不能说明实际输入长度相等。",
+      "evidence": []
+    }
+  ]
+}

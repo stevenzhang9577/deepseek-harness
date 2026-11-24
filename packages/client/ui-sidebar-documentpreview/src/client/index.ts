@@ -55,10 +55,18 @@ export type { TextPage, TextState, TextStore, TextTabState } from './store.ts'
 export type { DocumentContent, DocumentPreviewProps, DocumentTextPage } from './document/contract.ts'
 export type { DocumentLoadMode, DocumentPreviewDefinition } from './document/registry.ts'
 
+/** Lazily loaded operations for rendering complete PDF bytes. */
+export type PdfRenderer = Pick<typeof import('./pdf/pdf.tsx'), 'openPdf' | 'renderPdfPage'>
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** File-extension renderer registrations, independent from their keyed document bodies. */
     documentPreviews: DocumentPreviewRegistry
+    /** Load the shared PDF worker and page renderer on demand. */
+    pdfRenderer: {
+      /** @returns Document loading and page rendering operations. */
+      load: () => Promise<PdfRenderer>
+    }
   }
 }
 
@@ -99,6 +107,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
   const previews = new DocumentPreviewRegistry()
   const disposePreviews = ctx.reflect.provide('documentPreviews', previews)
   ctx.effect(() => disposePreviews)
+  ctx.effect(() => ctx.reflect.provide('pdfRenderer', { load: () => import('./pdf/pdf.tsx') }))
   ctx.effect(() => ctx.sidebarRightTabs.register(textDefinition()), 'ui-sidebar-documentpreview: text type')
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-sidebar-documentpreview: dictionaries')
 

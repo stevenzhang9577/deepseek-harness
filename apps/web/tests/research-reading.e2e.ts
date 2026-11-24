@@ -1,0 +1,150 @@
+/** A reading summary records its exact request in the active Session and is read back through the Web protocol. */
+
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { z } from 'zod'
+import { expect, it, vi } from 'vitest'
+import { SESSION_FORMAT_VERSION, SessionId, pluginRecordOf } from '@deepseek-ai/dsh-session'
+import { createZoteroFixture, pdfDocument } from '../../../packages/experimental/research-workspace/tests/fixtures/zotero.ts'
+import {
+  assertFixtureInventory, compareOrRefreshGolden, launchWebScaffold, readPersistedEvents, webSnapshotMode, type WebScaffold,
+} from './scaffold.ts'
+
+const directory = fileURLToPath(new URL('../../../snapshots/web/research-reading', import.meta.url))
+const bundle = fileURLToPath(new URL('../../../packages/experimental/research-workspace', import.meta.url))
+const fixtureName = `session.v${SESSION_FORMAT_VERSION}.jsonl`
+const title = 'Fixed limits'
+const cap = 'At most five memories.'
+const logged = 'Each group logs input tokens.'
+
+const id = z.object({ id: z.string() })
+const paper = id.extend({ title: z.string() })
+const evidence = z.object({ paperId: z.string(), versionId: z.string(), page: z.number(), quote: z.string() })
+const reading = z.object({
+  paper,
+  summaries: z.array(z.object({
+    versionId: z.string(),
+    tldr: z.string(),
+    coverage: z.string(),
+    coveredPages: z.array(z.number()),
+    totalPages: z.number(),
+    sections: z.array(z.object({ title: z.string(), text: z.string(), evidence: z.array(evidence) })),
+  })),
+})
+
+async function requestRemote(scaffold: WebScaffold, method: string, args: object): Promise<Response> {
+  const response = await scaffold.hostFetch(`/api/${method}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ type: 'client-request', rpcId: method, method, payload: { args } }),
+  })
+  expect(response.status).toBe(200)
+  return response
+}
+
+async function remote<T>(scaffold: WebScaffold, method: string, args: object, value: z.ZodType<T>): Promise<T> {
+  const response = await requestRemote(scaffold, method, args)
+  const result = z.object({ result: z.discriminatedUnion('ok', [
+    z.object({ ok: z.literal(true), value }),
+    z.object({ ok: z.literal(false), error: z.object({ message: z.string() }) }),
+  ]) }).parse(await response.json()).result
+  if (!result.ok) throw new Error(`${method}: ${result.error.message}`)
+  return result.value
+}
+
+it.skipIf(webSnapshotMode() === 'record')('replays a research summary without adding an assistant turn', async () => {
+  const zotero = createZoteroFixture()
+  const fetch = globalThis.fetch.bind(globalThis)
+  const intercept = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    return url.origin === 'http://127.0.0.1:23119' ? zotero.fetch(input, init) : fetch(input, init)
+  })
+  let scaffold: WebScaffold | undefined
+  try {
+    const web = await launchWebScaffold({
+      profile: { packages: [{ dir: bundle, enabled: true }], hmr: false },
+      replayFixture: join(directory, fixtureName),
+      replayOverride: join(directory, 'replay.override.json'),
+      compareReplaySession: true,
+    })
+    scaffold = web
+    // The attachment lives outside the scenario workspace just as a normal Zotero original does.
+    const pdfPath = join(web.harnessHome, 'original.pdf')
+    const originalPdf = pdfDocument(cap, logged)
+    await writeFile(pdfPath, originalPdf)
+    zotero.useAttachmentUrl(pathToFileURL(pdfPath).href)
+
+    const { sessionId } = await remote(web, 'session/create', {
+      request: { cwd: web.workspaceCwd },
+    }, z.object({ sessionId: z.string().transform(SessionId) }))
+    const active = web.ctx.agents.get(sessionId)
+    if (active === undefined) throw new Error('The selected research Session has no Agent.')
+    const originalMessages = active.session.deriveMessages()
+    const [collection] = await remote(web, 'researchWorkspace/collections', {}, z.array(id))
+    if (collection === undefined) throw new Error('The Zotero fixture has no collection.')
+    const synced = await remote(web, 'researchWorkspace/sync', { collectionId: collection.id }, z.object({ papers: z.array(paper) }))
+    const selected = synced.papers.find(item => item.title === title)
+    if (selected === undefined) throw new Error('The synchronized Zotero collection has no selected paper.')
+    const job = await remote(web, 'researchWorkspace/summarize', {
+      input: { paperIds: [selected.id], sessionId },
+    }, id)
+    await expect.poll(async () => {
+      const status = await remote(web, 'researchWorkspace/job', { jobId: job.id }, z.object({
+        status: z.string(), items: z.array(z.object({ errorCode: z.string().optional() })),
+      }))
+      if (status.status === 'failed') throw new Error(`Research generation failed: ${JSON.stringify(status.items)}`)
+      return status.status
+    }, { timeout: 15_000 }).toBe('completed')
+
+    const result = await remote(web, 'researchWorkspace/read', { paperId: selected.id }, reading)
+    const summary = result.summaries[0]
+    if (summary === undefined) throw new Error('The reading view has no summary.')
+    expect(summary.coverage).toBe('fulltext')
+    expect(summary.coveredPages).toEqual([1, 2])
+    const citation = summary.sections[2]?.evidence[0]
+    expect(citation).toEqual({ paperId: selected.id, versionId: summary.versionId, page: 2, quote: logged })
+    if (citation === undefined) throw new Error('The summary has no citation to open.')
+    const original = await remote(web, 'researchWorkspace/source', {
+      paperId: citation.paperId, versionId: citation.versionId,
+    }, z.object({ pages: z.array(z.object({ page: z.number(), text: z.string() })) }))
+    expect(original.pages.find(page => page.page === citation.page)?.text).toBe(citation.quote)
+    const response = await requestRemote(web, 'researchWorkspace/pdf', {
+      ref: { paperId: citation.paperId, versionId: citation.versionId },
+    })
+    const pdf = await response.formData()
+    const metadata = z.object({
+      result: z.object({ ok: z.literal(true), value: z.object({ data: z.null() }) }),
+      attachments: z.tuple([z.object({ path: z.tuple([z.literal('data')]), codec: z.literal('bytes'), part: z.string() })]),
+    }).parse(JSON.parse(z.string().parse(pdf.get('metadata'))))
+    const part = pdf.get(metadata.attachments[0].part)
+    if (!(part instanceof Blob)) throw new Error('The PDF response has no binary part.')
+    expect(Buffer.from(await part.arrayBuffer())).toEqual(originalPdf)
+
+    const audit = (await readPersistedEvents(web, sessionId)).flatMap((event) => {
+      const entry = pluginRecordOf(event)
+      return entry?.type.startsWith('plugin:research-workspace/') ? [entry] : []
+    })
+    expect(audit.map(entry => entry.type)).toEqual(['plugin:research-workspace/request', 'plugin:research-workspace/result'])
+    expect(audit[1]?.data).toHaveProperty('requestSeq', audit[0]?.seq)
+    expect(active.session.deriveMessages()).toEqual(originalMessages)
+    const { versionId: _versionId, ...snapshot } = summary
+    await compareOrRefreshGolden(join(directory, 'reading.expected.json'), JSON.stringify({
+      paper: result.paper.title,
+      ...snapshot,
+      sections: summary.sections.map(section => ({
+        ...section,
+        evidence: section.evidence.map(ref => ({ page: ref.page, quote: ref.quote })),
+      })),
+    }, null, 2), web.mode)
+  } finally {
+    try {
+      await scaffold?.close()
+    } finally {
+      intercept.mockRestore()
+    }
+  }
+  if (webSnapshotMode() === 'replay') await assertFixtureInventory(directory, [
+    fixtureName, 'reading.expected.json', 'replay.override.json',
+  ])
+}, 90_000)
