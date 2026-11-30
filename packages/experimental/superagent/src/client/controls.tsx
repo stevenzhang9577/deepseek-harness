@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent,
   type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { IconCopyOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconCopyOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 const cx = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ')
 

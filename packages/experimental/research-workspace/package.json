@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-research-workspace",
-  "version": "0.2.3-alpha.2",
+  "version": "0.2.3-alpha.3",
   "description": "Zotero literature, source-linked reading and research proposals in DeepSeek Harness",
   "publishConfig": {
     "access": "public"
@@ -110,8 +110,8 @@
     "@deepseek-ai/dsh-typert-registry": "workspace:*",
     "@deepseek-ai/dsh-util-text-search": "workspace:*",
     "@deepseek-ai/dsh-web": "workspace:*",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "files": [
     "locale/*.json",

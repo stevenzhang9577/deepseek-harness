@@ -1,7 +1,7 @@
 /** Browse one synchronized collection and select papers for research or enrichment. */
 
 import { useMemo, useState, type ReactNode } from 'react'
-import { Button, Checkbox, FileTypeIcon, IconSearchOutlineRegular, Input, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Checkbox, FileTypeIcon, IconSearchOutlineRegular, Input, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { CollectionId, LibraryPaper, LibraryView as LibrarySnapshot, PaperId, ZoteroCollection } from '../types.ts'
 import type { ResearchT } from './locales.ts'

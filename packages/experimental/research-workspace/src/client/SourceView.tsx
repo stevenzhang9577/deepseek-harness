@@ -1,6 +1,6 @@
 /** Read an exact PDF revision or its selectable, page-scoped text. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Button, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ContentVersionId, EvidenceRef, PaperContent, PaperId, PaperPage } from '../types.ts'
 import { evidenceRanges } from './citation.ts'
 import type { ResearchT } from './locales.ts'

@@ -1,6 +1,6 @@
 /** Render a saved proposal with source controls beside the exact sections they support. */
 import { useId, useMemo, type ReactNode } from 'react'
-import { Button, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { EvidenceRef, PaperId, ProposalRevision, ProposalSection, ResearchTopic } from '../types.ts'
 import type { ResearchT } from './locales.ts'
 import css from './ResearchPanel.module.css'

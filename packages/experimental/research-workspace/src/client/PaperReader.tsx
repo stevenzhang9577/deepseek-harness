@@ -1,7 +1,7 @@
 /** Read the paper, inspect summary evidence, and save observations without leaving the page. */
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Button, FileTypeIcon, IconChevronLeftOutlineRegular, SegmentedTabs, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, FileTypeIcon, IconChevronLeftOutlineRegular, SegmentedTabs, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { EvidenceRef, LibraryPaper, PaperContent, PaperReading, ResearchTopic, SummaryId, TopicId } from '../types.ts'
 import { MAX_QUOTE } from './citation.ts'
 import type { ResearchT } from './locales.ts'

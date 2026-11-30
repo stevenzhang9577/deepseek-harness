@@ -1,7 +1,7 @@
 /** Compare findings, keep source-linked judgments, and revise a topic's plan. */
 
 import { useState, type ReactNode } from 'react'
-import { Button, Checkbox, IconPlusOutlineRegular, Input } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Checkbox, IconPlusOutlineRegular, Input } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   EvidenceRef, LibraryPaper, NoteId, PaperId, ProposalRevision, ResearchNote, ResearchTopic, TopicId,
 } from '../types.ts'

@@ -12,7 +12,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const dir = join(import.meta.dirname, '../src/client')
 
 it('uses public platform primitives and keeps other plugin imports type-only', () => {
-  const runtimeImports = new Set(['@deepseek-ai/dsh-brand', '@deepseek-ai/dsh-client-ui-primitives', '@deepseek-ai/dsh-util-crypto'])
+  const runtimeImports = new Set(['@deepseek-ai/dsh-brand', '@deepseek-ai/dsh-client-ui-primitives/client', '@deepseek-ai/dsh-util-crypto'])
   for (const name of readdirSync(dir)) {
     const source = readFileSync(join(dir, name), 'utf8')
     for (const [, typeOnly, specifier] of source.matchAll(/^import (type )?[^'"]*from '(@deepseek-ai\/[^']+)'/gm)) {

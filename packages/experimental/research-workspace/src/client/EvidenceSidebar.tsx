@@ -2,8 +2,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import {
   Button, FileTypeIcon, IconPlanOutlineMedium, IconPlanOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { EvidenceRef, PaperContent } from '../types.ts'
 import type { ResearchActions } from './view-types.ts'

@@ -1,5 +1,5 @@
 /** Export a saved revision with portable references to the exact original quotes. */
-import { formatQuoteText } from '@deepseek-ai/dsh-client-ui-primitives'
+import { formatQuoteText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PaperId, ProposalRevision } from '../types.ts'
 import type { ResearchT } from './locales.ts'
 

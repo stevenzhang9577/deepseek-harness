@@ -1,8 +1,8 @@
 /** Compose the literature library, paper reader, topics, and one shared generation queue. */
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Button, SegmentedTabs, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button, SegmentedTabs, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   EvidenceRef, LibraryPaper, LibraryView as LibrarySnapshot, ReadingPosition, ResearchJob, ResearchJobId, ResearchTopic,
 } from '../types.ts'

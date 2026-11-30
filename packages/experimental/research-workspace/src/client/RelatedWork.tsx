@@ -1,6 +1,6 @@
 /** Explicit public searches kept visually distinct from parsed PDF evidence. */
 import { useState, type ReactNode } from 'react'
-import { Button, IconSearchOutlineRegular, Input } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconSearchOutlineRegular, Input } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { RelatedWorkSearch } from '../types.ts'
 import type { ResearchT } from './locales.ts'
 import css from './ResearchPanel.module.css'

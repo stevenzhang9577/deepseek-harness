@@ -1,5 +1,5 @@
 /** Research workspace copy and the names of its localized UI states. */
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** Copy namespace for the research workspace. */
 export const NS = 'researchWorkspace'
@@ -377,7 +377,7 @@ export const zh: Record<ResearchKey, string> = {
   'failure.webSearch': '搜索服务未能返回结果，请检查配置或重试',
 }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Research workspace, reader and evidence sidebar. */
     researchWorkspace: ResearchKey
