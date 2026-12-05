@@ -30,13 +30,13 @@ flowchart TB
 
 `Runtime` is the composition root; it contains no domain rules. Its constructor locks the state directory, opens the Store and builds each component. If construction fails, it closes the Store and releases the lock.
 
-Startup registers management routes and runs Setup. After setup resolves, it installs Session and Executor hooks, ensures the main Session exists, starts Policy syncs, resumes interrupted Assignments, and starts passes and effects. `ready` marks completion of startup.
+Startup registers management routes and runs repository Setup. Local chat and native task routes are available independently, and the local supervisor creates its DSH Session on the first prompt. After repository setup resolves, Runtime installs the repository Session and Executor hooks, ensures the router exists, starts Policy syncs, resumes interrupted Assignments, and starts passes and effects.
 
-Shutdown cancels turns, waits for passes, effects and agents, restores the process environment, closes the Store and releases the lock. Source plugins inject Runtime as the `orchestrator` service through the narrow `SourceHost` interface.
+Shutdown cancels turns, waits for setup, passes, effects and agents, closes the Store and releases the lock. Source plugins inject Runtime as the `orchestrator` service through the narrow `SourceHost` interface.
 
 | Part | Module | Does |
 | --- | --- | --- |
-| Setup | `src/app/setup.ts` | Resolves the repository and the accounts by probing their CLIs the way worker shells run them, writes and applies the workers' environment and command shims, and keeps the setup problems; Settings checks a changed account through it, and restarts through it, which runs setup again |
+| Setup | `src/app/setup.ts` | Resolves the repository and accounts, writes and verifies the worker Git settings and command shims, and tracks setup problems |
 | Passes | `src/app/passes.ts` | One pass at a time, every two seconds and whenever a command asks: the due effects, then `Engine.evaluateDue`; a Source's Trigger reaches the Engine through it |
 | Outbox | `src/app/outbox.ts` | The Engine's `Outbox` port, and the only writer of the receipts: `send` keeps a message's receipt and queues its `reply` effect in one transaction, and the effect's handler sends it through `SourceRegistry.send`; a message waits while its Source is off, and is dropped when the conversation is gone or not listened to |
 | Notices | `src/app/notices.ts` | Converts domain events and worker activity into main-Session messages. `eventNotice` handles domain notices; `reportRelay` forwards questions immediately, keeps ordinary progress on its Ticket, and relays other reports; `followupRelay` names the Tickets that own a human follow-up. Relays arriving during a turn are delivered together at its next step through the DeepSeek Harness inbox |
@@ -297,6 +297,16 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/admission.ts` | The admission table's values, each cell's options and defaults, shared with the panel |
 | `src/limits.ts` | The limits of the values a person sets, which the settings schemas check and the panel's fields offer |
 | `src/kv.ts` | `KV`: every family of `kv` records with its key, its value's type and its owner, and the `Key` and `Family` types the Store and `SourceContext.state` take |
+| `src/analysis/contracts.ts`, `src/analysis/errors.ts` | Local history and report values, validated request and model output, and analysis failures |
+| `src/analysis/sources.ts`, `src/analysis/dsh.ts`, `src/analysis/codex.ts`, `src/analysis/claude.ts` | Read-only history sources and normalization of visible messages, tool activity, and original record positions |
+| `src/analysis/engine.ts` | Preview snapshots, bounded tool-free model requests, validated evidence references, and profile-local report storage |
+| `src/client/transfer.tsx` | Editable cross-agent handoff notes |
+| `src/client/analysis.tsx` | Local catalog, approved scope preview, saved reports, and evidence dialogs |
+| `src/client/board.tsx`, `src/client/board-detail.tsx` | Workbench entry, archive search, progress timeline and instructions addressed to one session or live turn |
+| `src/local/board.ts`, `src/local/board-types.ts` | Home and archive membership from the native directory, task receipts and saved filing choices |
+| `src/local/chat.ts`, `src/client/workbench.tsx` | The owner conversation, local history and task tools, draft review, recipient selection, and native approvals |
+| `src/local/contracts.ts`, `src/local/workbench.ts` | Local task and control requests, durable receipts, one active writer per project, and owner interactions |
+| `src/local/native.ts`, `src/local/codex.ts`, `src/local/claude.ts`, `src/local/agy.ts` | CLI selection, Codex App Server, Claude Agent SDK and Antigravity ACP history and turns |
 | `src/core/model.ts` | The domain types, among them the typed Ticket and `MandateBasis`, with `threadKey`, `ticketOutcome`, `reached`, `followupOwners`, `settled`, `waitsForPerson`, `liveTicket`, `runningAssignment`, `latestAssignment` and `latestReport` |
 | `src/core/ports.ts` | The ports: `Repositories`, `Policy`, `SourceScope`, `Assessor`, `Executor`, `Outbox`, and the domain events |
 | `src/core/engine.ts` | The Engine, the core's entry point, and the role interfaces `EngineForSources`, `EngineForMainSession`, `EngineForPeople`, `EngineForSettings` and `EngineForExecutor` |
@@ -355,6 +365,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/executor/background.ts` | A worker's background work in DeepSeek Harness, the shell jobs its Session owns (`ctx.jobs`) and its subagents (`ctx.subagents`): `runningJobs`, `untilQuiet`, `killJobs`, `collectJobs`, `stopSubagents`, `stopBackground`, `until`, and `cancelled`, the workers whose turn a stop of their subagents cancelled |
 | `src/infra/commands.ts` | `Commands`, the CLI transport: `run`; `api` and `pages`, limited to the configured repository and validated; `lark` as the bot; `git`. `CliError` carries the code a command's output reports, such as a GitHub HTTP status, and a command that prints nothing fails with how it ended, never with its arguments; `validItems` skips and counts the malformed items of a list |
 | `src/infra/environment.ts` | The agent's process environment: command shims, the git configuration and credential helper, `runAsWorker`, and the checks of the environment and of a Ticket's directory |
+| `src/worker-subprocess.ts` | Scoped subprocess provider for managed Session presets. It adds the calling Session's environment to the Host's existing subprocess request |
 | `src/infra/paths.ts` | The package's root, where packaged files are |
 | `src/infra/text.ts` | Word counts and the chat message limit, `fill` and `sameName` |
 | `src/infra/health.ts` | The `HealthBoard`, every part's health entry, each claimed by its one writer |
@@ -380,7 +391,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/client/provider.tsx` | What every page reads from its host: copy, calls, navigation, notices, the state poll, and `restart`, which reads the state quickly while dsh-superagent restarts |
 | `src/client/api.ts` | Calls and polls of the management API, typed by `src/app/api.ts`, and the Decision filters of the Eval status |
 | `src/client/route.ts` | The tabs, the settings groups, the typed routes that `parseRoute` reads, and the route memory with the settings group opened last |
-| `src/client/overview.tsx` | The overview |
+| `src/client/overview.tsx` | The operator's ticket queue, system issues, executor capacity, and recent activity |
 | `src/client/source.tsx`, `trigger.tsx`, `eval.tsx`, `execution.tsx` | One file per stage: its status, and its settings where it has some |
 | `src/client/thread.tsx`, `ticket.tsx` | The record pages: a Thread with its timeline, and a Ticket with its authorization, Inputs and Assignments |
 | `src/client/settings.tsx` | The Settings tab: the group navigation and the group on screen |
@@ -398,12 +409,17 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/client/locales.ts` | All copy in both languages, and the glossary of [001 Domain model](001-domain.md) |
 | `src/client/client.css`, `css.d.ts` | The panel stylesheet, included in the DSH Client module |
 
-The bundle mounts one Host row and two Session presets. The Host entry registers GitHub and registers Feishu when the profile enables it. Source implementations use local modules in the same package.
+The bundle mounts one Host row and five Session presets. The Host entry registers GitHub and registers Feishu when the profile enables it. Source implementations use local modules in the same package.
 
 ## Tests
 
 | Test | Covers |
 | --- | --- |
+| `tests/analysis.spec.ts` | Review consent, request logging, citation validation, and external transcript normalization |
+| `tests/local-claude.spec.ts` | Resume the original Claude session, refuse a running writer, and wait for a native delivery receipt |
+| `tests/local-codex.spec.ts` | Bind live input and approvals to the observed shared turn, and disconnect independently of interruption |
+| `tests/local-board.spec.ts` | Restore archived work, retain pending or protected sessions and reconcile live and historical receipts |
+| `tests/local-task-receipts.spec.ts` | Read draft, live, completed, and recovered task receipts through the supervisor's registered tool |
 | `tests/core-engine.spec.ts` | Domain rules on in-memory repositories: receiving, Eval, fan-out, resume and stop, interrupted Assignments, the pause, Policy changes, reports and outcomes, attaching, replies, failed deliveries and dismissed problems |
 | `tests/stage.spec.ts` | The Ticket stages, row by row |
 | `tests/policy.spec.ts` | Source scope, the gate, the admission table, Mandate revalidation, the Policy version, settings migrations and assessment outcomes |

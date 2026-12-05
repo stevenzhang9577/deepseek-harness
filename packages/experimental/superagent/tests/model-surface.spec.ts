@@ -243,7 +243,7 @@ async function start() {
   const ctx = new Context()
   const history = { read: async () => ({ events: [] }), [Symbol.asyncDispose]: async () => {} }
   const services = {
-    agents,
+    agents: { get: (id: string) => agents.get(id), list: () => [...agents.values()] },
     llm: { resolveCallConfig: async (value: unknown) => value },
     workspaceRegistry: { create: async (cwd: string) => ({ id: cwd }) },
     sessionController: {

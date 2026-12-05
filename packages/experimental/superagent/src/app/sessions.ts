@@ -60,6 +60,7 @@ type ManagedSandbox = 'read-only' | 'workspace-write'
 type PermissionState = { sandbox: unknown; approval: unknown }
 const PERMISSIONS_REQUIRED = 'Managed Session requires its configured DSH sandbox and disabled escalation'
 const BOUND_DIRECTORY_REQUIRED = 'Managed worker requires a DSH workspace inside its Ticket directory'
+const SHELL_ENVIRONMENT_REQUIRED = 'This Session needs a Superagent preset to run shell commands with the agent account.'
 
 /** The agent presets Executor Sessions and the main Session are created with, which the bundle's patch defines. */
 export const WORKER_PRESET = 'dsh-superagent-worker',
@@ -397,6 +398,24 @@ export class Sessions {
     const ticketId = ticketOfSession(agent.id)
     return ticketId === undefined ? undefined : this.host.store.tickets.get(ticketId)
   }
+  /**
+   * Find the assignment ticket of a worker or descendant.
+   * @param agent - Live Session whose command needs the ticket environment.
+   * @returns The managed ticket, or undefined for other Sessions.
+   */
+  executionTicket(agent: Agent): Ticket | undefined {
+    const ticket = this.ticketOf(agent)
+    if (ticket) return ticket
+    let parent = agent.session.header.parentSession
+    const seen = new Set<SessionId>()
+    while (parent !== undefined && !seen.has(parent)) {
+      const ticketId = ticketOfSession(parent)
+      if (ticketId !== undefined) return this.host.store.tickets.get(ticketId)
+      seen.add(parent)
+      parent = this.ctx.agents.get(parent)?.session.header.parentSession
+    }
+    return undefined
+  }
   private permissionState(agent: Agent): PermissionState | undefined {
     const sandbox = this.ctx.get('sandboxPolicy')
     const approval = this.ctx.get('approval')
@@ -445,6 +464,13 @@ export class Sessions {
     const error = this.permissionError(agent, mode, directory, descendant)
     if (error) throw new Error(error)
   }
+  private shellEnvironmentError(agent: Agent, name: string): string | undefined {
+    if (name !== 'bash' && name !== 'pwsh') return undefined
+    const presets = this.ctx.get('agentPresets')
+    if (typeof presets?.serviceFor !== 'function') return undefined
+    const provider = presets.serviceFor(agent, 'subprocess')
+    return provider && 'superagentEnvironment' in provider ? undefined : SHELL_ENVIRONMENT_REQUIRED
+  }
   private async decorate(agent: Agent): Promise<void> {
     const existing = this.bindings.get(agent)
     if (existing?.initialized || existing?.subagent) return
@@ -464,7 +490,9 @@ export class Sessions {
             allow: ['skill', 'bash', 'read', 'read_image', 'job_output', 'job_list', 'job_kill'],
           }),
           agent.ctx.tools.guard(
-            execution => this.permissionError(agent, 'read-only') ?? noWait(execution, () => this.routed(agent)),
+            execution => this.permissionError(agent, 'read-only')
+              ?? this.shellEnvironmentError(agent, execution.name)
+              ?? noWait(execution, () => this.routed(agent)),
           ),
         )
       } else {
@@ -549,10 +577,11 @@ export class Sessions {
     const allow = WORK_TOOLS.filter(name => agent.ctx.tools.get(name, parent))
     return [
       agent.ctx.tools.restrict({ allow }),
-      agent.ctx.tools.guard(() => {
+      agent.ctx.tools.guard((execution) => {
         const current = store.tickets.get(ticketId)
         if (!current || !liveTicket(current)) return 'Ticket ended; new work needs a new authorized ticket'
         return this.permissionError(agent, 'workspace-write', current.execution?.directory, descendant)
+          ?? this.shellEnvironmentError(agent, execution.name)
       }),
     ]
   }
@@ -562,15 +591,7 @@ export class Sessions {
    * it is.
    */
   private limitSubagent(agent: Agent): void {
-    let parent = agent.session.header.parentSession
-    // Up the subagents' parents to the worker, which are loaded while their subagents run.
-    const seen = new Set<SessionId>()
-    while (parent !== undefined && ticketOfSession(parent) === undefined && !seen.has(parent)) {
-      seen.add(parent)
-      parent = this.ctx.agents.get(parent)?.session.header.parentSession
-    }
-    const ticketId = parent === undefined ? undefined : ticketOfSession(parent)
-    const ticket = ticketId === undefined ? undefined : this.host.store.tickets.get(ticketId)
+    const ticket = this.executionTicket(agent)
     if (!ticket) return
     this.bindings.set(agent, { disposers: this.workOnly(agent, ticket.id, true), subagent: true })
     this.pinPermissions(agent, 'workspace-write', ticket.execution?.directory, true)

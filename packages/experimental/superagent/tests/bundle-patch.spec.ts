@@ -19,11 +19,23 @@ const flat = (rows: readonly Row[]): Row[] =>
 const presetOf = (rows: readonly Row[], id: string) =>
   requireValue(rows.map(row => row.config as { id?: string; order?: number; plugins: Row[] }).find(config => config?.id === id))
 
+it('keeps the supervisor tool-free at composition and gives local read tasks only filesystem reading tools', () => {
+  const rows = patched()
+  const tools = (preset: string) => flat(presetOf(rows, preset).plugins)
+    .filter(row => row.name?.startsWith('@deepseek-ai/dsh-tool-')).map(row => row.name)
+  expect(tools('dsh-superagent-chat')).toEqual([])
+  expect(tools('dsh-superagent-read')).toEqual(['@deepseek-ai/dsh-tool-fs', '@deepseek-ai/dsh-tool-fs-search'])
+  expect(tools('dsh-superagent-assistant')).toContain('@deepseek-ai/dsh-tool-subagent')
+})
+
 it('defines the worker preset Executor Sessions run under, with a shell that moves long commands to the background', () => {
   const rows = patched()
   expect(rows.map(row => row.id)).toEqual([
     'dsh-superagent',
     'dsh-superagent-worker-preset',
+    'dsh-superagent-assistant-preset',
+    'dsh-superagent-chat-preset',
+    'dsh-superagent-read-preset',
     'dsh-superagent-router-preset',
   ])
   const preset = presetOf(rows, WORKER_PRESET)
@@ -34,10 +46,8 @@ it('defines the worker preset Executor Sessions run under, with a shell that mov
   expect(named('@deepseek-ai/dsh-pwsh-sandbox')).toEqual([{ timeoutMs: 5000, maxTimeoutMs: 5000 }])
   expect(named('@deepseek-ai/dsh-tool-jobs')).toEqual([{ waitTimeoutMs: 5000, maxWaitTimeoutMs: 5000 }])
   expect(named('@deepseek-ai/dsh-tool-web')).toEqual([expect.objectContaining({ fetch: false })])
-  // Spawned subagents run under standard, whose shell moves a command to the background only after 60 s; forked ones, which would run under
-  // this preset, are left out.
   expect(named('@deepseek-ai/dsh-tool-subagent')).toEqual([
-    expect.objectContaining({ provider: 'spawn', agentPreset: 'standard' }),
+    expect.objectContaining({ provider: 'spawn', agentPreset: 'dsh-superagent-assistant' }),
   ])
   // What a worker needs, and none of what asks a person, presents, plans, changes the profile, schedules, sets goals or runs workflows.
   for (const name of [
@@ -67,6 +77,21 @@ it('defines the worker preset Executor Sessions run under, with a shell that mov
     '@deepseek-ai/dsh-workflow-ptc',
   ])
     expect(names).not.toContain(name)
+})
+
+it('isolates the process provider of each managed preset and keeps the delegated shell deadline', () => {
+  const rows = patched()
+  const assistant = 'dsh-superagent-assistant'
+  for (const id of [ROUTER_PRESET, WORKER_PRESET, assistant]) {
+    const shell = requireValue(presetOf(rows, id).plugins.find(row => row.id === 'shell'))
+    expect(shell.isolate).toEqual({ shell: true, subprocess: true })
+    expect(shell.config).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: '@deepseek-ai/dsh-superagent/worker-subprocess' }),
+      expect.objectContaining({ name: '@deepseek-ai/dsh-bash-sandbox', config: expect.objectContaining({
+        timeoutMs: id === assistant ? 60000 : 5000,
+      }) }),
+    ]))
+  }
 })
 
 it("defines the router preset the main Session runs under: the worker's 5-second shell and job waits, and only the tools it uses", () => {

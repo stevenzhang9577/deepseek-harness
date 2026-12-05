@@ -6,6 +6,10 @@ import type { PromptVersion } from './app/prompts.ts'
 import type { SettingsVersion } from './app/store.ts'
 import type { SettingsSave } from './policy.ts'
 import type { Retry } from './sources/github.ts'
+import type { AnalysisRecord } from './analysis/engine.ts'
+import type { AnalysisReportSummary } from './analysis/contracts.ts'
+import type { LocalTask } from './local/contracts.ts'
+import type { BoardPlacement } from './local/board-types.ts'
 
 /** Key of a KV record whose value has type `V`; a plain string represents an untyped key. */
 export type Key<V> = string & { readonly __value?: V }
@@ -18,7 +22,7 @@ export function family<V, A extends unknown[] = [string]>(
   prefix: string,
   format = (...name: A) => name.join(':'),
 ): Family<V, A> {
-  return Object.assign((...name: A) => `${prefix}${format(...name)}` as Key<V>, { prefix })
+  return Object.assign((...name: A): Key<V> => `${prefix}${format(...name)}`, { prefix })
 }
 
 export const KV = {
@@ -39,6 +43,22 @@ export const KV = {
   },
   /** Runtime: the main Session's ID. */
   runtime: { masterId: record<string>('master-id') },
+  /** Reviewed model inputs and recent local reports. */
+  analysis: {
+    record: family<AnalysisRecord>('analysis-v1:'),
+    recent: record<AnalysisReportSummary[]>('analysis-recent-v1'),
+  },
+  legacyKeep: family<{ keep?: boolean }>('inventory-review:'),
+  /** Local owner task receipts, draft and steering request identities. */
+  local: {
+    task: family<LocalTask>('local-task-v1:'),
+    recent: record<string[]>('local-tasks-recent-v1'),
+    draft: family<string>('local-task-draft-v1:'),
+    children: family<string[]>('local-handoffs:'),
+    steer: family<{ taskId: string; inputHash: string; accepted: boolean }>('local-steer-v1:'),
+    placement: family<BoardPlacement>('workbench-placement:'),
+    idleDays: record<number | null>('workbench-idle-days'),
+  },
   /** Sessions: prompt revisions each Session has worked under, ordered oldest first; the last entry (`.at(-1)`) is its active revision. */
   sessions: { prompts: family<number[], [session: string]>('session-prompts:') },
   /** Schema 11 migration: legacy main-Session queues imported into the effect table. */

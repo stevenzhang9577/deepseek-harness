@@ -1,4 +1,4 @@
-# Mount the opt-in Host and its two dedicated Session presets. The profile supplies the Host state directory.
+# Mount the opt-in Host and its managed Session presets.
 - insert:
     - id: dsh-superagent
       name: '@deepseek-ai/dsh-superagent'
@@ -6,7 +6,7 @@
     # It is DSH's `standard` preset with only what a worker needs, and a shell whose foreground command moves to a background job
     # after 5 seconds, so a long command does not hold back a person's message, which the Session takes at its next step. Left
     # out: questions to a person, presenting, plan mode, the plugin manager and market, scheduling, goals, workflows, web fetch,
-    # and forked subagents, which would run under this preset; spawned subagents run under `standard`, whose shell moves a
+    # and forked subagents, which would run under this preset; spawned subagents use the assistant preset, whose shell moves a
     # command to a background job only after 60 seconds, as a subagent's jobs are killed when it ends. A preset row has no
     # setting that hides it from the preset picker, so its name and description say whom it is for.
     - id: dsh-superagent-worker-preset
@@ -17,23 +17,31 @@
         description: dsh-superagent 的执行器 Session 专用，不供手动选择。前台命令超 5 秒转入后台，只含执行工作所需的工具。
         order: 90
         plugins:
-          - id: persona
+          - &superagent-persona
+            id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: You are a coding agent powered by the {{model}} model.
-          - id: agent-instructions
+          - &superagent-instructions
+            id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
               maxBytes: 65536
-          - id: time-context
+          - &superagent-time
+            id: time-context
             name: '@deepseek-ai/dsh-time-context'
           # A foreground command waits at most 5 s, then the shell tool moves it to a background job.
-          - id: shell
+          - &superagent-quick-shell
+            id: shell
             name: cordis:group
             group: true
             isolate:
               shell: true
+              subprocess: true
             config:
+              - &superagent-processes
+                id: superagent-processes
+                name: '@deepseek-ai/dsh-superagent/worker-subprocess'
               - id: bash-sandbox
                 name: '@deepseek-ai/dsh-bash-sandbox'
                 disabled: !!js process.platform === 'win32'
@@ -46,15 +54,18 @@
                 config:
                   timeoutMs: 5000
                   maxTimeoutMs: 5000
-              - id: tool-bash
+              - &superagent-bash-tool
+                id: tool-bash
                 name: '@deepseek-ai/dsh-tool-bash'
                 disabled: !!js process.platform === 'win32'
-              - id: tool-pwsh
+              - &superagent-pwsh-tool
+                id: tool-pwsh
                 name: '@deepseek-ai/dsh-tool-pwsh'
                 disabled: !!js process.platform !== 'win32'
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
-          - id: tool-fs-search
+          - &superagent-fs-search
+            id: tool-fs-search
             name: '@deepseek-ai/dsh-tool-fs-search'
             config:
               sampleOverCapGlobResults: false
@@ -64,11 +75,14 @@
             config:
               waitTimeoutMs: 5000
               maxWaitTimeoutMs: 5000
-          - id: skill-filesystem
+          - &superagent-skills
+            id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
-          - id: tool-skill
+          - &superagent-skill-tool
+            id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
-          - id: compaction
+          - &superagent-compaction
+            id: compaction
             name: cordis:group
             group: true
             isolate:
@@ -85,7 +99,8 @@
                   thresholdChars: 8192
                   headChars: 4096
                   tailChars: 1024
-          - id: delegation
+          - &superagent-delegation
+            id: delegation
             name: cordis:group
             group: true
             isolate:
@@ -100,8 +115,9 @@
                   toolName: subagent
                   modelSelection: true
                   modelDiscovery: true
-                  agentPreset: standard
-          - id: tool-todo
+                  agentPreset: dsh-superagent-assistant
+          - &superagent-todo
+            id: tool-todo
             name: '@deepseek-ai/dsh-tool-todo'
             config:
               allowParallelInProgress: true
@@ -110,6 +126,78 @@
             config:
               fetch: false
               searchTimeoutMs: 60000
+    - id: dsh-superagent-assistant-preset
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: dsh-superagent-assistant
+        name: dsh-superagent 子智能体
+        description: dsh-superagent 工单内委派工作专用，不供手动选择。
+        order: 92
+        plugins:
+          - *superagent-persona
+          - *superagent-instructions
+          - *superagent-time
+          - id: shell
+            name: cordis:group
+            group: true
+            isolate:
+              shell: true
+              subprocess: true
+            config:
+              - *superagent-processes
+              - id: bash-sandbox
+                name: '@deepseek-ai/dsh-bash-sandbox'
+                disabled: !!js process.platform === 'win32'
+                config:
+                  timeoutMs: 60000
+              - id: pwsh-sandbox
+                name: '@deepseek-ai/dsh-pwsh-sandbox'
+                disabled: !!js process.platform !== 'win32'
+                config:
+                  timeoutMs: 60000
+              - *superagent-bash-tool
+              - *superagent-pwsh-tool
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - *superagent-fs-search
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - *superagent-skills
+          - *superagent-skill-tool
+          - *superagent-compaction
+          - *superagent-delegation
+          - *superagent-todo
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+    - id: dsh-superagent-chat-preset
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: dsh-superagent-chat
+        name: Superagent
+        order: 93
+        plugins:
+          - *superagent-time
+          - *superagent-compaction
+    - id: dsh-superagent-read-preset
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: dsh-superagent-read
+        name: Superagent 只读
+        order: 94
+        plugins:
+          - *superagent-persona
+          - *superagent-instructions
+          - *superagent-time
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              write: false
+              edit: false
+              applyPatch: false
+          - *superagent-fs-search
+          - *superagent-compaction
     # The agent preset of the main Session (ROUTER_PRESET in src/app/sessions.ts). The worker's 5-second shell and job waits, so a command or a wait does not hold back the next candidates, and
     # only what the main Session uses: no subagents, web, file search or writes, todo list, questions to a person, presenting,
     # plan mode, plugin manager, scheduling, goals or workflows. No persona: the main Session's prompt is complete, so it has
@@ -122,36 +210,9 @@
         description: dsh-superagent 的主 Session 专用，不供手动选择。前台命令和任务等待超 5 秒转入后台，只含路由所需的工具。
         order: 91
         plugins:
-          - id: agent-instructions
-            name: '@deepseek-ai/dsh-agent-instructions'
-            config:
-              maxBytes: 65536
-          - id: time-context
-            name: '@deepseek-ai/dsh-time-context'
-          - id: shell
-            name: cordis:group
-            group: true
-            isolate:
-              shell: true
-            config:
-              - id: bash-sandbox
-                name: '@deepseek-ai/dsh-bash-sandbox'
-                disabled: !!js process.platform === 'win32'
-                config:
-                  timeoutMs: 5000
-                  maxTimeoutMs: 5000
-              - id: pwsh-sandbox
-                name: '@deepseek-ai/dsh-pwsh-sandbox'
-                disabled: !!js process.platform !== 'win32'
-                config:
-                  timeoutMs: 5000
-                  maxTimeoutMs: 5000
-              - id: tool-bash
-                name: '@deepseek-ai/dsh-tool-bash'
-                disabled: !!js process.platform === 'win32'
-              - id: tool-pwsh
-                name: '@deepseek-ai/dsh-tool-pwsh'
-                disabled: !!js process.platform !== 'win32'
+          - *superagent-instructions
+          - *superagent-time
+          - *superagent-quick-shell
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
             config:
@@ -162,24 +223,6 @@
             config:
               waitTimeoutMs: 5000
               maxWaitTimeoutMs: 5000
-          - id: skill-filesystem
-            name: '@deepseek-ai/dsh-skill-filesystem'
-          - id: tool-skill
-            name: '@deepseek-ai/dsh-tool-skill'
-          - id: compaction
-            name: cordis:group
-            group: true
-            isolate:
-              compaction: true
-              toolResultPruner: true
-            config:
-              - id: compaction-basic
-                name: '@deepseek-ai/dsh-compaction-basic'
-              - id: command-compact
-                name: '@deepseek-ai/dsh-command-compact'
-              - id: tool-result-pruner
-                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
-                config:
-                  thresholdChars: 8192
-                  headChars: 4096
-                  tailChars: 1024
+          - *superagent-skills
+          - *superagent-skill-tool
+          - *superagent-compaction

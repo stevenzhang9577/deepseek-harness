@@ -1,0 +1,190 @@
+/** Private and shared Codex turns through deterministic App Server peers. */
+import { mkdtemp, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PassThrough, Writable } from 'node:stream'
+import { JsonRpcLineTransport } from '@deepseek-ai/dsh-sdk-protocol'
+import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+import { expect, it, vi } from 'vitest'
+import { WebSocketServer } from 'ws'
+import { CodexTurns } from '../src/local/codex.ts'
+import type { NativeRun } from '../src/local/native.ts'
+
+const id = '3fbf05aa-fd10-40af-87ac-e0cccfbfa45a'
+const taskId = '1ad6a489-028f-413d-a34b-2d9a635aa832'
+const turn = { id: 'current-turn', status: 'inProgress' }
+
+const firstLine = '📚'.repeat(72)
+it.each([
+  { kind: 'new', title: 'Review receipts', nativeName: null, requested: 'Review receipts', result: 'Review receipts' },
+  { kind: 'new', title: undefined, nativeName: null, requested: firstLine, result: firstLine },
+  { kind: 'new', title: undefined, nativeName: 'Native name', requested: null, result: 'Native name' },
+  { kind: 'new', title: 'Rejected name', nativeName: null, requested: 'Rejected name', result: '' },
+  { kind: 'resume', title: 'Follow-up', nativeName: null, requested: null, result: '' },
+] as const)('reports the native name for a $kind task (requested: $requested, result: $result)', async (testCase) => {
+  const cwd = process.cwd()
+  const stdin = new PassThrough()
+  const stdout = new PassThrough()
+  const server = new JsonRpcLineTransport(stdin, stdout)
+  const requests: string[] = []
+  const names: unknown[] = []
+  const warn = vi.fn()
+  server.onRequest(async (method, params) => {
+    requests.push(method)
+    switch (method) {
+      case 'initialize': return {}
+      case 'thread/read':
+      case 'thread/resume':
+      case 'thread/start': return { thread: { id, cwd, updatedAt: 1, name: testCase.nativeName, ephemeral: false } }
+      case 'thread/name/set':
+        names.push(params)
+        if (testCase.title === 'Rejected name') throw new Error('Name refused')
+        return {}
+      case 'turn/start': return { turn: { ...turn, status: 'completed' } }
+      default: throw new Error(`Unexpected request ${method}`)
+    }
+  })
+  server.start()
+  const exited = Promise.withResolvers<{ exitCode: number; signal: null }>()
+  const runtime = { spawn: vi.fn<SubprocessRuntime['spawn']>(() => ({
+    stdin, stdout, stderr: undefined, control: undefined, collected: {}, done: exited.promise,
+    terminate() { exited.resolve({ exitCode: 0, signal: null }) }, waitForExit: async () => { await exited.promise; return true },
+  })) }
+  try {
+    const opened = vi.fn<NativeRun['opened']>()
+    const target = testCase.kind === 'new' ? { kind: 'new', cwd } as const : { kind: 'resume', id } as const
+    const outcome = await new CodexTurns(runtime, process.execPath, undefined, { warn }).run({
+      task: { id: taskId, cwd, status: 'running', target: { ...target, source: 'codex', access: 'read-only' },
+        supervisor: false, createdAt: 0, prompt: `${firstLine}Extra\nDo not include the diff in the title.`,
+        ...(testCase.title && { title: testCase.title }) },
+      handoff: testCase.kind === 'resume' ? 'closed' : undefined, signal: new AbortController().signal,
+      approve: async () => false, opened, submitted: vi.fn(), controls: vi.fn(), update: vi.fn(),
+    })
+    expect(outcome).toBe('completed')
+    expect(names).toEqual(testCase.requested === null ? [] : [{ threadId: id, name: testCase.requested }])
+    expect(requests.filter(method => method.startsWith('turn/'))).toEqual(['turn/start'])
+    expect(warn).toHaveBeenCalledTimes(testCase.title === 'Rejected name' ? 1 : 0)
+    expect(opened).toHaveBeenCalledExactlyOnceWith({ source: 'codex', id, title: testCase.result, project: cwd, updatedAt: 1000 })
+  } finally {
+    server.close()
+    stdin.destroy()
+    stdout.destroy()
+  }
+})
+
+async function sharedFixture(socket: string) {
+  const server = createServer()
+  const web = new WebSocketServer({ server })
+  const connection = Promise.withResolvers<JsonRpcLineTransport>()
+  const cwd = process.cwd()
+  const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
+    if (method === 'initialize') return {}
+    if (params.threadId !== id) throw new Error('Unexpected thread')
+    if (method === 'thread/read' || method === 'thread/resume')
+      return { thread: { id, cwd, updatedAt: 100, status: { type: 'active' } } }
+    if (method === 'thread/turns/list') return { data: [turn] }
+    if (method === 'turn/steer') return { turnId: turn.id }
+    if (method === 'turn/interrupt') return {}
+    throw new Error(`Unexpected request ${method}`)
+  })
+  web.on('connection', (socket) => {
+    const input = new PassThrough()
+    const output = new Writable({ write(frame, _encoding, callback) { socket.send(String(frame).trimEnd(), callback) } })
+    const peer = new JsonRpcLineTransport(input, output)
+    output.on('error', () => { peer.close() })
+    socket.on('message', (data) => { if (Buffer.isBuffer(data)) input.write(`${data.toString('utf8')}\n`) })
+    socket.on('close', () => { peer.close(); input.destroy(); output.destroy() })
+    peer.onRequest((method, params) => request(method, params))
+    peer.start()
+    connection.resolve(peer)
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(socket, () => { server.off('error', reject); resolve() })
+  })
+  const runtime = { spawn: vi.fn<SubprocessRuntime['spawn']>(() => { throw new Error('Unexpected private process') }) }
+  const lifetime = new AbortController()
+  const exposed = Promise.withResolvers<Parameters<NativeRun['controls']>[0]>()
+  const ask = vi.fn<NativeRun['approve']>(async () => true)
+  const run: NativeRun = {
+    task: { id: taskId, target: { kind: 'resume', source: 'codex', id, access: 'read-only' },
+      cwd, supervisor: false, status: 'running', prompt: 'Please summarize the remaining work.', createdAt: 0 },
+    handoff: 'shared', signal: lifetime.signal,
+    opened: vi.fn(), submitted: vi.fn(), update: vi.fn(), controls: exposed.resolve, approve: ask,
+  }
+  const close = () => {
+    for (const client of web.clients) client.terminate()
+    web.close()
+    return new Promise<void>((resolve, reject) => {
+      server.close((error) => {
+        if (error) reject(error)
+        else resolve()
+      })
+    })
+  }
+  return { adapter: new CodexTurns(runtime, process.execPath, socket, { warn: vi.fn() }), runtime, connection: connection.promise,
+    request, ask, run, exposed, lifetime, close }
+}
+
+it.skipIf(process.platform === 'win32')('only acts on the observed shared turn and detaches without interrupting it', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'sa-'))
+  try {
+    const socket = join(directory, 'codex.sock')
+    const fixture = await sharedFixture(socket)
+    try {
+      const job = fixture.adapter.run({ ...fixture.run, task: { ...fixture.run.task, expectedTurnId: turn.id } })
+      void job.catch(() => undefined)
+      try {
+        const controls = await Promise.race([
+          fixture.exposed.promise,
+          job.then(() => { throw new Error('The shared turn unexpectedly finished') }),
+        ])
+        const peer = await fixture.connection
+        expect(fixture.runtime.spawn).not.toHaveBeenCalled()
+        expect(fixture.request.mock.calls).toContainEqual(['initialize', expect.objectContaining({
+          capabilities: { experimentalApi: true },
+        })])
+        expect(fixture.request.mock.calls).toContainEqual(['thread/resume', { threadId: id, excludeTurns: true }])
+        expect(fixture.request.mock.calls).toContainEqual(['turn/steer', expect.objectContaining({
+          threadId: id, expectedTurnId: turn.id, clientUserMessageId: taskId,
+        })])
+        await expect(peer.request('item/commandExecution/requestApproval', {
+          threadId: id, turnId: 'stale-turn', command: 'unrelated',
+        })).resolves.toEqual({ decision: 'decline' })
+        expect(fixture.ask).not.toHaveBeenCalled()
+        await expect(peer.request('item/commandExecution/requestApproval', {
+          threadId: id, turnId: turn.id, command: 'git status',
+        })).resolves.toEqual({ decision: 'accept' })
+        await controls.steer!('Keep it short.', 'followup')
+        expect(fixture.request.mock.calls).toContainEqual(['turn/steer', expect.objectContaining({
+          threadId: id, expectedTurnId: turn.id, clientUserMessageId: 'followup',
+        })])
+      } finally {
+        fixture.lifetime.abort()
+        await Promise.allSettled([job])
+      }
+      expect(fixture.request.mock.calls.map(([method]) => method)).not.toContain('turn/interrupt')
+      expect(fixture.request.mock.calls.map(([method]) => method)).not.toContain('turn/start')
+    } finally {
+      await fixture.close()
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+it.skipIf(process.platform === 'win32')('rejects a shared turn that changed after the owner reviewed it', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'sa-'))
+  try {
+    const fixture = await sharedFixture(join(directory, 'codex.sock'))
+    try {
+      expect(await fixture.adapter.currentTurn(id, fixture.run.signal)).toBe(turn.id)
+      await expect(fixture.adapter.run({ ...fixture.run, task: { ...fixture.run.task, expectedTurnId: 'ended-turn' } }))
+        .rejects.toMatchObject({ reason: 'staleTurn' })
+      expect(fixture.run.submitted).not.toHaveBeenCalled()
+      expect(fixture.request.mock.calls.map(([method]) => method)).not.toEqual(expect.arrayContaining(['turn/steer']))
+      expect(fixture.request.mock.calls.map(([method]) => method)).not.toContain('turn/start')
+    } finally { await fixture.close() }
+  } finally { await rm(directory, { recursive: true, force: true }) }
+})

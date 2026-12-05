@@ -1,0 +1,13 @@
+- region "Analysis report":
+  - heading "Analysis report" [level=2]
+  - paragraph: Use the read tool twice · Codex analysis fixture · Claude Code observed a missing configuration.
+  - button "Close"
+  - heading "Verified progress" [level=3]
+  - list:
+    - listitem:
+      - paragraph: The DSH prompt describes a two-file check.
+      - button "Evidence E1"
+  - heading "Suggested next step" [level=3]
+  - paragraph: Review the two file results before accepting the outcome.
+  - button "Evidence E1"
+  - button "Use in a new session draft"

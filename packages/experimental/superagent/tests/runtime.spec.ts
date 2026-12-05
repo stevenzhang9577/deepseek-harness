@@ -160,7 +160,7 @@ const BOT = () => join(directory, 'lark-bot')
 const HELPERS = 'git config -z --show-origin --get-all credential.https://github.com.helper'
 const SCOPED = 'git config -z --show-scope --get-regexp ^(credential\\..*|http\\..*extraheader)$'
 const subprocess = {
-  spawn: vi.fn((spec: { argv: readonly string[] }) => {
+  spawn: vi.fn((spec: { argv: readonly string[]; env?: NodeJS.ProcessEnv }) => {
     // Strip leading `env` and `KEY=VALUE` arguments before looking up the command response.
     const argv = [...spec.argv]
     while (argv[0] === 'env' || /^[A-Z_]+=/.test(argv[0] ?? '')) argv.shift()
@@ -358,7 +358,7 @@ beforeEach(async () => {
           return () => {}
         }),
         guard: vi.fn((check: Guard) => {
-          guards.set(sessionId, check)
+          guards.set(sessionId, (execution = { name: 'read', arguments: {} }) => check(execution))
           return () => {}
         }),
       })
@@ -1839,10 +1839,8 @@ it('reports each setup problem where the operator fixes it, and checks the agent
   answers[`${AGENT()} api repos/acme/widgets --jq {name: .full_name, push: .permissions.push}`] =
     '{"name":"acme/widgets","push":true}\n'
   // The agent CLI runs in the workers' environment: without the shims on PATH.
-  const check = requireValue(subprocess.spawn.mock.calls.map(([spec]) => spec.argv).find(argv => argv.includes(AGENT())))
-  expect(check[0]).toBe('env')
-  expect(requireValue(check[1]).startsWith('PATH=')).toBe(true)
-  expect(requireValue(check[1]).slice('PATH='.length).split(':')).not.toContain(join(directory, 'worker-bin'))
+  const check = requireValue(subprocess.spawn.mock.calls.map(([spec]) => spec).find(spec => spec.argv[0] === AGENT()))
+  expect(check.env?.PATH?.split(':')).not.toContain(join(directory, 'worker-bin'))
   const valid = { ...answers }
   // git older than 2.32 ignores GIT_CONFIG_GLOBAL and reads the operator's configuration.
   answers = { ...valid, [HELPERS]: 'file:/home/me/.gitconfig\0!gh auth git-credential\0' }
@@ -2005,7 +2003,8 @@ it('pauses and resumes processing as its own action, a setting outside every blo
   expect(runtime.store.settings().paused).toBe(false)
 })
 
-it('runs setup again while the Feishu bot check failed, and restores the process environment when git fails its check', async () => {
+it('runs setup again while the Feishu bot check failed and preserves the Host environment on failure', async () => {
+  const environment = { ...process.env }
   answers[`${BOT()} config strict-mode`] = 'strict-mode: off (source: profile)'
   const next = await restart()
   await next.ready
@@ -2017,11 +2016,11 @@ it('runs setup again while the Feishu bot check failed, and restores the process
   const broken = await restart()
   await broken.ready
   expect(broken.setupProblem).toMatchObject({ place: 'deployment', code: 'gitTooOld' })
-  expect(process.env.GIT_CONFIG_GLOBAL).toBeUndefined()
-  expect(process.env.PATH?.split(':')).not.toContain(join(directory, 'worker-bin'))
+  expect(process.env).toEqual(environment)
 })
 
-it('writes worker shims and the agent environment from the configuration only, and restores the environment on stop', async () => {
+it('binds the shims and Git settings to managed Sessions without modifying the Host environment', async () => {
+  const environment = { ...process.env }
   const bin = join(directory, 'worker-bin')
   expect(readdirSync(bin).sort()).toEqual(['gh', 'lark-cli'])
   expect(readFileSync(join(bin, 'lark-cli'), 'utf8')).toContain(`exec '${BOT()}'`)
@@ -2042,12 +2041,14 @@ it('writes worker shims and the agent environment from the configuration only, a
   expect(readFileSync(workerGitConfig(directory), 'utf8')).toContain(
     `[credential "https://github.com"]\n\thelper = "${credentialHelper(AGENT())}"`,
   )
-  expect(process.env).toMatchObject({ GIT_CONFIG_GLOBAL: workerGitConfig(directory), GIT_CONFIG_NOSYSTEM: '1' })
-  expect(process.env.GIT_AUTHOR_NAME).toBeUndefined()
-  expect(process.env.PATH?.split(':')[0]).toBe(bin)
+  const shell = next.shellEnvironment(next.masterId)
+  expect(shell).toMatchObject({ GIT_CONFIG_GLOBAL: workerGitConfig(directory), GIT_CONFIG_NOSYSTEM: '1' })
+  expect(shell).toHaveProperty('GIT_AUTHOR_NAME', undefined)
+  expect(shell.PATH?.split(':')[0]).toBe(bin)
+  expect(() => next.shellEnvironment('personal-session')).toThrow('managed Session')
+  expect(process.env).toEqual(environment)
   await next.stop()
-  expect(process.env.GIT_CONFIG_GLOBAL).toBeUndefined()
-  expect(process.env.PATH?.split(':')).not.toContain(bin)
+  expect(process.env).toEqual(environment)
 })
 
 it('waits for setup when the shim directory holds a file dsh-superagent did not write, and leaves the file alone', async () => {
@@ -2944,6 +2945,18 @@ it("reads the main Session's preset from a registry with or without presetForSes
   })
   expect(main(route)).toBeUndefined()
   expect(main(watch)).toMatch(/^This shell waits up to 60 seconds by default/)
+})
+
+it('refuses shell calls from a managed Session whose preset would use the Host environment', async () => {
+  const serviceFor = vi.fn()
+  services.agentPresets = { serviceFor, select: vi.fn() }
+  await (await restart()).ready
+  const guard = requireValue(guards.get(runtime.masterId))
+  const shell = { name: 'bash', arguments: { command: 'git status', description: 'Inspect status' } }
+  expect(guard(shell)).toMatch(/needs a Superagent preset/)
+  expect(guard()).toBeUndefined()
+  serviceFor.mockReturnValue({ superagentEnvironment: true })
+  expect(guard(shell)).toBeUndefined()
 })
 
 it("refuses an ended ticket's worker its tools, and restricts the main Session to the tools it may use", async () => {

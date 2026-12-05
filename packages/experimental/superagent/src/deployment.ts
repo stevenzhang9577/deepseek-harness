@@ -6,7 +6,7 @@ import type { Volatile } from '@deepseek-ai/cordis'
 import s from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { runAsWorker, sameDirectory, withoutDirectory, workerBin } from './infra/environment.ts'
+import { agentVariables, runAsWorker, sameDirectory, withoutDirectory, workerBin } from './infra/environment.ts'
 import { SetupError } from './setup.ts'
 
 const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error))
@@ -17,9 +17,13 @@ const absolute = (description: string) => s.string().pattern(/^\//).description(
  */
 export const Config = s.object({
   stateDir: absolute(
-    "Directory for the database, locks, worker shims, the agent's git configuration and, by default, the ticket directories.",
-  ).required(),
+    'Stores the database, locks, Git configuration, command shims, and default ticket directories. Defaults to the superagent directory inside the Desktop profile. Required for Web profiles.',
+  ),
   enableFeishu: s.boolean().default(false).description('Enable the optional Feishu message source.'),
+  analysisCodexCli: absolute('Optional Codex executable for local history and turns. Defaults to Codex on PATH or the macOS Homebrew path.'),
+  localCodexSocket: absolute('Optional Unix socket of the owner’s shared Codex App Server for live turns.'),
+  localClaudeCli: absolute('Optional Claude Code executable for local turns. Defaults to Claude on PATH or the macOS Homebrew path.'),
+  localAgyCli: absolute('Optional Antigravity CLI executable supporting agy acp. Defaults to agy on PATH or in ~/.local/bin.'),
   workerPermissionMode: s
     .union(['workspace-write', 'legacy'])
     .default('workspace-write')
@@ -59,6 +63,10 @@ export type DeploymentConfig = ReturnType<typeof Config>
 export interface Machine {
   stateDir: string
   enableFeishu?: boolean
+  analysisCodexCli?: string
+  localCodexSocket?: string
+  localClaudeCli?: string
+  localAgyCli?: string
   workerPermissionMode?: 'workspace-write' | 'legacy'
   governedMergeReviewers?: readonly string[]
   promptMaxChars: Volatile<number>
@@ -76,25 +84,39 @@ const MOVED: Record<string, string> = {
   blockedCommands: 'in the Execution settings',
 }
 
-/** Read machine settings and reject unknown configuration keys (naming where deprecated keys moved). */
-export function machineOf(config: DeploymentConfig): Machine {
+/**
+ * Resolve machine settings and reject unrecognized profile configuration.
+ * @param config - Validated configuration for the bundle.
+ * @param defaultStateDir - State directory supplied by Desktop when the profile has no override.
+ * @returns Machine settings for one runtime.
+ */
+export function machineOf(config: DeploymentConfig, defaultStateDir?: string): Machine {
   const unknown = Object.keys(config).filter(key => !(key in (Config.dict ?? {})))
   if (unknown.length)
     throw new Error(
       `dsh-superagent configuration has keys it does not use: ${unknown.map(key => (MOVED[key] ? `${key} (now ${MOVED[key]})` : key)).join(', ')}; see the deployment guide`,
     )
   const {
-    stateDir,
+    stateDir = defaultStateDir,
     enableFeishu,
+    analysisCodexCli,
+    localCodexSocket,
+    localClaudeCli,
+    localAgyCli,
     workerPermissionMode,
     governedMergeReviewers,
     promptMaxChars,
     admissionContextMaxPages,
     admissionContextTimeoutMs,
   } = config
+  if (!stateDir) throw new Error('Set stateDir in the dedicated Superagent Web profile.')
   return {
     stateDir,
     enableFeishu,
+    ...(analysisCodexCli === undefined ? {} : { analysisCodexCli }),
+    ...(localCodexSocket === undefined ? {} : { localCodexSocket }),
+    ...(localClaudeCli === undefined ? {} : { localClaudeCli }),
+    ...(localAgyCli === undefined ? {} : { localAgyCli }),
     workerPermissionMode,
     governedMergeReviewers,
     promptMaxChars,
@@ -165,12 +187,14 @@ export function workerProbe(
   signal: AbortSignal,
 ): Probe {
   const path = withoutDirectory(process.env.PATH ?? '', workerBin(stateDir))
+  const env = { ...agentVariables(stateDir), PATH: path }
   return argv =>
     runAsWorker(
       subprocess,
-      ['env', `PATH=${path}`, ...argv],
+      argv,
       cwd,
       AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
+      env,
     )
 }
 

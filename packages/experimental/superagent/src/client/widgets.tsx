@@ -1,5 +1,6 @@
 /** Context-aware shared UI widgets: page/section headers, timestamps, Markdown rendering, and confirmation actions. */
-import { Fragment, useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactElement, type ReactNode } from 'react'
+import { IconBranchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SetupProblem } from '../setup.ts'
 import { Button, Icon, InfoTip, Modal, StateDot, type DotState, type IconName } from './controls.tsx'
 import { inlines, linkify, markdownBlocks, type Inline } from './markdown.ts'
@@ -8,6 +9,35 @@ import { settingsRoute, type SettingsGroup } from './route.ts'
 import { errorText, fullTime, readableMarkers, setupText, when } from './text.ts'
 
 const external = { target: '_blank', rel: 'noopener noreferrer' } as const
+
+/**
+ * Render the workbench title.
+ * @param title - Localized panel name.
+ * @returns The labeled page heading.
+ */
+export function PanelTitle({ title }: { title: string }): ReactElement {
+  return <h1 className="dt-title">
+    <span className="dt-title-icon" aria-hidden="true"><IconBranchOutlineRegular size={22} /></span>
+    {title}
+  </h1>
+}
+
+const destinations = { board: 'board.home', chat: 'local.chat', analysis: 'analysis.title', automation: 'analysis.automation' } as const
+/** Main destinations within the Superagent panel. */
+export type PanelPage = keyof typeof destinations
+
+/**
+ * Keep the same navigation order on every Superagent page.
+ * @param props - Current destination and the available navigation callbacks.
+ * @returns A labeled navigation region.
+ */
+export function PanelNav({ current, links }: { current: PanelPage; links: Partial<Record<PanelPage, (() => void) | undefined>> }) {
+  const { t } = usePanel()
+  return <nav className="dt-panel-nav" aria-label={t('pagesLabel')}>
+    {(Object.keys(destinations) as PanelPage[]).map(page => (page === current || links[page]) &&
+      <Button key={page} size="sm" aria-current={page === current ? 'page' : undefined} onClick={links[page]}>{t(destinations[page])}</Button>)}
+  </nav>
+}
 
 export function When({ at }: { at: string | undefined }) {
   const { t } = usePanel()
@@ -21,7 +51,12 @@ export function SetupMessage({ problem, lead }: { problem: Pick<SetupProblem, 'c
     {problem.values.output && <span className="dt-detail dt-mono dt-clamp">{problem.values.output}</span>}
   </>
 }
-export function Section({ title, count, children, action, hint, badge, icon }: {
+/**
+ * Group panel content under a heading with optional context and actions.
+ * @param props - Heading, content, accessories, and optional section class.
+ * @returns The titled content section.
+ */
+export function Section({ title, count, children, action, hint, badge, icon, className }: {
   title: string
   count?: number | string
   children: ReactNode
@@ -29,8 +64,9 @@ export function Section({ title, count, children, action, hint, badge, icon }: {
   hint?: string
   badge?: ReactNode
   icon?: IconName
-}) {
-  return <section className="dt-section">
+  className?: string
+}): ReactElement {
+  return <section className={className ? `dt-section ${className}` : 'dt-section'}>
     <h2 className="dt-section-title">
       {icon && <span className="dt-section-icon"><Icon name={icon} size={14} /></span>}<span className="dt-section-name">{title}</span>
       {count !== undefined && <span className="dt-count">{count}</span>}{hint && <InfoTip text={hint} />}{badge}

@@ -1,9 +1,11 @@
-/** Main plugin entry: mounts the Runtime and provides its restart callback for deployment account changes. */
+/** Mounts Superagent and its sources in the current DSH Host. */
+import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-app-boot'
 import type {} from '@deepseek-ai/dsh-settings'
 import { Runtime } from './app/runtime.ts'
 import { Config, machineOf, type DeploymentConfig } from './deployment.ts'
+import type {} from './worker-subprocess.ts'
 import { apply as registerGitHub } from './sources/github.ts'
 import { apply as registerFeishu } from './sources/feishu.ts'
 
@@ -28,17 +30,18 @@ export const inject = [
 ]
 export { Config }
 
-const SHIPPED_PROFILES = new Set(['web', 'desktop', 'headless', 'sdk', 'sdk-minimal', 'acp'])
+const UNSUPPORTED_PROFILES = new Set(['web', 'headless', 'sdk', 'sdk-minimal', 'acp'])
 
 /**
- * Mount Superagent and its sources in a dedicated Web profile.
+ * Mount Superagent and its sources in Desktop or a dedicated Web profile.
  * @param ctx - Plugin-owned context and injected Host services.
  * @param config - Local machine settings for this installation.
  */
-export async function apply(ctx: Context, config: DeploymentConfig): Promise<void> {
-  if (SHIPPED_PROFILES.has(ctx.profileContext.name))
-    throw new Error('Superagent requires a dedicated DSH Web profile.')
-  const machine = machineOf(config)
+export function apply(ctx: Context, config: DeploymentConfig): void {
+  const { name: profile, dir } = ctx.profileContext
+  if (UNSUPPORTED_PROFILES.has(profile))
+    throw new Error('Superagent requires Desktop or a dedicated DSH Web profile.')
+  const machine = machineOf(config, profile === 'desktop' ? join(dir, 'superagent') : undefined)
   // The management panel provides its own settings UI, so disable DSH's auto-generated settings page.
   ctx.inject(['settings'], (child) => {
     child.effect(() => child.settings.configure({ auto: false }, ctx.fiber))
@@ -58,16 +61,23 @@ export async function apply(ctx: Context, config: DeploymentConfig): Promise<voi
       })
   }
   const runtime = new Runtime(ctx, machine, restart)
+  ctx.provide('superagentProcesses', {
+    subprocess: ctx.subprocess,
+    environment: (sessionId: string) => runtime.shellEnvironment(sessionId),
+  })
   ctx.effect(() => async () => {
     await runtime.stop()
   })
   registerGitHub(ctx)
   if (machine.enableFeishu) registerFeishu(ctx)
-  await runtime.ready
-  ctx.logger.info(
-    runtime.configured()
-      ? 'dsh-superagent ready; the Superagent sidebar entry opens the management panel'
-      : `dsh-superagent is waiting for setup: ${runtime.setupProblem?.detail ?? ''}`,
-  )
+  void runtime.ready.then(() => {
+    ctx.logger.info(
+      runtime.configured()
+        ? 'dsh-superagent ready'
+        : `dsh-superagent is waiting for setup: ${runtime.setupProblem?.detail ?? ''}`,
+    )
+  }, (error: unknown) => {
+    ctx.logger.error('dsh-superagent could not start: %s', String(error))
+  })
 }
 export type { Deployment, DeploymentConfig } from './deployment.ts'

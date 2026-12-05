@@ -1,0 +1,8 @@
+version: 1
+scenario: superagent-local
+profile: web
+composition: web-superagent-local
+recording: authored
+header:
+  class: web-superagent-local
+  pin: true

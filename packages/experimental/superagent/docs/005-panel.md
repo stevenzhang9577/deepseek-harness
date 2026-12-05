@@ -1,8 +1,48 @@
 # 005 Panel
 
-Open **Superagent** in the DeepSeek Harness Web sidebar to supervise the agent. The panel prioritizes work that needs a person, then system health and history. This document builds on [000 Philosophy](000-philosophy.md) through [004 Prompts](004-prompts.md).
+Open **Superagent** in the DeepSeek Harness sidebar to see your task progress. **Local chat** opens the supervisor conversation. **Session analysis** opens history review. **Repository automation** opens the workflow for [authorized repository work](001-domain.md).
 
-## Three questions
+## Workbench
+
+Choose a project or select a task under **Needs your attention**, **In progress**, **Continue later**, or **Recently updated**. Select a row to see its latest recorded updates. On narrow screens, **Back to task list** returns to your selection. The board reads Codex, Claude Code and Antigravity CLI histories independently. Current tasks and Session archive share the same board. The detail heading shows the current goal in two lines and expands to the full text. Drafts open directly into instruction review, and pending decisions appear above progress. A shared Codex App Server can also report that a turn is running or waiting for the owner.
+
+The selected task’s actions appear above **Recent progress**. Answer a question, decide on an approval, or use **Add instruction** when the running task accepts input. **Join current turn** sends to the displayed turn on a shared Codex server with its current permissions. **Continue original session** starts the next turn in a saved Codex, Claude Code or Antigravity conversation after you confirm the original client has exited. The workbench keeps instruction drafts by recipient, including the specific shared turn.
+
+For a live Claude Code background session, **Attach in Terminal** opens `claude attach` in Terminal on the Mac running DSH. The workbench checks the native session ID, project, background ID, process ID and start time again when you click. The terminal receives no task prompt. A foreground Claude session stays with its original client. Use **Hand off to another agent** to edit the notes and choose permissions for a new destination session.
+
+Choose **Set up auto-archive** and enter the number of idle days. This rule starts disabled. While the workbench is open, it files eligible sessions based on their last recorded activity. Opening the workbench or reading a row preserves that timestamp. Running tasks, pending decisions, saved sessions and Codex sessions marked for protection stay visible. Search **Session archive** and choose **Restore to workbench** to keep a conversation under **Continue later**. New activity in a locally filed conversation brings it back to the workbench. Filing changes only the workbench.
+
+## Local chat
+
+The chat uses your DSH model. Ask where earlier work stopped, or ask Superagent to prepare a task. A draft identifies the agent, project, access and prompt. Review it and select **Send task** to start execution. **New task** opens the same choices when you already know the instructions. Local work uses the selected project and does not require GitHub setup.
+
+A task stays under the question that created it. Edit the instructions in its review dialog. When another task is running in the same project, choose a compatible turn to receive the instructions or start a separate session in that folder. The separate option does not resume the original; concurrent project writes are refused. A request with a Git diff, an incompatible permission mode or an unrelated native session cannot be appended. The task list puts approvals, unsent drafts, failures and uncertain outcomes first. Expand a task to read its appended instructions, full prompt, path and output.
+
+**Hand off to another agent** prepares editable notes from the original session's goal, tool evidence, file references and last update. Choose a different agent and review the project and permissions; DSH, Codex and Claude Code default to read-only. Antigravity uses its native permission rules and terminal sandbox. Its result and observed file deliveries appear with the originating task. **Return result to original session** lets you review a message before sending it back to the native conversation. Handing off does not interrupt the source or copy its permissions.
+
+Choose **Resume a session** for Codex, Claude Code or Antigravity and select the original session. Use **Confirm the original client has closed** after it exits. The task displays the original ID and uses it to resume. **Include current Git diff** attaches up to 32 KiB of tracked changes against `HEAD` in the selected folder.
+
+To open a saved Codex task in the Codex desktop app on macOS, copy the native session ID from the task and run `open "codex://threads/<session-id>"` with that ID. Use the session ID, not the Superagent task ID. A new, unnamed Codex thread takes the task title or, if none was supplied, up to 72 characters from the first line of the instructions. If Codex rejects the name, the task still runs and its ID still opens it. An older unnamed thread may appear under its first prompt in the project history. Continuing a thread does not rename it.
+
+Use **Send directly** to send a message to the selected running task. **Stop execution** interrupts that turn. Review native command or file approval requests beside the task and decide once. DSH tasks open in the normal DSH Session for native approval prompts. A task with an unknown outcome keeps its status and any available native ID for inspection.
+
+When a compatible shared Codex App Server is configured, choose **Join an active turn on the shared server** to send to the original running turn. That path keeps the server's current permissions. **Return control** disconnects Superagent and leaves the shared turn running.
+
+To stop a Claude Code background process and run a new turn from local chat, explicitly choose **Stop the Claude background session and continue**. Superagent verifies the process has closed before sending the task under the original session ID. If it cannot confirm the process stopped, check the original session.
+
+## Session analysis
+
+Choose DSH, Codex, Claude Code, or Antigravity and filter recent sessions by project, date, or title. **Read** opens bounded text and tool records in the panel. Start from the sidebar or choose **Analyze with Superagent** from a DSH session row or its conversation menu. You can compare up to six sessions across sources in one report.
+
+DSH uses the current Host session query service. Codex uses the installed local App Server and includes available archived history. Set `analysisCodexCli` in the plugin's profile configuration to select a different executable. Claude Code uses the Agent SDK's local history reader. Antigravity reads the CLI profile through ACP session list and load. History coverage depends on the records each source exposes and preserves.
+
+Choose a model connected in DSH and optionally ask a question. **Preview model input** shows the text to review, including any truncation. Disable tool calls and results to restrict the preview to conversation text and turn status. **Confirm and analyze** sends the fixed excerpts and question to the selected model. The request omits attachment bytes, reasoning, system instructions from the original sessions, and tool arguments. Text can still contain local paths or secrets that appeared in a conversation or tool output.
+
+Completed reports and their citations are saved in the profile's Superagent database. Open an evidence reference to see the cited excerpt and its source position. For DSH, **Open original DSH session** returns to the conversation. **Use in a new session draft** stages the suggestion in the DSH composer for review. Starting analysis needs no configured repository.
+
+## Repository automation
+
+### Three questions
 
 Opening the panel answers three questions, in this order:
 
@@ -16,7 +56,7 @@ The tabs follow the workflow: **Overview**, **Source**, **Trigger**, **Eval**, *
 
 | Tab | Shows |
 | --- | --- |
-| Overview | Tickets needing action, system problems, activity counts for the last 24 hours, and Executor load. Each block links to its detailed page |
+| Overview | Tickets needing action, system problems, current executor capacity and queue, and activity counts for the last 24 hours. Links open the relevant detail or filtered list |
 | Source | Source state, setup problems and non-zero counts. Filtered Triggers and dropped messages cover the same 24-hour window as Overview |
 | Trigger | Threads filtered by Subscribed, Evaluating, New Triggers in 24 h, or All Threads. Each Thread shows its Triggers newest first, Decisions and Subscriptions |
 | Eval | Decisions with their reason and matched rules |

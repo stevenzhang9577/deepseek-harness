@@ -1,0 +1,28 @@
+- tabpanel "概览":
+  - heading "待处理工单 0 查看工单" [level=2]:
+    - text: 待处理工单 0
+    - button "查看工单"
+  - paragraph: 没有待处理的工单。
+  - heading "系统问题 2" [level=2]
+  - list:
+    - listitem:
+      - button "部署检查未通过，dsh-superagent 暂不接单"
+      - paragraph: GitHub 来源没有设置监听的仓库。
+      - paragraph: 在设置 › 来源的 GitHub 卡片修正后保存，会重新检查；在 dsh-superagent 之外修复的（例如登录 CLI），点“重新检查”。
+      - button "重新检查"
+    - listitem:
+      - button "没有人能发起工作：各来源上的名单都为空，任何请求都不会成为工单"
+      - button "去添加"
+  - heading "执行器 查看队列" [level=2]:
+    - text: 执行器
+    - button "查看队列"
+  - paragraph: 执行器等待部署检查
+  - heading "过去 24 小时 查看触发" [level=2]:
+    - text: 过去 24 小时
+    - button "查看触发"
+  - list:
+    - listitem: 到达 0
+    - listitem: 被过滤 0
+    - listitem: 已评估 0
+    - listitem:
+      - button "接单或续做 0"

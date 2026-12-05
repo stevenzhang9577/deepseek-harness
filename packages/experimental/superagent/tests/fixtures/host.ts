@@ -393,7 +393,7 @@ export async function startRuntime(seed?: (store: Store) => void, machine?: Part
   const jobs = jobRegistry(id => agents.get(id))
   const subagents = subagentRuntime(agents)
   const services = {
-    agents,
+    agents: { get: (id: string) => agents.get(id), list: () => [...agents.values()] },
     llm: { resolveCallConfig: vi.fn(async (value: unknown) => value) },
     sessionController: controller,
     sessionPersistence: persistence,

@@ -1,4 +1,4 @@
-/** Loopback-only management HTTP routes with same-origin enforcement for the web panel. */
+/** Loopback-only management HTTP routes for the Desktop and Web panels. */
 import { requireValue } from '../core/errors.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
@@ -46,8 +46,17 @@ import { settingsView } from './views/settings.ts'
 import { sourcesStatus, type SetupState } from './views/sources.ts'
 import { decisionList, search, threadDetail, threadList } from './views/threads.ts'
 import { executorLoad, ticketDetail, ticketList } from './views/tickets.ts'
+import { externalSourceSchema, previewRequestSchema, sessionRefSchema } from '../analysis/contracts.ts'
+import type { LocalAnalysis } from '../analysis/engine.ts'
+import { LocalAnalysisError } from '../analysis/errors.ts'
+import { handoffSchema, localPrompt, startSchema } from '../local/contracts.ts'
+import { boardKeySchema, idleDaysSchema, terminalProcessSchema } from '../local/board-types.ts'
+import { LocalError } from '../local/native.ts'
+import type { LocalWorkbench } from '../local/workbench.ts'
 
 export interface HttpHost {
+  readonly analysis?: LocalAnalysis
+  readonly local?: LocalWorkbench
   readonly store: Store
   /** Feishu message links resolved since startup, used by search to match AppLink URLs. */
   readonly sourceLinks: Pick<TextCache, 'entries'>
@@ -118,17 +127,27 @@ function json(res: ServerResponse, status: number, value: unknown): void {
 }
 export function sameOrigin(req: Pick<IncomingMessage, 'headers'>, port: number): boolean {
   const host = req.headers.host
-  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return false
+  const implicitHttpPort = port === 80 && (host === '127.0.0.1' || host === 'localhost')
+  if (!implicitHttpPort && host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return false
   return (
     req.headers['x-orchestrator-request'] === '1' &&
     (req.headers.origin === undefined || req.headers.origin === `http://${host}`)
   )
 }
+
 /** Maps errors to HTTP status codes and structured payloads that the panel localizes in the interface language. */
 function failure(error: unknown): [number, Record<string, unknown>] {
   if (error instanceof z.ZodError) {
     const issues = error.issues.map(issue => ({ path: issue.path.join('.'), message: issue.message }))
     return [400, { error: `Invalid settings: ${issues.map(issue => issue.path).join(', ')}`, issues }]
+  }
+  if (error instanceof LocalAnalysisError) {
+    const status = error.reason === 'reportMissing' ? 404 : error.reason === 'analysisBusy' ? 409 : 422
+    return [status, { error: error.message, analysis: error.reason }]
+  }
+  if (error instanceof LocalError) {
+    const status = error.reason === 'notFound' ? 404 : error.reason === 'nativeUnavailable' ? 422 : 409
+    return [status, { local: error.reason }]
   }
   if (error instanceof SetupError) return [400, { error: error.message, setup: error.problem }]
   if (error instanceof RouteError) return [error.status, { error: error.message }]
@@ -287,6 +306,14 @@ const SaveRequest = z.object({ value: z.unknown(), revision: z.number().int().no
 
 function routes(runtime: HttpHost): Routes {
   const { store } = runtime
+  const analysis = () => {
+    if (!runtime.analysis) throw new LocalAnalysisError('sourceUnavailable')
+    return runtime.analysis
+  }
+  const local = () => {
+    if (!runtime.local) throw new LocalError('nativeUnavailable')
+    return runtime.local
+  }
   const ticket = (id: string) => {
     if (!store.tickets.get(id)) throw new RouteError(404, 'Ticket not found')
     return id
@@ -294,6 +321,78 @@ function routes(runtime: HttpHost): Routes {
   const promptBody = (input: { body: (maxBytes?: number) => Promise<unknown> }) =>
     input.body(4 * runtime.machine.promptMaxChars.get() + 4096)
   return {
+    'GET local': () => local().view(),
+    'GET local/board': () => local().boardView(),
+    'GET local/board/codex/:id/turn': async input => ({ turnId: await local().sharedTurn(z.uuid().parse(input.params.id)) }),
+    'POST local/board/claude/:id/attach': async (input) => {
+      await local().attachClaude(z.uuid().parse(input.params.id), terminalProcessSchema.parse(await input.body(512)))
+      return { accepted: true }
+    },
+    'GET local/board/tasks/:id': input => local().selectedTask(z.uuid().parse(input.params.id)),
+    'PUT local/board/settings': async (input) => {
+      const { days } = z.object({ days: idleDaysSchema }).strict().parse(await input.body(512))
+      local().board.setDays(days)
+      return { accepted: true }
+    },
+    'PUT local/board/placement': async (input) => {
+      const { key, later } = z.object({ key: boardKeySchema, later: z.boolean() }).strict().parse(await input.body(1024))
+      local().board.setLater(key, later)
+      return { accepted: true }
+    },
+    'POST local/questions/:id': async (input) => {
+      const { replies } = z.object({ replies: z.record(z.string().max(128), localPrompt) }).strict().parse(await input.body(96_000))
+      local().answer(z.uuid().parse(input.params.id), replies)
+      return { accepted: true }
+    },
+    'POST local/message': async (input) => {
+      const { id, text } = z.object({ id: z.uuid(), text: localPrompt }).strict().parse(await input.body(96_000))
+      return local().send(id, text)
+    },
+    'POST local/stop': () => {
+      local().chat.stop()
+      return { accepted: true }
+    },
+    'POST local/tasks': async input => local().start(startSchema.parse(await input.body(96_000))),
+    'POST local/tasks/:id/dispatch': async (input) => {
+      const { handoff, prompt, separate } = z.object({ handoff: handoffSchema.optional(), prompt: localPrompt.optional(),
+        separate: z.literal(true).optional() }).strict().parse(await input.body(96_000))
+      return local().approveDraft(z.uuid().parse(input.params.id), handoff, prompt, separate)
+    },
+    'POST local/tasks/:id/append': async (input) => {
+      const { to, prompt } = z.object({ to: z.uuid(), prompt: localPrompt }).strict().parse(await input.body(96_000))
+      return local().appendDraft(z.uuid().parse(input.params.id), to, prompt)
+    },
+    'POST local/tasks/:id/steer': async (input) => {
+      const { requestId, text } = z.object({ requestId: z.uuid(), text: localPrompt }).strict().parse(await input.body(96_000))
+      await local().steer(z.uuid().parse(input.params.id), requestId, text)
+      return { accepted: true }
+    },
+    'POST local/tasks/:id/return': async (input) => {
+      const { requestId, text } = z.object({ requestId: z.uuid(), text: localPrompt }).strict().parse(await input.body(96_000))
+      return local().returnToDsh(z.uuid().parse(input.params.id), requestId, text)
+    },
+    'POST local/tasks/:id/stop': async (input) => {
+      await local().stop(z.uuid().parse(input.params.id))
+      return { accepted: true }
+    },
+    'POST local/tasks/:id/release': (input) => {
+      local().release(z.uuid().parse(input.params.id))
+      return { accepted: true }
+    },
+    'POST local/approvals/:id': async (input) => {
+      const { accepted } = z.object({ accepted: z.boolean() }).strict().parse(await input.body(512))
+      local().decide(z.uuid().parse(input.params.id), accepted)
+      return { accepted: true }
+    },
+    'GET analysis/catalog': input => analysis().list(externalSourceSchema.parse(input.query.source)),
+    'GET analysis/session': input => analysis().read(sessionRefSchema.parse(input.query)),
+    'GET analysis/reports': () => analysis().recent(),
+    'GET analysis/reports/:id': input => analysis().report(z.uuid().parse(input.params.id)),
+    'POST analysis/preview': async input => analysis().preview(previewRequestSchema.parse(await input.body(16_384))),
+    'POST analysis/run': async (input) => {
+      const { previewId } = z.object({ previewId: z.uuid() }).strict().parse(await input.body(1024))
+      return analysis().analyze(previewId)
+    },
     'GET state': () => stateView(runtime),
     'GET overview': () =>
       overview(
@@ -411,7 +510,8 @@ function match(table: Routes, method: string, segments: string[]) {
     pattern.forEach((part, index) => {
       if (part.startsWith(':')) params[part.slice(1)] = decoded(requireValue(segments[index]))
     })
-    return { run: run as (input: Input<keyof Api>) => unknown, params }
+    return { run: run as (input: Input<keyof Api>) => unknown, params,
+      waitForStartup: path !== 'local' && !path.startsWith('local/') && !path.startsWith('analysis/') && route !== 'GET models' }
   }
   return undefined
 }
@@ -440,13 +540,13 @@ export function registerHttp(ctx: Context, runtime: HttpHost): () => void {
           return
         }
         try {
-          await runtime.ready
           const route = match(
             table,
             req.method ?? 'GET',
             url.pathname.slice('/orchestrator/api/'.length).split('/'),
           )
           if (!route) throw new RouteError(404, 'Unknown operation')
+          if (route.waitForStartup) await runtime.ready
           const query = Object.fromEntries(url.searchParams)
           json(
             res,

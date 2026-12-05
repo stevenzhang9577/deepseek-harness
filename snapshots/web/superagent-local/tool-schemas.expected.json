@@ -1,0 +1,181 @@
+{
+  "initial": [
+    {
+      "name": "superagent_draft_task",
+      "description": "Prepare a task for the owner to review and send. New tasks require an absolute project path. Continue uses the exact native session id. Set includeDiff only when the owner asks to use the current Git diff.",
+      "parameters": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "target": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "new"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "dsh",
+                      "codex",
+                      "claude",
+                      "agy"
+                    ]
+                  },
+                  "cwd": {
+                    "type": "string",
+                    "maxLength": 4096,
+                    "pattern": "^\\/[^\\0\\r\\n]*$"
+                  },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "read-only",
+                      "workspace-write",
+                      "agy-native"
+                    ],
+                    "description": "Antigravity requires agy-native. Other agents use read-only or workspace-write."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "source",
+                  "cwd",
+                  "access"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "resume"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "codex",
+                      "claude",
+                      "agy"
+                    ]
+                  },
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|{{sessionId}}|{{sessionId}})$"
+                  },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "read-only",
+                      "workspace-write",
+                      "agy-native"
+                    ],
+                    "description": "Antigravity requires agy-native. Other agents use read-only or workspace-write."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "source",
+                  "id",
+                  "access"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 12000
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "includeDiff": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "target",
+          "prompt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "superagent_find_sessions",
+      "description": "Find recent sessions by title or project. Returns up to 12 matches, not a session count. Use the exact source and id to read or continue a session.",
+      "parameters": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "dsh",
+              "codex",
+              "claude",
+              "agy"
+            ]
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "source",
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "superagent_read_session",
+      "description": "Read visible recent messages and tool results from one selected local session. Use this when the owner asks about that session.",
+      "parameters": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "dsh",
+              "codex",
+              "claude",
+              "agy"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "pattern": "^\\w[\\w.:-]*$"
+          }
+        },
+        "required": [
+          "source",
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "superagent_read_tasks",
+      "description": "Read recent local task status, project, native session id, and response.",
+      "parameters": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    }
+  ],
+  "changes": []
+}

@@ -40,6 +40,9 @@
       "path": "../../host/webserver"
     },
     {
+      "path": "../../deliverables/tool-present"
+    },
+    {
       "path": "../../interaction/permission-presets"
     },
     {
@@ -55,7 +58,13 @@
       "path": "../../sandbox/sandbox-policy"
     },
     {
+      "path": "../../sdk/protocol"
+    },
+    {
       "path": "../../session/session-persistence"
+    },
+    {
+      "path": "../../session-query/session-query"
     },
     {
       "path": "../../settings/settings"

@@ -18,7 +18,9 @@ function context(profile = 'superagent-test') {
   const configure = vi.fn(() => () => {})
   const describe = vi.fn(() => [])
   const ctx = {
-    profileContext: { name: profile },
+    profileContext: { name: profile, dir: '/srv/profiles/desktop' },
+    subprocess: {},
+    provide: vi.fn(),
     on: vi.fn((name: string, handler: () => void) => { handlers.set(name, handler) }),
     inject: vi.fn((_services: string[], callback: (child: unknown) => void) => {
       callback({ effect: (effect: () => unknown) => effect(), settings: { configure } })
@@ -33,9 +35,20 @@ function context(profile = 'superagent-test') {
 
 it('requires a dedicated profile before preparing any runtime state', async () => {
   const { ctx } = context('web')
-  await expect(apply(ctx as never, Config({ stateDir: '/srv/state' }))).rejects.toThrow('requires a dedicated DSH Web profile')
+  expect(() => apply(ctx as never, Config({ stateDir: '/srv/state' }))).toThrow('requires Desktop or a dedicated DSH Web profile')
   expect(ctx.effect).not.toHaveBeenCalled()
   expect(ctx.inject).not.toHaveBeenCalled()
+})
+
+it('mounts the runtime and process provider for the Desktop profile', () => {
+  const { ctx } = context('desktop')
+  const count = runtimes.length
+  apply(ctx as never, Config({}))
+  expect(runtimes).toHaveLength(count + 1)
+  expect(runtimes.at(-1)?.machine.stateDir).toBe('/srv/profiles/desktop/superagent')
+  expect(ctx.provide).toHaveBeenCalledWith('superagentProcesses', expect.objectContaining({
+    subprocess: ctx.subprocess,
+  }))
 })
 
 it('reads a limit DSH commits a new value of without a restart, and asks DSH to generate no settings page', async () => {
@@ -66,7 +79,7 @@ it('asks DSH to read its settings entry again once a restart it started finished
 
 it('refuses keys of the previous configuration before registering anything', async () => {
   const { ctx } = context()
-  await expect(apply(ctx as never, Config({ stateDir: '/srv/state', github: { cli: 'gh' } } as never))).rejects.toThrow('github (now on the GitHub Source)')
+  expect(() => apply(ctx as never, Config({ stateDir: '/srv/state', github: { cli: 'gh' } } as never))).toThrow('github (now on the GitHub Source)')
   expect(ctx.on).not.toHaveBeenCalled()
   expect(ctx.inject).not.toHaveBeenCalled()
 })

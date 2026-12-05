@@ -58,6 +58,8 @@ const messages = (t: T): ApiMessages => ({
   offline: t('offline'), notRunning: t('hostNotRunning'), serverError: status => t('serverError', { status }),
   requestFailed: status => t('requestFailed', { status }),
   setup: problem => problem.values.output ? `${setupText(t, problem)}\n${problem.values.output}` : setupText(t, problem),
+  analysis: failure => t(`analysis.error.${failure}`),
+  local: failure => t(`local.error.${failure}`),
   // A refusal names a prompt part by its label.
   user: ({ code, values }) => t(`userError.${code}`, values.part ? { ...values, part: valueLabel(t, 'promptPart', values.part) } : values),
 })
@@ -70,13 +72,14 @@ function Toast({ text, onDone, holdMs = 3000 }: { text: string; onDone: () => vo
 }
 const stay = () => {}
 const noSession = async () => {}
-export function PanelProvider({ t, interval = 5000, openSession = noSession, navigate = stay, back = stay, backLabel = '', children }: {
+export function PanelProvider({ t, interval = 5000, openSession = noSession, navigate = stay, back = stay, backLabel = '', pollState = true, children }: {
   t: T
   interval?: number
   openSession?: (sessionId: string) => Promise<void>
   navigate?: PanelContext['navigate']
   back?: () => void
   backLabel?: string
+  pollState?: boolean
   children: ReactNode
 }) {
   // Read the current translator via ref so locale changes do not recreate `call` and restart polling.
@@ -89,7 +92,7 @@ export function PanelProvider({ t, interval = 5000, openSession = noSession, nav
   const [restarting, setRestarting] = useState<{ down: boolean }>()
   const [restarts, setRestarts] = useState(0)
   const restart = useCallback(() => setRestarting({ down: false }), [])
-  const { data: state, error, reload } = usePoll(() => call('GET state'), [call], restarting ? 1000 : interval)
+  const { data: state, error, reload } = usePoll(() => call('GET state'), [call], restarting ? 1000 : interval, pollState)
   if (restarting && !!error !== restarting.down) {
     setRestarting(error ? { down: true } : undefined)
     if (!error) setRestarts(restarts + 1)

@@ -1,6 +1,7 @@
 # Superagent setup
 
-1. Use [Deployment](docs/006-deployment.md) to create a dedicated Web profile, install the bundle, and set an absolute state directory.
-2. Open that profile's local Web UI as the Host owner. In **Superagent → Sources**, configure the managed GitHub repository and its agent account. Configure Feishu there if the profile enables it.
-3. In **Policy**, allow the people who can request work. In **Execution**, select a model and a per-ticket checkout command. Review **Prompts** for repository-specific delivery instructions.
-4. Check **Overview** for any setup requirement. Use [Governed execution](docs/governed-execution.md) if the repository uses exact-head review and managed merging.
+1. Follow [Deployment](docs/006-deployment.md) to install the bundle in a Desktop or Web profile.
+2. As the Host owner, choose **Superagent** in the sidebar to open the [local chat and tasks](docs/005-panel.md#local-chat). Local work needs a DSH model connection for chat and an installed CLI for any selected native agent.
+3. To enable repository work, open **Repository automation**. Configure GitHub and its agent account under **Sources**. If the profile enables Feishu, configure it there too.
+4. In **Policy**, allow the people who can request work. In **Execution**, select a model and a per-ticket workspace command. Review **Prompts** for repository-specific delivery instructions.
+5. Check **Overview** for remaining setup requirements. See [Governed execution](docs/governed-execution.md) to configure reviewed pull request merges.

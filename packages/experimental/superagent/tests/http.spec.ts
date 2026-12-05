@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 import { z } from 'zod'
-import { registerHttp } from '../src/app/http.ts'
+import { registerHttp, sameOrigin } from '../src/app/http.ts'
 import type { GovernedMergeRecord } from '../src/app/governed-merge.ts'
 import type { Ticket } from '../src/core/index.ts'
 import { PromptConflict } from '../src/app/prompts.ts'
@@ -226,6 +226,12 @@ it('rejects visitor and absent Host identities independently of the Origin', asy
       body: { error: 'Host owner access required' },
     })
   }
+})
+
+it('recognizes the implicit default HTTP port only for its loopback listener', () => {
+  const request = { headers: { host: 'localhost', origin: 'http://localhost', 'x-orchestrator-request': '1' } }
+  expect(sameOrigin(request, 80)).toBe(true)
+  expect(sameOrigin(request, 3082)).toBe(false)
 })
 
 it('projects a governed merge waiting on checks only for its own Ticket', async () => {

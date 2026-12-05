@@ -1,0 +1,5 @@
+- heading "下一步指令" [level=3]
+- textbox "下一步指令":
+  - /placeholder: 告诉 Codex 接下来做什么…
+- button "继续原会话" [disabled]
+- button "交给其他 Agent"

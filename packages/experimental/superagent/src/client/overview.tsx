@@ -1,12 +1,13 @@
 /** Overview page: pending Tickets requiring human action, active system problems, 24-hour flow counts, and Executor load. */
-import type { ReactNode } from 'react'
+import type { ReactElement, ReactNode } from 'react'
+import type { ApiResponse } from '../app/api.ts'
 import { usePoll, type Problem } from './api.ts'
 import { Button, Icon } from './controls.tsx'
 import { useAction, usePanel, usePanelData } from './provider.tsx'
 import { setupPage, settingsRoute, type Route } from './route.ts'
 import { TicketLine } from './rows.tsx'
 import { healthText, localized, reasonLabel, valueLabel, readableMarkers } from './text.ts'
-import { CheckSetupButton, ConfirmButton, Hint, LoadState, Section, SetupMessage } from './widgets.tsx'
+import { CheckSetupButton, ConfirmButton, Hint, Section, SetupMessage } from './widgets.tsx'
 
 function ProblemLine({ problem, onChanged }: { problem: Problem; onChanged: () => Promise<void> }) {
   const { t, call, navigate } = usePanel()
@@ -15,12 +16,12 @@ function ProblemLine({ problem, onChanged }: { problem: Problem; onChanged: () =
     className="dt-row dt-link dt-att dt-att-error">
     <div className="dt-row-main">
       <div className="dt-att-what">{route ? <button type="button" className="dt-open dt-open-wrap"
-        onClick={() => navigate(route)}>{title}</button> : title}</div>
+        onClick={() => { navigate(route) }}>{title}</button> : title}</div>
       {detail}{hint && <Hint>{hint}</Hint>}{actions && <div className="dt-row-meta dt-row-buttons">{actions}</div>}
     </div>
   </li>
   const go = (label: string, route: Route) => <Button variant="outline" size="sm" icon={<Icon name="settings"
-    size={14} />} onClick={() => navigate(route)}>{label}</Button>
+    size={14} />} onClick={() => { navigate(route) }}>{label}</Button>
   const raw = (text: string | undefined) => text && <p className="dt-error dt-clamp dt-mono">{text}</p>
   const worded = (text: string) => <p className="dt-error">{text}</p>
   switch (problem.kind) {
@@ -58,46 +59,106 @@ function ProblemLine({ problem, onChanged }: { problem: Problem; onChanged: () =
   }
 }
 
-export function OverviewPage() {
-  const { t, call, navigate } = usePanel()
-  const { setup } = usePanelData()
-  const { data, error, reload } = usePoll(() => call('GET overview'), [])
-  if (!data) return <LoadState error={error} loading />
-  const stat = (label: string, value: ReactNode, route?: Route) => <span className="dt-stat">
+type Overview = ApiResponse<'GET overview'>
+
+function problemKey(problem: Problem): string {
+  switch (problem.kind) {
+    case 'setup': return `${problem.kind}:${problem.place}`
+    case 'runtime-error': return `${problem.kind}:${problem.name}`
+    case 'source-error': return `${problem.kind}:${problem.source.id}:${problem.source.health.name}`
+    case 'eval-overdue': return `${problem.kind}:${problem.thread.key}`
+    case 'eval-unavailable': return `${problem.kind}:${problem.decisionId}`
+    case 'outgoing': return `${problem.kind}:${problem.outgoing.id}`
+    case 'no-source':
+    case 'no-allowed':
+    case 'executor-paused': return problem.kind
+  }
+}
+
+function FlowMetric({ label, value, route }: { label: string; value: number; route?: Route | undefined }) {
+  const { navigate } = usePanel()
+  const reading = <>
     <span className="dt-stat-label">{label}</span>
-    {route ? <button type="button" className="dt-textlink dt-stat-value" onClick={() => navigate(route)}>{value}</button> : <span
-      className="dt-stat-value">{value}</span>}
-  </span>
-  const more = (route: Route) => <button type="button" className="dt-textlink dt-more-link"
-    onClick={() => navigate(route)}>{t('details')}</button>
-  return <>
-    {error && <LoadState error={error} loading={false} />}
-    <Section title={t('pendingTickets')} count={data.person.length}>
-      {data.person.length ? <ul className="dt-list dt-cards">{data.person.map(ticket => <TicketLine key={ticket.id} ticket={ticket} question
-        onChanged={reload} />)}</ul>
-        : <Hint>{t('needsYouNone')}</Hint>}
-    </Section>
-    {data.problems.length > 0 && <Section title={t('problems')} count={data.problems.length}>
-      <ul className="dt-list dt-cards">{data.problems.map((problem, index) => <ProblemLine key={index} problem={problem}
-        onChanged={reload} />)}</ul>
-    </Section>}
-    <Section title={t('lastDay')} action={more({ page: 'trigger', query: { filter: 'recent' } })}>
-      {/* Received and evaluated counts operate on Triggers rather than Threads or Decisions, so they do not link to filtered views. */}
-      <div className="dt-stats">
-        {stat(t('flowReceivedLabel'), data.flow.received)}
-        {stat(t('flowFilteredLabel'), data.flow.filtered, data.flow.filtered ? { page: 'source' } : undefined)}
-        {stat(t('flowJudgedLabel'), data.flow.judged)}
-        {stat(t('flowAcceptedLabel'), data.flow.accepted, { page: 'eval', query: { window: '24h' } })}
-        {data.flow.dropped > 0 && stat(t('flowDroppedLabel'), data.flow.dropped, { page: 'source' })}
+    <span className="dt-stat-value">{value}</span>
+  </>
+  return <li className="dt-stat">
+    {route ? <button type="button" className="dt-flow-row dt-flow-link" onClick={() => { navigate(route) }}>
+      {reading}<Icon name="chevron-right" size={12} />
+    </button> : <div className="dt-flow-row">{reading}<span aria-hidden="true" /></div>}
+  </li>
+}
+
+function OverviewLink({ label, route }: { label: string; route: Route }) {
+  const { navigate } = usePanel()
+  return <button type="button" className="dt-textlink dt-more-link" onClick={() => { navigate(route) }}>
+    {label}<Icon name="chevron-right" size={12} />
+  </button>
+}
+
+function ExecutorSummary({ executor, waiting }: { executor: Overview['executor']; waiting: boolean }) {
+  const { t } = usePanel()
+  return <Section className="dt-workbench-card" title={t('term.executor')} icon="queue"
+    action={<OverviewLink label={t('overviewOpenQueue')} route={{ page: 'execution' }} />}>
+    {waiting ? <Hint>{t('executorWaitingSetup')}</Hint> : <>
+      <div className="dt-executor-capacity">
+        <span>{t('executingLabel')}</span>
+        <span className="dt-executor-value">{executor.running}<span> / {executor.maxWorkers}</span></span>
       </div>
-    </Section>
-    <Section title={t('term.executor')} action={more({ page: 'execution' })}>
-      {/* Pauses surface in `problems` above, so Executor counts render the same in both states; while setup waits, nothing runs. */}
-      {setup?.problem ? <Hint>{t('executorWaitingSetup')}</Hint> : <div className="dt-stats">
-        {stat(t('executingLabel'), `${data.executor.running} / ${data.executor.maxWorkers}`)}
-        {stat(t('queuedLabel'), data.executor.queued)}
-        {stat(t('idleLabel'), data.executor.idle)}
-      </div>}
-    </Section>
+      <meter className="dt-executor-meter" min={0} max={executor.maxWorkers} value={executor.running} aria-label={t('executingLabel')} />
+      <dl className="dt-executor-queue">
+        <div><dt>{t('queuedLabel')}</dt><dd>{executor.queued}</dd></div>
+        <div><dt>{t('idleLabel')}</dt><dd>{executor.idle}</dd></div>
+      </dl>
+    </>}
+  </Section>
+}
+
+/**
+ * Show work requiring an operator, current executor capacity, and recent source activity.
+ * @returns The overview or its loading and recovery actions.
+ */
+export function OverviewPage(): ReactElement {
+  const { t, call } = usePanel()
+  const { setup } = usePanelData()
+  const { data, error, reload } = usePoll(() => call('GET overview'), [call])
+  const retry = useAction(reload)
+  if (!data && !error) return <div role="status" aria-label={t('loading')} className="dt-overview">
+    <div className="dt-workbench-card dt-overview-skeleton" aria-hidden="true" />
+    <div className="dt-workbench-card dt-overview-skeleton" aria-hidden="true" />
+  </div>
+  return <>
+    {error && <div className="dt-overview-error">
+      <p className="dt-error" role="alert">{error.message}</p>
+      <Button variant="outline" icon={<Icon name="refresh" />} disabled={retry.busy}
+        onClick={() => { void retry.run() }}>{t('retry')}</Button>
+    </div>}
+    {data && <div className="dt-overview">
+      <div className="dt-overview-column">
+        <Section className="dt-workbench-card" title={t('pendingTickets')} count={data.person.length} icon="inbox"
+          action={<OverviewLink label={t('overviewOpenTickets')} route={{ page: 'execution', query: { filter: 'open' } }} />}>
+          {data.person.length ? <ul className="dt-list dt-cards">{data.person.map(ticket => <TicketLine key={ticket.id}
+            ticket={ticket} question onChanged={reload} />)}</ul>
+            : <div className="dt-overview-empty"><Icon name="decision" size={20} /><Hint>{t('needsYouNone')}</Hint></div>}
+        </Section>
+        {data.problems.length > 0 && <Section className="dt-workbench-card" title={t('problems')} count={data.problems.length} icon="alert">
+          <ul className="dt-list dt-cards">{data.problems.map(problem => <ProblemLine key={problemKey(problem)} problem={problem}
+            onChanged={reload} />)}</ul>
+        </Section>}
+      </div>
+      <div className="dt-overview-column">
+        <ExecutorSummary executor={data.executor} waiting={!!setup?.problem} />
+        <Section className="dt-workbench-card" title={t('lastDay')} icon="clock"
+          action={<OverviewLink label={t('overviewOpenActivity')} route={{ page: 'trigger', query: { filter: 'recent' } }} />}>
+          <ul className="dt-overview-flow">
+            <FlowMetric label={t('flowReceivedLabel')} value={data.flow.received} />
+            <FlowMetric label={t('flowFilteredLabel')} value={data.flow.filtered}
+              route={data.flow.filtered > 0 ? { page: 'source' } : undefined} />
+            <FlowMetric label={t('flowJudgedLabel')} value={data.flow.judged} />
+            <FlowMetric label={t('flowAcceptedLabel')} value={data.flow.accepted} route={{ page: 'eval', query: { window: '24h' } }} />
+            {data.flow.dropped > 0 && <FlowMetric label={t('flowDroppedLabel')} value={data.flow.dropped} route={{ page: 'source' }} />}
+          </ul>
+        </Section>
+      </div>
+    </div>}
   </>
 }

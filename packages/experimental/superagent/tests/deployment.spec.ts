@@ -78,7 +78,7 @@ vi.setConfig({ testTimeout: 30_000 })
 
 describe('configuration schema', () => {
   it('requires only the state directory and reads the editable fields through references', () => {
-    expect(() => Config({})).toThrow('stateDir')
+    expect(() => machineOf(Config({}))).toThrow('stateDir')
     const read = machineOf(Config({ stateDir: join(dir, 'state') }))
     // Limits are volatile references that the loader updates in place and callers read when used.
     expect({
@@ -97,6 +97,11 @@ describe('configuration schema', () => {
     })
     expect(() => Config(minimal({ stateDir: 'relative/dir' }))).toThrow()
     expect(() => Config(minimal({ stateDir: '~/dir' }))).toThrow()
+  })
+  it('uses the Desktop state directory only when it has no override', () => {
+    expect(machineOf(Config({}), '/srv/default').stateDir).toBe('/srv/default')
+    expect(machineOf(Config({ stateDir: '/srv/custom' }), '/srv/default').stateDir).toBe('/srv/custom')
+    expect(() => machineOf(Config({}))).toThrow('Set stateDir')
   })
   it('names keys the configuration does not define, and where the values of older keys live now', () => {
     const raw = minimal({

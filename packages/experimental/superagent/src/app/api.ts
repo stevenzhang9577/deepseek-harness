@@ -9,6 +9,12 @@ import type { SettingsView } from './views/settings.ts'
 import type { SourceStatusView } from './views/sources.ts'
 import type { DecisionListView, SearchView, ThreadDetailView, ThreadListView } from './views/threads.ts'
 import type { TicketListView } from './views/tickets.ts'
+import type {
+  AnalysisCatalog, AnalysisExcerpt, AnalysisPreview, AnalysisReport, AnalysisReportSummary, AnalysisRequest, AnalysisSessionRef,
+  ExternalSource,
+} from '../analysis/contracts.ts'
+import type { LocalHandoff, LocalStart, LocalTask, LocalTaskView, LocalView } from '../local/contracts.ts'
+import type { BoardView, TerminalProcess } from '../local/board-types.ts'
 
 export const TICKET_FILTERS = ['open', 'person', 'working', 'idle', 'ended'] as const
 export const THREAD_FILTERS = ['subscribed', 'evaluating', 'recent', 'all'] as const
@@ -28,6 +34,30 @@ export interface GovernedMergeView
 }
 
 export interface Api {
+  'GET local': { response: LocalView }
+  'GET local/board': { response: BoardView }
+  'GET local/board/codex/:id/turn': { id: string; response: { turnId: string | null } }
+  'POST local/board/claude/:id/attach': { id: string; body: TerminalProcess; response: { accepted: true } }
+  'GET local/board/tasks/:id': { id: string; response: LocalTaskView }
+  'PUT local/board/settings': { body: { days: number | null }; response: { accepted: true } }
+  'PUT local/board/placement': { body: { key: string; later: boolean }; response: { accepted: true } }
+  'POST local/questions/:id': { body: { replies: Record<string, string> }; response: { accepted: true } }
+  'POST local/message': { body: { id: string; text: string }; response: { accepted: true } }
+  'POST local/stop': { response: { accepted: true } }
+  'POST local/tasks': { body: LocalStart; response: LocalTask }
+  'POST local/tasks/:id/dispatch': { body: { handoff?: LocalHandoff; prompt?: string; separate?: true }; response: LocalTask }
+  'POST local/tasks/:id/append': { body: { to: string; prompt: string }; response: LocalTask }
+  'POST local/tasks/:id/return': { body: { requestId: string; text: string }; response: { accepted: true } }
+  'POST local/tasks/:id/steer': { body: { requestId: string; text: string }; response: { accepted: true } }
+  'POST local/tasks/:id/stop': { response: { accepted: true } }
+  'POST local/tasks/:id/release': { response: { accepted: true } }
+  'POST local/approvals/:id': { body: { accepted: boolean }; response: { accepted: true } }
+  'GET analysis/catalog': { query: { source: ExternalSource }; response: AnalysisCatalog }
+  'GET analysis/session': { query: AnalysisSessionRef; response: AnalysisExcerpt }
+  'GET analysis/reports': { response: readonly AnalysisReportSummary[] }
+  'GET analysis/reports/:id': { response: AnalysisReport }
+  'POST analysis/preview': { body: AnalysisRequest; response: AnalysisPreview }
+  'POST analysis/run': { body: { previewId: string }; response: AnalysisReport }
   'GET state': { response: StateView }
   'GET overview': { response: OverviewView }
   'GET search': { query: { q: string }; response: SearchView }

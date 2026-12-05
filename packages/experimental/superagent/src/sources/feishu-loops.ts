@@ -88,7 +88,7 @@ export const consumerRetry = (previous: number | undefined, ranMs: number): numb
 async function consume(ctx: SourceContext, signal: AbortSignal): Promise<void> {
   const child = spawn(bot(ctx).cli, ['event', 'consume', 'im.message.receive_v1', '--as', 'bot'], {
     stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, LARKSUITE_CLI_NO_UPDATE_NOTIFIER: '1', LARKSUITE_CLI_NO_SKILLS_NOTIFIER: '1' },
+    env: ctx.commands.processEnvironment,
   })
   const stdout = createInterface({ input: child.stdout })
   const stderr = createInterface({ input: child.stderr })

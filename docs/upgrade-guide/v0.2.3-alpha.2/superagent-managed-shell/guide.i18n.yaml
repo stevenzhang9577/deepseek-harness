@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.2/superagent-managed-shell/guide.md
+/:
+  en: 5da618810093263e
+  zh: 03cce5efd29bf3b9
+/use-superagent-presets-for-managed-shell-calls:
+  en: a18fa26156405365
+  zh: 2a35ef7c9d1b938c
+/use-superagent-presets-for-managed-shell-calls/change:
+  en: a758aa1212c4f781
+  zh: 5fb4be1f93092f8a
+/use-superagent-presets-for-managed-shell-calls/migration:
+  en: a9408f000c96ae6c
+  zh: 8f25c3305f1bc322

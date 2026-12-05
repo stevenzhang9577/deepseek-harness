@@ -1,5 +1,5 @@
 /**
- * Typed fake management API server for panel tests. Implements every route in `src/app/api.ts` and records any
+ * Typed fake repository automation API server for panel tests. Records any
  * undeclared query parameter or body mismatch in `server.misuse`, which `usePanelServer` asserts is empty after each test.
  */
 import { afterEach, beforeEach, expect, vi } from 'vitest'
@@ -298,7 +298,8 @@ const ticketOf = (id: string) =>
   [...server.tickets.open, ...server.person, ...server.tickets.ended].find(ticket => ticket.id === id) ?? server.ticketDetails[id]
 const SourceSave = z.object({ enabled: z.boolean(), config: z.unknown() })
 
-const ROUTES: { [K in keyof Api]: Route<K> } = {
+type AutomationRoute = Exclude<keyof Api, `${string} analysis/${string}` | `${string} local` | `${string} local/${string}`>
+const ROUTES: { [K in AutomationRoute]: Route<K> } = {
   'GET state': { answer: stateView },
   'GET overview': { answer: overviewView },
   'GET search': { query: ['q'], answer: async ({ query }) => {
@@ -414,7 +415,7 @@ const ROUTES: { [K in keyof Api]: Route<K> } = {
 }
 
 function match(method: string, segments: string[]) {
-  for (const key of Object.keys(ROUTES) as (keyof Api)[]) {
+  for (const key of Object.keys(ROUTES) as AutomationRoute[]) {
     const [verb, path] = key.split(' ') as [string, string]
     const pattern = path.split('/')
     if (verb !== method || pattern.length !== segments.length || !pattern.every((part, index) => part.startsWith(':')
@@ -424,7 +425,9 @@ function match(method: string, segments: string[]) {
   }
   return undefined
 }
-async function run<K extends keyof Api>(key: K, params: Record<string, string>, query: URLSearchParams, body: unknown): Promise<Answer<K>> {
+async function run<K extends AutomationRoute>(
+  key: K, params: Record<string, string>, query: URLSearchParams, body: unknown,
+): Promise<Answer<K>> {
   const route: Route<K> = ROUTES[key]
   const read: readonly string[] = route.query ?? []
   for (const name of query.keys()) if (!read.includes(name)) server.misuse.push(`${key} with the query parameter ${name}`)

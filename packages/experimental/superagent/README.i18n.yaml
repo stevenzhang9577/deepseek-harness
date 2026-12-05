@@ -3,29 +3,53 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/superagent/README.md
 /:
-  en: 406de75be4719db9
-  zh: 867aae174eaaec7f
+  en: 1008154b07d60223
+  zh: e63bb79f9e71732c
 /deepseek-ai-dsh-superagent:
   en: 80d6f04797d9a9f7
   zh: 4dd921fd22e5139a
 /deepseek-ai-dsh-superagent/summary:
-  en: 41eea41de86f26c6
-  zh: dce8982acef1bea4
+  en: e340537f80bade49
+  zh: da4629c6a226f503
 /deepseek-ai-dsh-superagent/table-of-contents:
   en: d152484eb41ac6b4
-  zh: 63c9283e44a362f7
+  zh: be5de571ae467bbd
 /deepseek-ai-dsh-superagent/use-this-package:
-  en: 11fd1a01fbbfe59d
-  zh: d61ea20ea574bad6
+  en: c70d52941e6c8222
+  zh: ffd25435b7ce76a1
 /deepseek-ai-dsh-superagent/understand-the-implementation:
-  en: 078a364ee98792fd
-  zh: 7c802276636f9f1a
+  en: eb964a5660f04060
+  zh: 030df57571130a1a
 /deepseek-ai-dsh-superagent/further-exploration:
   en: 955c6d153c9cf084
   zh: 86be6ca0c3e1ec61
 /deepseek-ai-dsh-superagent/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
+/deepseek-ai-dsh-superagent/model-experience/local-chat:
+  en: b2e1bfbc40197f9a
+  zh: f0b7d44935ef685c
+/deepseek-ai-dsh-superagent/model-experience/local-chat/what-the-model-sees:
+  en: e5fe5480951be729
+  zh: d2fdfdce5b6a5346
+/deepseek-ai-dsh-superagent/model-experience/local-chat/token-effect:
+  en: d4e532ca5e85c5e7
+  zh: 3a07ce5c08be5d9f
+/deepseek-ai-dsh-superagent/model-experience/local-chat/kv-cache-effect:
+  en: ffc64374aafcfd03
+  zh: eb1eabb217ba9ebc
+/deepseek-ai-dsh-superagent/model-experience/session-analysis:
+  en: 25ff56d2cef353e6
+  zh: c0c59de1b6749781
+/deepseek-ai-dsh-superagent/model-experience/session-analysis/what-the-model-sees:
+  en: 0179456ae8879fb7
+  zh: dd64b58bb6d8673e
+/deepseek-ai-dsh-superagent/model-experience/session-analysis/token-effect:
+  en: 5c1911b9d2724636
+  zh: 12a37f66e10809c3
+/deepseek-ai-dsh-superagent/model-experience/session-analysis/kv-cache-effect:
+  en: a5b6b865b70d85ce
+  zh: 47461704732e5418
 /deepseek-ai-dsh-superagent/model-experience/router-and-worker-sessions:
   en: 75d352ecb85c7300
   zh: 682bc3b0e3e4769a
@@ -39,8 +63,8 @@
   en: db6f2565ce46902b
   zh: 82f269c16fae0c8c
 /deepseek-ai-dsh-superagent/known-limitations-and-deferred-work:
-  en: 6380a48c6efb2919
-  zh: cf7b306ef7707892
+  en: 3738d162d3a74054
+  zh: abc358e87e29645f
 /deepseek-ai-dsh-superagent/known-limitations-and-deferred-work/dev-note:
   en: 5a9dc692bf1fe25c
-  zh: 3ba81944716cbd50
+  zh: 296753d092e7e7ef

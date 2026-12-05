@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent,
   type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { IconCopyOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconArchiveOutlineRegular, IconCopyOutlineRegular, IconPinOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 const cx = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ')
 
@@ -45,9 +45,11 @@ const ICON_PATHS = {
   blocked: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.6 5.6l12.8 12.8',
   queue: 'M4 6h16M4 12h16M4 18h10',
 } as const satisfies Record<string, string>
-export type IconName = keyof typeof ICON_PATHS | 'copy'
+export type IconName = keyof typeof ICON_PATHS | 'copy' | 'archive' | 'bookmark'
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   if (name === 'copy') return <IconCopyOutlineRegular size={size} />
+  if (name === 'archive') return <IconArchiveOutlineRegular size={size} />
+  if (name === 'bookmark') return <IconPinOutlineRegular size={size} />
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round"
     strokeLinejoin="round" aria-hidden="true"><path d={ICON_PATHS[name]} /></svg>
 }

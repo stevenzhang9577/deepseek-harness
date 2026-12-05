@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { fireEvent, getByRole } from '@testing-library/dom'
 import { act, useState, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -6,6 +7,7 @@ import { ApiError, caller, usePoll } from '../src/client/api.ts'
 import { apply } from '../src/client/index.ts'
 import { zh } from '../src/client/locales.ts'
 import { SettingsSchema } from '../src/policy.ts'
+import type { LocalView } from '../src/local/contracts.ts'
 
 declare global { var IS_REACT_ACT_ENVIRONMENT: boolean }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -30,11 +32,19 @@ function fixture(listed: string[]) {
   const entries: Entry[] = []
   const dictionaries: Record<string, unknown> = {}
   const ctx = {
-    slots: { inject: (_name: string, register: () => void) => register(), register: (options: Entry['options'], component: Entry['component']) => { entries.push({ options, component }); return () => {} } },
+    slots: {
+      inject: (_name: string, register: () => (() => void) | Iterable<unknown>) => {
+        const effects = register()
+        if (typeof effects === 'object') Array.from(effects)
+      },
+      register: (options: Entry['options'], component: Entry['component']) => { entries.push({ options, component }); return () => {} },
+    },
     locale: { register: (ns: string, value: unknown) => { dictionaries[ns] = value; return () => {} }, bind: () => t },
     effect: (effect: () => unknown) => { effect() },
     sessions: { list: { getSnapshot: () => ({ phase: 'ready', byId: Object.fromEntries(listed.map(id => [id, {}])) }) }, refresh: vi.fn(async () => {}) },
     uiWorkspace: { openSession: vi.fn() },
+    layout: { selectPanel: vi.fn() },
+    contextMenus: { register: vi.fn(() => () => {}) },
     configForms: { get: () => ({ getSnapshot: () => readOnly, subscribe: () => () => {}, mutate: async () => false }) },
   }
   apply(ctx as never)
@@ -45,7 +55,8 @@ async function render(entry: Entry, props: Record<string, unknown>) {
   const container = document.createElement('div'); document.body.append(container)
   const root = createRoot(container)
   const injected = entry.options.inject?.()
-  await act(async () => { root.render(<entry.component {...props} {...injected} useDeployment={() => readOnly} />) })
+  await act(async () => { root.render(<entry.component {...props} {...injected} useDeployment={() => readOnly}
+    useAnalysisTarget={() => ({ revision: 0 })} useHistoryCatalog={() => ({ ids: [], byId: {}, phase: 'ready' })} />) })
   for (let i = 0; i < 5; i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
   return { container, dispose: () => { act(() => { root.unmount() }); container.remove() } }
 }
@@ -54,8 +65,15 @@ const openMaster = async (container: HTMLElement) => {
   await act(async () => { button.click() })
   for (let i = 0; i < 5; i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
 }
-const serve = () => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+const openAutomation = async (container: HTMLElement) => {
+  const button = [...container.querySelectorAll('button')].find(item => item.textContent === zh['analysis.automation'])!
+  await act(async () => { button.click() })
+}
+const serve = (postMessage?: (request: RequestInit) => Promise<Response>, local?: Partial<LocalView>) => vi.stubGlobal('fetch', vi.fn(async (url: string, request?: RequestInit) => {
   const path = new URL(url, 'http://127.0.0.1').pathname.replace('/orchestrator/api/', '')
+  if (path === 'local/board') return Response.json({ rows: [], days: null, catalog: 'ready', canShareCodex: false })
+  if (path === 'local') return Response.json({ chatting: false, messages: [], tasks: [], approvals: [], controls: [], canShareCodex: false, ...local })
+  if (path === 'local/message' && request?.method === 'POST' && postMessage) return postMessage(request)
   if (path === 'overview') return Response.json({ problems: [], person: [], executor: { running: 0, queued: 0, maxWorkers: 3, idle: 0 }, flow: { triggers: 0, filtered: 0, judged: 0, accepted: 0, evaluating: 0 }, policyVersion: 'v' })
   if (path === 'state') return Response.json({ masterId: 'master', settings: SettingsSchema.parse({}), revisions: { policy: 0, eval: 0, executor: 0 }, sources: [], policy_version: 'v', health: {}, outgoing: [], load: { running: 0, queued: 0 },
     setup: { machine: { stateDir: '/srv/state', worktreeRoot: '/srv/state/worktrees', blockedCommands: [], promptMaxChars: 100000, admissionContextMaxPages: 10, admissionContextTimeoutMs: 15000 }, problem: null, feishuProblem: null, accounts: null } })
@@ -69,23 +87,108 @@ it('registers a localized main panel, sidebar entry and Plugin Manager row page,
   expect(entries[2]!.options).toMatchObject({ key: '@deepseek-ai/dsh-superagent#dsh-superagent', locale: 'dshSuperagent' })
   expect(Object.keys(dictionaries)).toEqual(['dshSuperagent'])
   expect(main.options).toMatchObject({ key: 'dsh-superagent', locale: 'dshSuperagent' })
-  expect(nav.options).toMatchObject({ id: 'dsh-superagent', order: 10, locale: 'dshSuperagent' })
+  expect(nav.options).toMatchObject({ id: 'dsh-superagent', order: 5, locale: 'dshSuperagent' })
   expect(nav.options.label?.()).toBe('Superagent')
+})
+
+it('shows the management panel and navigates to the main Session inside Desktop', async () => {
+  vi.stubGlobal('location', new URL('dsh-app://app/'))
+  serve()
+  const { ctx, entries, main, nav } = fixture(['master'])
+  expect(entries.map(entry => entry.options.name)).toEqual(['main', 'sidebar.panellist', 'plugins.row.config'])
+  expect(nav.options.id).toBe(main.options.key)
+  const view = await render(main, { t })
+  try {
+    expect(getByRole(view.container, 'heading', { name: zh['board.title'] })).toBeTruthy()
+    await openAutomation(view.container)
+    expect(view.container.querySelector('[aria-selected="true"]')?.textContent).toBe(zh['tab.overview'])
+    expect(view.container.querySelector('#dt-tab-settings')?.textContent).toBe(zh['tab.settings'])
+    await openMaster(view.container)
+    expect(ctx.uiWorkspace.openSession).toHaveBeenCalledExactlyOnceWith('master')
+  } finally {
+    view.dispose()
+  }
+})
+
+it('sends chat on Enter and leaves Shift+Enter and IME confirmation to the textarea', async () => {
+  const pending = Promise.withResolvers<Response>()
+  const postMessage = vi.fn((_request: RequestInit) => pending.promise)
+  serve(postMessage)
+  const view = await render(fixture([]).main, { t })
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    await act(async () => { getByRole(view.container, 'button', { name: zh['local.chat'] }).click() })
+    const composer = view.container.querySelector('textarea')!
+    expect(getByRole(view.container, 'textbox', { description: zh['local.sendShortcuts'] })).toBe(composer)
+    const pressEnter = (options: KeyboardEventInit = {}) => fireEvent.keyDown(composer, { key: 'Enter', ...options })
+    await act(async () => { pressEnter() })
+    const text = '第一行\n第二行'
+    await act(async () => { fireEvent.input(composer, { target: { value: text } }) })
+    expect(pressEnter({ shiftKey: true })).toBe(true)
+    expect(pressEnter({ isComposing: true })).toBe(true)
+    expect(pressEnter({ keyCode: 229 })).toBe(true)
+    fireEvent.compositionStart(composer)
+    expect(pressEnter()).toBe(true)
+    fireEvent.compositionEnd(composer)
+    expect(pressEnter()).toBe(true)
+    vi.advanceTimersByTime(10)
+    expect(pressEnter({ repeat: true })).toBe(false)
+    expect(postMessage).not.toHaveBeenCalled()
+
+    await act(async () => { expect(pressEnter()).toBe(false) })
+    expect(postMessage).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(String(postMessage.mock.calls[0]![0].body))).toEqual({ id: expect.any(String), text })
+    await act(async () => { pressEnter() })
+    expect(postMessage).toHaveBeenCalledTimes(1)
+    await act(async () => { pending.resolve(Response.json({ accepted: true })) })
+    expect(composer.value).toBe('')
+  } finally {
+    vi.useRealTimers()
+    view.dispose()
+  }
 })
 
 it('opens a listed Session through the workspace from the main panel', async () => {
   serve()
   const { ctx, main } = fixture(['master'])
   const view = await render(main, { t })
+  await openAutomation(view.container)
   await openMaster(view.container)
   expect(ctx.uiWorkspace.openSession).toHaveBeenCalledExactlyOnceWith('master')
   view.dispose()
+})
+
+it('preserves the second recipient’s draft when a pending message to the first is acknowledged', async () => {
+  const pending = Promise.withResolvers<Response>()
+  const id = '00b9194b-0de6-44d3-9e70-78035169ed12'
+  serve(() => pending.promise, { tasks: [{ id, prompt: 'Read the report', cwd: '/project', status: 'running', supervisor: false, createdAt: 3,
+    target: { kind: 'new', source: 'codex', cwd: '/project', access: 'read-only' } }],
+  controls: [{ id, canSteer: true, canStop: true, shared: false }] })
+  const view = await render(fixture([]).main, { t })
+  try {
+    await act(async () => { getByRole(view.container, 'button', { name: zh['local.chat'] }).click() })
+    const chat = getByRole(view.container, 'region', { name: zh['local.chat'] })
+    const text = getByRole(chat, 'textbox') as HTMLTextAreaElement
+    const recipient = getByRole(chat, 'combobox')
+    await act(async () => { fireEvent.input(text, { target: { value: 'First instruction' } }) })
+    await act(async () => { getByRole(chat, 'button', { name: zh['local.send'] }).click() })
+    await act(async () => { fireEvent.change(recipient, { target: { value: id } }) })
+    expect(text.value).toBe('')
+    await act(async () => { fireEvent.input(text, { target: { value: 'First instruction' } }) })
+    await act(async () => { pending.resolve(Response.json({ accepted: true })) })
+    expect(text.value).toBe('First instruction')
+    await act(async () => { fireEvent.change(recipient, { target: { value: '' } }) })
+    expect(text.value).toBe('')
+  } finally {
+    view.dispose()
+  }
 })
 
 it('reports a Session missing from the catalog in the interface language', async () => {
   serve()
   const { ctx, main } = fixture([])
   const view = await render(main, { t })
+  await openAutomation(view.container)
   await openMaster(view.container)
   expect(ctx.uiWorkspace.openSession).not.toHaveBeenCalled()
   expect(document.body.textContent).toContain(zh.sessionNotListed)

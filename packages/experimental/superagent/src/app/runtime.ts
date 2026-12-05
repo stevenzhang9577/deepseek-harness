@@ -55,6 +55,13 @@ import { sourceContextOf, type SourceContextDeps } from './source-context.ts'
 import type { ResourceHost } from './resources.ts'
 import { mainTools, type MainToolsHost } from './tools/main.ts'
 import { executorTools, type ExecutorToolsHost } from './tools/executor.ts'
+import { LocalAnalysis } from '../analysis/engine.ts'
+import { dshSource } from '../analysis/dsh.ts'
+import { codexSource } from '../analysis/codex.ts'
+import { claudeSource } from '../analysis/claude.ts'
+import { agySource } from '../local/agy.ts'
+import { LocalAnalysisError } from '../analysis/errors.ts'
+import { LocalWorkbench } from '../local/workbench.ts'
 
 // Source plugins interact with dsh-superagent exclusively through the `SourceHost` service interface.
 declare module '@deepseek-ai/cordis' {
@@ -73,6 +80,8 @@ const now = (): string => new Date().toISOString()
  */
 export class Runtime extends Service implements SourceHost {
   readonly store: Store
+  private readonly analysis: LocalAnalysis
+  private readonly local: LocalWorkbench
   readonly setup: Setup
   readonly prompts: Prompts
   readonly effects: Effects
@@ -126,6 +135,17 @@ export class Runtime extends Service implements SourceHost {
         ctx.logger.warn('dsh-superagent: %s', String(error))
       }
       const store = (opened = this.store = new Store(join(machine.stateDir, 'orchestrator.sqlite'), report))
+      this.analysis = new LocalAnalysis({
+        dsh: () => {
+          const query = ctx.get('sessionQuery')
+          if (!query) throw new LocalAnalysisError('sourceUnavailable')
+          return dshSource(query)
+        },
+        codex: () => codexSource(ctx.subprocess, machine.analysisCodexCli, machine.localCodexSocket),
+        claude: claudeSource,
+        agy: () => agySource(ctx.subprocess, machine.localAgyCli),
+      }, ctx.llm, store, this.lifetime)
+      this.local = new LocalWorkbench(ctx, store, this.analysis, machine, this.lifetime)
       const setup = (this.setup = new Setup({ context: ctx, machine, lifetime: this.lifetime, restart }))
       const deployed = () =>
         setup.configured()
@@ -216,6 +236,9 @@ export class Runtime extends Service implements SourceHost {
         sessions,
         closing: () => this.closing(),
         paused: () => this.paused(),
+        get processEnvironment() {
+          return setup.workerEnvironment
+        },
         environment,
         sourceLink: link,
         repliedTo: trigger => repliedTo({ store, sources }, trigger),
@@ -380,7 +403,7 @@ export class Runtime extends Service implements SourceHost {
           }
         },
       }
-      this.ready = this.initialize()
+      this.ready = Promise.resolve().then(() => this.initialize())
     } catch (error) {
       // Release the database and state lock if initialization fails so an in-process restart can reacquire them.
       try {
@@ -436,6 +459,25 @@ export class Runtime extends Service implements SourceHost {
       ...(trigger ? { trigger } : {}),
     })
   }
+  /**
+   * Return the environment for a shell in a managed Session after setup.
+   * @param sessionId - Session identifier supplied by the shell environment registry.
+   * @returns Git settings, command lookup path, and non-secret workflow variables.
+   * @throws If the Session is not managed, or the runtime is unavailable.
+   */
+  shellEnvironment(sessionId: string): NodeJS.ProcessEnv {
+    this.lifetime.throwIfAborted()
+    const agent = this.ctx.agents.get(sessionId as SessionId)
+    const ticket = agent && this.sessions.executionTicket(agent)
+    const variables = ticket
+      ? this.ticketEnvironment(ticket)
+      : agent?.id === this.masterId
+        ? environmentOf({ deployment: this.setup.deployment, sources: this.sources, settings: this.store.settings() })
+        : undefined
+    if (!variables) throw new Error('The Superagent shell requires a managed Session.')
+    const environment = Object.fromEntries(variables.map(({ key, value }) => [key, value]))
+    return { ...environment, ...this.setup.workerEnvironment }
+  }
   checkSetup(): void {
     this.setup.check()
   }
@@ -459,12 +501,14 @@ export class Runtime extends Service implements SourceHost {
     return !this.setup.configured() || this.store.settings().paused
   }
   private async initialize(): Promise<void> {
+    if (this.closing()) return
     // Register management HTTP routes before setup completes so operators can fix setup problems in the UI.
     this.disposers.push(registerHttp(this.ctx, this.httpHost()))
     if (!(await this.setup.run(this.store.settings()))) {
       this.runtimeHealth.set({ ...health('paused', 'setupPending'), at: now() })
       return
     }
+    if (this.closing()) return
     this.sessions.install()
     this.executor.install()
     await this.sessions.ensure(this.masterId, this.machine.stateDir, 'dsh-superagent orchestrator', 'orchestrator')
@@ -505,6 +549,8 @@ export class Runtime extends Service implements SourceHost {
       passes,
     } = this
     return {
+      analysis: this.analysis,
+      local: this.local,
       store,
       sources,
       prompts,
@@ -550,6 +596,7 @@ export class Runtime extends Service implements SourceHost {
     const passes = this.passes.stop()
     this.stopped.abort()
     try {
+      await Promise.allSettled([this.ready])
       this.assessor.stop()
       const ids = [this.masterId, ...this.store.tickets.list().map(ticket => workerSessionId(ticket.id))]
       const agents = ids
@@ -560,6 +607,8 @@ export class Runtime extends Service implements SourceHost {
         passes,
         this.mergeRecovery,
         this.effects.drain(),
+        this.analysis.drain(),
+        this.local.drain(),
         ...agents.map(agent => agent.whenIdle()),
       ])
       // The workers' jobs and subagents stop too: their ends would start worker turns without the tool limits released below.
@@ -571,7 +620,6 @@ export class Runtime extends Service implements SourceHost {
     } finally {
       // Close the database before releasing the directory lock so another process cannot open the database mid-write; a compromised
       // lock may already be released.
-      this.setup.restore()
       try {
         this.store.close()
       } finally {

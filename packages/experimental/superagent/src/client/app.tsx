@@ -17,12 +17,15 @@ import { actorName, errorText, reasonLabel, valueLabel, type T, readableMarkers 
 import { ThreadPage } from './thread.tsx'
 import { TicketPage } from './ticket.tsx'
 import { TriggerStatus } from './trigger.tsx'
-import { When } from './widgets.tsx'
+import { PanelNav, PanelTitle, When } from './widgets.tsx'
 
 export interface AppProps {
   t: T
   openSession: (sessionId: string) => Promise<void>
   deploymentForm: DeploymentForm
+  onAnalysis?: () => void
+  onChat?: () => void
+  onBoard?: () => void
 }
 
 function Glossary({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -103,7 +106,12 @@ function SearchResults({ result, query, onClose }: { result: SearchView; query: 
   </div>
 }
 
-function Header({ masterId }: { masterId: string | undefined }) {
+function Header({ masterId, onAnalysis, onChat, onBoard }: {
+  masterId: string | undefined
+  onAnalysis?: (() => void) | undefined
+  onChat?: (() => void) | undefined
+  onBoard?: (() => void) | undefined
+}) {
   const { t, call, openSession, notify } = usePanel()
   const [glossary, setGlossary] = useState(false)
   const [query, setQuery] = useState('')
@@ -127,7 +135,8 @@ function Header({ masterId }: { masterId: string | undefined }) {
       (failure) => { if (request === latest.current) notify(errorText(failure)) })
   }
   return <header className="dt-head">
-    <div className="dt-head-title"><h1 className="dt-title">{t('title')}</h1></div>
+    <PanelTitle title={t('title')} />
+    <PanelNav current="automation" links={{ board: onBoard, chat: onChat, analysis: onAnalysis }} />
     <div className="dt-toolbar">
       <form ref={search} className="dt-search" role="search" onSubmit={submit} onKeyDown={(event) => { if (event.key === 'Escape') show() }}>
         <Input type="search" icon={<Icon name="search" />} value={query} placeholder={t('searchPlaceholder')} aria-label={t('searchLabel')}
@@ -143,7 +152,14 @@ function Header({ masterId }: { masterId: string | undefined }) {
   </header>
 }
 
-function Pages({ route, openTab, deploymentForm }: { route: Route; openTab: (tab: Tab) => void; deploymentForm: DeploymentForm }) {
+function Pages({ route, openTab, deploymentForm, onAnalysis, onChat, onBoard }: {
+  route: Route
+  openTab: (tab: Tab) => void
+  deploymentForm: DeploymentForm
+  onAnalysis?: (() => void) | undefined
+  onChat?: (() => void) | undefined
+  onBoard?: (() => void) | undefined
+}) {
   const { t } = usePanel()
   const { state, error, reload } = usePanelData()
   // Keep the active tab scrolled into view on narrow screens when routes change via links.
@@ -165,7 +181,7 @@ function Pages({ route, openTab, deploymentForm }: { route: Route; openTab: (tab
   })()
   return <div className="dt-page">
     <div className="dt-column">
-      <Header masterId={state?.masterId} />
+      <Header masterId={state?.masterId} onAnalysis={onAnalysis} onChat={onChat} onBoard={onBoard} />
       {error && state && <p className="dt-error" role="status">{error.message}</p>}
       <SegmentedTabs className="dt-tabs" label={t('pagesLabel')} value={route.page} onChange={openTab}
         items={PANEL_PAGES.map(value => ({ value, label: t(`tab.${value}`), id: `dt-tab-${value}`, panelId: 'dt-page' }))} />
@@ -175,7 +191,7 @@ function Pages({ route, openTab, deploymentForm }: { route: Route; openTab: (tab
 }
 
 /** Root panel component managing route history and shared panel state. */
-export function App({ t, openSession, deploymentForm }: AppProps) {
+export function App({ t, openSession, deploymentForm, onAnalysis, onChat, onBoard }: AppProps) {
   const [location, setLocation] = useState(initialLocation)
   useEffect(() => { remember(location) }, [location])
   // Preserve the last opened settings group across navigation so the Settings tab reopens at it.
@@ -189,6 +205,7 @@ export function App({ t, openSession, deploymentForm }: AppProps) {
     ? settingsRoute(lastSettingsGroup(current)) : { page: tab, id: undefined } })), [move])
   const backLabel = routeLabel(t, location.stack.at(-1) ?? HOME)
   return <PanelProvider t={t} openSession={openSession} navigate={navigate} back={back} backLabel={backLabel}>
-    <Pages route={location.route} openTab={openTab} deploymentForm={deploymentForm} />
+    <Pages route={location.route} openTab={openTab} deploymentForm={deploymentForm}
+      onAnalysis={onAnalysis} onChat={onChat} onBoard={onBoard} />
   </PanelProvider>
 }

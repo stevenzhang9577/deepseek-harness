@@ -112,6 +112,8 @@ const ticketWorktreeName = (name: string, id: string): string =>
 export interface ExecutorHost {
   /** DSH Cordis context: agents and their events, and the subprocess service used to run prepare commands. */
   readonly context: Context
+  /** Git settings and shim lookup path for the ticket prepare subprocess. */
+  readonly processEnvironment: NodeJS.ProcessEnv
   /** Where the Executor reports what happened to Assignments and Inputs. */
   readonly engine: Pick<
     EngineForExecutor,
@@ -389,7 +391,9 @@ export class DshExecutor implements Executor {
     const directory = ticket.execution?.directory ?? ''
     await mkdir(dirname(directory), { recursive: true })
     const command = this.host.store.settings().executor.prepare.trim()
-    const env = Object.fromEntries(this.host.environment(ticket).map(variable => [variable.key, variable.value]))
+    const processEnvironment = this.host.processEnvironment
+    const ticketVariables = Object.fromEntries(this.host.environment(ticket).map(variable => [variable.key, variable.value]))
+    const env = { ...ticketVariables, ...processEnvironment }
     // Enforce a timeout so a hung prepare command (such as on a credential prompt) fails the ticket instead of holding a worker
     // slot indefinitely.
     const signal = AbortSignal.any([this.host.lifetime, AbortSignal.timeout(PREPARE_TIMEOUT_MS)])
@@ -406,7 +410,7 @@ export class DshExecutor implements Executor {
         },
       )
     await mkdir(directory, { recursive: true })
-    await verifyDirectory(directory, this.host.context.subprocess, this.host.lifetime)
+    await verifyDirectory(directory, this.host.context.subprocess, this.host.lifetime, processEnvironment)
   }
   /** Enqueues a `launch` effect for an accepted or resumed assignment; launches start in queue order as worker slots free up. */
   start(ticket: Ticket, assignment: Assignment): void {

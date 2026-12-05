@@ -184,24 +184,19 @@ export async function writeEnvironment(
   )
 }
 
-/** Applies environment overrides and prepends worker shims to `process.env.PATH`, returning a restore callback. */
-export function applyEnvironment(
+/**
+ * Compose the explicit Git settings and shim PATH used by managed subprocesses.
+ * @param variables - Environment overrides, including unset entries.
+ * @param stateDir - Directory containing the command shims.
+ * @param path - Base PATH with the shim directory removed.
+ * @returns Environment overlay for a single managed command.
+ */
+export function workerEnvironment(
   variables: Record<string, string | undefined>,
   stateDir: string,
   path: string,
-): () => void {
-  const values = { ...variables, PATH: [workerBin(stateDir), path].join(delimiter) }
-  const previous = Object.fromEntries(Object.keys(values).map(name => [name, process.env[name]]))
-  const apply = (env: Record<string, string | undefined>): void => {
-    for (const [name, value] of Object.entries(env)) {
-      if (value === undefined) Reflect.deleteProperty(process.env, name)
-      else process.env[name] = value
-    }
-  }
-  apply(values)
-  return () => {
-    apply(previous)
-  }
+): NodeJS.ProcessEnv {
+  return { ...variables, PATH: [workerBin(stateDir), path].filter(Boolean).join(delimiter) }
 }
 
 /** Spawns a command through the DSH subprocess runtime, which strips credential-shaped environment variables. */
@@ -210,7 +205,7 @@ export async function runAsWorker(
   argv: string[],
   cwd: string,
   signal: AbortSignal,
-  env?: Record<string, string>,
+  env?: NodeJS.ProcessEnv,
 ): Promise<string> {
   const handle = subprocess.spawn({
     argv,
@@ -231,11 +226,18 @@ export async function runAsWorker(
   )
 }
 
-/** Verifies that worker git invocations resolve the deployment's GitHub credential helper. */
+/**
+ * Verifies that worker git invocations resolve the deployment's GitHub credential helper.
+ * @param deployment - GitHub CLI configuration and state directory containing the worker Git config.
+ * @param subprocess - Runtime that launches Git for the worker.
+ * @param signal - Cancels the configuration lookup.
+ * @param env - Environment passed to the Git process.
+ */
 export async function verifyEnvironment(
   deployment: Pick<Deployment, 'github' | 'stateDir'>,
   subprocess: SubprocessRuntime,
   signal: AbortSignal,
+  env: NodeJS.ProcessEnv,
 ): Promise<void> {
   const { github, stateDir } = deployment
   // `-z` separates fields with NUL and never quotes paths.
@@ -245,6 +247,7 @@ export async function verifyEnvironment(
       ['git', 'config', '-z', '--show-origin', '--get-all', 'credential.https://github.com.helper'],
       stateDir,
       AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
+      env,
     ).catch(() => '')
   ).split('\0')
   if (helpers.join('\0') !== [`file:${workerGitConfig(stateDir)}`, credentialHelper(github.cli), ''].join('\0'))
@@ -254,11 +257,16 @@ export async function verifyEnvironment(
 /**
  * Verifies that a ticket directory's local or worktree git config defines no custom `credential.*` or `http.*extraheader`
  * keys, which the agent's git would read from the repository's own config and act on.
+ * @param directory - Ticket working directory used for the Git lookup.
+ * @param subprocess - Runtime that launches Git for the worker.
+ * @param signal - Cancels the configuration lookup.
+ * @param env - Optional environment passed to the Git process.
  */
 export async function verifyDirectory(
   directory: string,
   subprocess: SubprocessRuntime,
   signal: AbortSignal,
+  env?: NodeJS.ProcessEnv,
 ): Promise<void> {
   const keys = ['git', 'config', '-z', '--show-scope', '--get-regexp', '^(credential\\..*|http\\..*extraheader)$']
   // `git config --get-regexp` exits with code 1 when no keys match.
@@ -267,6 +275,7 @@ export async function verifyDirectory(
     keys,
     directory,
     AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
+    env,
   ).catch((error: unknown) => {
     if (error instanceof CliError && error.exitCode === 1) return ''
     throw error

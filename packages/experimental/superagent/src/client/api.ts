@@ -4,6 +4,8 @@ import type { Api, ApiRequest, ApiResponse } from '../app/api.ts'
 import { USER_ERRORS, type UserErrorCode } from '../core/errors.ts'
 import type { TicketStage } from '../core/stage.ts'
 import type { SetupProblem } from '../setup.ts'
+import { analysisFailures, type AnalysisFailure } from '../analysis/contracts.ts'
+import { localFailures, type LocalFailure } from '../local/contracts.ts'
 
 /** Host rejection identified by a structured user error code and interpolation values. */
 export interface UserFailure { code: UserErrorCode; values: Record<string, string> }
@@ -18,6 +20,8 @@ export class ApiError extends Error {
     issues?: { path: string; message: string }[]
     setup?: SetupProblem
     user?: UserFailure
+    analysis?: AnalysisFailure
+    local?: LocalFailure
     unreachable?: boolean
   } = {}) {
     super(message)
@@ -33,6 +37,8 @@ export interface ApiMessages {
   requestFailed: (status: number) => string
   setup: (problem: SetupProblem) => string
   user: (failure: UserFailure) => string
+  analysis?: (failure: AnalysisFailure) => string
+  local?: (failure: LocalFailure) => string
 }
 const isUserError = (code: unknown): code is UserErrorCode => typeof code === 'string' && Object.hasOwn(USER_ERRORS, code)
 
@@ -54,15 +60,21 @@ async function api<T>(messages: ApiMessages, path: string, method: string, body?
       issues?: unknown
       setup?: SetupProblem
       code?: unknown
+      analysis?: unknown
+      local?: unknown
       values?: Record<string, string> }
     const issues = Array.isArray(failure.issues) ? failure.issues as { path: string; message: string }[] : []
     const user = isUserError(failure.code) ? { code: failure.code, values: failure.values ?? {} } : undefined
+    const analysis = analysisFailures.find(reason => reason === failure.analysis)
+    const local = localFailures.find(reason => reason === failure.local)
     // An empty 404 means the DSH web server has not mounted Superagent's routes.
     const { status } = response
-    const message = failure.setup ? messages.setup(failure.setup) : user ? messages.user(user)
-      : typeof failure.error === 'string' ? failure.error : !text && status === 404 ? messages.notRunning
-        : status >= 500 ? messages.serverError(status) : messages.requestFailed(status)
+    const message = local && messages.local ? messages.local(local) : analysis && messages.analysis ? messages.analysis(analysis)
+      : failure.setup ? messages.setup(failure.setup) : user ? messages.user(user)
+        : typeof failure.error === 'string' ? failure.error : !text && status === 404 ? messages.notRunning
+          : status >= 500 ? messages.serverError(status) : messages.requestFailed(status)
     throw new ApiError(message, status, { issues, ...failure.setup ? { setup: failure.setup } : {}, ...user ? { user } : {},
+      ...analysis ? { analysis } : {}, ...local ? { local } : {},
       ...text ? {} : { unreachable: true } })
   }
   return value as T
@@ -73,14 +85,24 @@ const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.s
 /**
  * Poll an endpoint while mounted, backing off when the document is hidden.
  * Preserves the last successful value across dependency changes and errors, skips state updates when the response is unchanged,
- * and drops stale responses when `deps` or `intervalMs` changes start a new subscription.
+ * and drops results from a stopped subscription.
+ * @param load - Reads the current endpoint value.
+ * @param deps - Values whose changes restart polling.
+ * @param intervalMs - Delay between completed requests while the document is visible.
+ * @param enabled - Starts polling when true and stops the subscription when false.
+ * @returns The last successful value, the latest error and a callback to queue a refresh.
  */
-export function usePoll<T>(load: () => Promise<T>, deps: readonly unknown[], intervalMs = 5000) {
+export function usePoll<T>(load: () => Promise<T>, deps: readonly unknown[], intervalMs = 5000, enabled = true): {
+  data: T | undefined
+  error: Error | undefined
+  reload: () => Promise<void>
+} {
   const [state, setState] = useState<{ data?: T; error?: Error }>({})
   const loader = useRef(load)
   loader.current = load
   const refresh = useRef<() => Promise<void>>(async () => {})
   useEffect(() => {
+    if (!enabled) return
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
     // Serialize requests so a manual reload after a mutation runs after the current poll finishes.
@@ -108,7 +130,7 @@ export function usePoll<T>(load: () => Promise<T>, deps: readonly unknown[], int
     void run()
     document.addEventListener('visibilitychange', shown)
     return () => { active = false; clearTimeout(timer); document.removeEventListener('visibilitychange', shown) }
-  }, [...deps, intervalMs])
+  }, [...deps, intervalMs, enabled])
   const reload = useCallback(() => refresh.current(), [])
   return { data: state.data, error: state.error, reload }
 }

@@ -4,27 +4,27 @@ Use this guide to install, configure and operate dsh-superagent. It covers accou
 
 ## What runs
 
-- **A dedicated DeepSeek Harness profile**, called `superagent` in this guide. Create it from the Web profile template. It loads the bundle and serves its panel on `127.0.0.1`. Keep it separate from the profile you work in: the plugin changes process-wide `PATH` and git settings, and its process needs independent restarts and upgrades.
-- **An agent GitHub account.** The agent comments, pushes branches and opens pull requests as this account, through a GitHub CLI signed in only as that account.
-- **Optional:** a Feishu bot for chat requests.
+- **DeepSeek Harness Desktop or a dedicated Web profile.** Desktop starts Superagent with the application and opens its panel in the same window. For browser access, create a named profile from the Web template and serve its panel on `127.0.0.1`.
+- **Optional repository automation.** The worker comments, pushes branches and opens pull requests through a GitHub CLI signed in as a dedicated agent account. A Feishu bot can also receive work requests.
 
 Plugin configuration holds the state directory and machine limits. Use the panel for everything else: Sources for the repository and accounts, Policy for allowed lists, and Execution for worker directories and commands.
 
 ### Permissions and isolation
 
-The bundle defines `dsh-superagent-worker` for Executors and `dsh-superagent-router` for the main Session. They appear in the DeepSeek Harness preset list but are intended only for dsh-superagent. Do not select them for personal Sessions or disable their configuration rows. The application needs them to create and resume its Sessions.
+The bundle defines `dsh-superagent-worker` for Executors, `dsh-superagent-router` for the main Session, and `dsh-superagent-assistant` for delegated work. Keep these presets enabled for Superagent to create and resume Sessions. Choose a personal preset when starting an unrelated Session.
 
-Opening a blank managed Session in the Web UI can select the profile's default preset. dsh-superagent restores its role-specific preset before the first turn.
+Opening a blank managed Session can select the profile's default preset. dsh-superagent restores the Session's managed preset before its first turn.
+
+The managed presets supply the agent's Git and command environment. A Session that already ran under an older preset without that environment can still be opened for review. Superagent refuses shell calls in that Session.
 
 By default, the worker runs with DSH's workspace-write permissions and the router uses read-only permissions. Deploy under a dedicated OS account containing only agent credentials. DSH's workspace-write mode still permits host reads and can permit network access. Use a separate VM or container when the repository or its requests are untrusted. The `legacy` mode provides the prototype's unrestricted shell for deliberate migration.
 
 ## Prerequisites
 
-- A current DSH build on a POSIX host and Git 2.32 or later. The package uses absolute POSIX paths and shell shims.
-- GitHub CLI (`gh`) 2.48 or later. Source CLI fields must point to `gh` or `lark-cli` wrappers; the host relies on their subcommands and output formats.
-- A repository on github.com; GitHub Enterprise Server is not supported. Configure a prepare command that gives each ticket its own checkout. Install `git-lfs` if the repository uses Git LFS.
-- A model provider configured for DeepSeek Harness. dsh-superagent uses the profile's default model unless the Eval or Execution settings name another.
-- For Feishu: `lark-cli` (tested with 1.0.90) and a Feishu or Lark app with a bot
+- For local work, use a current DSH build on a POSIX host. Configure a DSH model for chat and DSH tasks. Install and authenticate the CLI for each external agent you use. Antigravity requires `agy acp`. Install Git to attach a project diff.
+- For GitHub automation, use Git 2.32 or later, GitHub CLI (`gh`) 2.48 or later, and a repository on github.com. Configure a prepare command that gives each ticket its own workspace. Install `git-lfs` if the repository uses Git LFS.
+- For Feishu requests, use `lark-cli` (tested with 1.0.90) and a Feishu or Lark app with a bot. Source CLI fields point to the corresponding `gh` or `lark-cli` wrapper.
+- Eval and Execution use the profile's default DSH model unless their settings specify another.
 
 ## Accounts
 
@@ -70,36 +70,56 @@ By default, the worker runs with DSH's workspace-write permissions and the route
 
 ## Install
 
-Use a built DSH checkout. From its root, create the named profile once and add the local bundle.
+### Desktop
+
+Quit the initialized Desktop app. From the root of a built DSH checkout, run its bundled `dsh` command.
+
+```sh
+dsh plugin --profile desktop add "link:$PWD/packages/experimental/superagent"
+```
+
+Reopen Desktop and choose **Superagent** in the sidebar to [view progress and continue local work](005-panel.md#workbench). Open **Repository automation** and use **Settings** to configure repository sources and execution.
+
+### Web
+
+From the root of a built DSH checkout, create the named profile and add the local bundle.
 
 ```sh
 pnpm dsh --profile superagent --from-default-profile web --dump-config
 pnpm dsh plugin --profile superagent add "link:$PWD/packages/experimental/superagent"
 ```
 
-`--from-default-profile` replaces the named profile. Use it only when you intend to create or replace that profile. Superagent requires a dedicated custom Web profile because it manages process-level Git and command environment for its workers. Its Host entry rejects the shipped profile names.
+`--from-default-profile` replaces the named profile. Use it only when you intend to create or replace that profile.
 
 ## Machine configuration
 
-Merge [the example patch](../examples/profile.cordis.patch.yml) into the dedicated profile's `cordis.patch.yml` at `$DSH_HOME/profiles/superagent/cordis.patch.yml`. Set `stateDir` to the absolute location for this deployment. Set the Web listener to `127.0.0.1`. Choose an available port.
+For Web, merge [the example patch](../examples/profile.cordis.patch.yml) into the profile's `cordis.patch.yml`. Set an absolute `stateDir` and bind the listener to `127.0.0.1` on an available port. For Desktop, add a `dsh-superagent` row to the Desktop profile patch if you need to override the defaults below.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `stateDir` | Required | Absolute directory for the database, runtime lock, worker shims, agent Git configuration, and default ticket directories |
+| `stateDir` | `superagent/` in the Desktop profile directory. Required for Web | Absolute directory for the database, runtime lock, worker shims, agent Git configuration, and default ticket directories |
 | `enableFeishu` | `false` | Mount the optional Feishu source. Configure the bot in the panel after enabling it |
+| `analysisCodexCli` | Codex on `PATH` or the macOS Homebrew path | Absolute path to the installed Codex executable for history and local turns |
+| `localCodexSocket` | Unset | Unix socket of the owner-controlled Codex App Server that already hosts a running turn. Set this to enable shared live control |
+| `localAgyCli` | `agy` on PATH or in `~/.local/bin` | Antigravity CLI with `agy acp` support. Sign in with `agy acp --login` for model execution. |
+| `localClaudeCli` | Claude on `PATH` or the macOS Homebrew path | Absolute path to the installed Claude Code executable for local tasks |
 | `workerPermissionMode` | `workspace-write` | Worker filesystem permission mode. The legacy option restores unrestricted shell access |
 | `governedMergeReviewers` | `[]` | GitHub users whose independent approval can authorize an exact-head merge. See Governed execution from the package README |
 | `promptMaxChars`, `admissionContextMaxPages`, `admissionContextTimeoutMs` | From the schema | Limits for saved prompts and thread context read during assessment |
 
 Machine limits support live updates. Apply state directory, source selection, or reviewer changes through the profile configuration. An invalid configuration prevents startup and appears in the DSH log.
 
+Local chat uses the profile's DSH model. Native tasks use the local CLI's account. GitHub setup applies to repository automation. For direct control of a running Codex turn, the configured socket must lead to the App Server process that owns the selected turn.
+
 ## Start and stop
+
+Open or quit Desktop to start or stop its Superagent runtime. In a Web installation, run:
 
 ```sh
 pnpm dsh --profile superagent
 ```
 
-Open the local Web URL printed by DSH, sign in as the Host owner, and open **Superagent**. **Overview** shows runtime health, source health, and setup requirements. Stop the dedicated DSH process to shut down the runtime. Start the profile again to recover pending work from its state directory.
+For Web, open the local URL printed by DSH and sign in as the Host owner. Choose **Superagent** to review sessions or open repository automation. Restarting Desktop or the Web profile recovers pending repository work from its state directory.
 
 ## Settings
 
@@ -172,7 +192,7 @@ Setup uses the DeepSeek Harness subprocess service, as worker shells do. It remo
 
 Setup verifies the GitHub repository and the agent's push access, writes the worker environment, and checks that git uses only the agent credentials for github.com. A Feishu setup failure disables only the Feishu Source.
 
-The process environment that setup writes:
+Managed Session shells and ticket preparation commands receive these overrides. The Host and personal Sessions keep their own environment.
 
 - **Command shims** in `<stateDir>/worker-bin`, first on `PATH`: `gh` runs the agent's CLI; `lark-cli` runs the bot's CLI; blocked commands fail. A shim removes its own directory from `PATH` before it runs its target.
 - **git configuration** in `<stateDir>/worker-gitconfig`: replaces the operator's global and system git configuration. It selects the agent CLI as the github.com credential helper, rewrites GitHub SSH addresses to HTTPS and defines Git LFS filters. Personal git settings such as an HTTP proxy do not apply. No commit identity is set here, git never prompts for credentials, and `GH_TOKEN` and `GITHUB_TOKEN` are removed.
@@ -188,7 +208,7 @@ From an allowed GitHub account, open an Issue or post a comment containing `@<ag
 1. Wait until no Executor is in the middle of a turn.
 2. Back up `<stateDir>/orchestrator.sqlite`.
 3. Build the updated DSH checkout, with the Superagent package included.
-4. Restart the dedicated profile and inspect the Superagent overview.
+4. Reopen Desktop or restart the Web profile and inspect the Superagent overview.
 
 A restart ends running Assignments and starts replacements with recovery notes. Team text and overridden prompt parts are retained; parts without overrides follow the new defaults. Review parts marked **Default updated** after upgrading.
 
