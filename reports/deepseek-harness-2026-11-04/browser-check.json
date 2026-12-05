@@ -1,0 +1,36 @@
+{
+  "viewports": [
+    {
+      "label": "desktop",
+      "width": 1440,
+      "scrollWidth": 1440,
+      "sections": 9,
+      "sources": 32,
+      "missingAnchors": [],
+      "duplicateIds": [],
+      "interactions": "passed"
+    },
+    {
+      "label": "tablet",
+      "width": 768,
+      "scrollWidth": 768,
+      "sections": 9,
+      "sources": 32,
+      "missingAnchors": [],
+      "duplicateIds": [],
+      "interactions": "passed"
+    },
+    {
+      "label": "mobile",
+      "width": 390,
+      "scrollWidth": 390,
+      "sections": 9,
+      "sources": 32,
+      "missingAnchors": [],
+      "duplicateIds": [],
+      "interactions": "passed"
+    }
+  ],
+  "errors": [],
+  "networkRequests": []
+}

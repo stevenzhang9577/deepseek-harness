@@ -1,0 +1,60 @@
+{
+  "checks": [
+    {
+      "name": "git fetch --all --tags / git merge --no-edit --no-stat upstream/master",
+      "status": "通过",
+      "tone": "pass",
+      "detail": "官方上游 8bd073392e 已完整并入 zby；合并提交 e7770046ea，无冲突，原本 AGENTS.md 命令说明保留；未推送。"
+    },
+    {
+      "name": "pre-merge-commit hooks",
+      "status": "通过",
+      "tone": "pass",
+      "detail": "189 组 staged 翻译配对一致；2781 个归档冻结 artifact 检查通过。hook 自动补装了缺失依赖。"
+    },
+    {
+      "name": "pnpm run build",
+      "status": "10 / 10 通过",
+      "tone": "pass",
+      "detail": "包含 native addon、Host/Client compiler 与 bundle、Desktop bundle、Web build，以及 Host/Client aggregate check；总耗时 124.74 秒。"
+    },
+    {
+      "name": "pnpm run test <2 个定向测试文件>",
+      "status": "88 / 88 通过",
+      "tone": "pass",
+      "detail": "agent-loop/tests/contract-regressions.spec.ts 与 session-projection/tests/registry.spec.ts。首次 pnpm 缓存写入受沙箱阻止，原命令提权重试通过。完整命令保存在 focused-tests.log。"
+    },
+    {
+      "name": "HTML 浏览器验证",
+      "status": "通过",
+      "tone": "pass",
+      "detail": "本机 Chrome：1440 / 768 / 390 像素宽；无页面横向溢出、脚本错误或网络请求；流程切换、执行环境示意、证据跳转、检索、展开/收起通过。Chrome 首次沙箱启动受阻，使用独立临时配置提权重试通过。"
+    },
+    {
+      "name": "源码摘录复核 / Git tree 统计",
+      "status": "通过",
+      "tone": "pass",
+      "detail": "32 组内嵌源码摘录来自固定提交 8bd073392e，路径与行号可追溯；370 个 package manifest / 53 个分组按 Git 树核对。"
+    },
+    {
+      "name": "git diff --check / 工作区核对",
+      "status": "通过",
+      "tone": "pass",
+      "detail": "无已跟踪文件的未提交改动。未跟踪内容为原有 .build/ 与本轮 reports/；对 upstream 的已提交内容差异只有原本 AGENTS.md 命令说明。"
+    },
+    {
+      "name": "真实模型 API / 竞品与性能比较 / 全套 CI",
+      "status": "未执行",
+      "tone": "neutral",
+      "detail": "没有进行真实模型任务评测、token 成本比较、故障注入、跨平台测试或整仓覆盖率验收；以上局部通过不代表这些项目通过。"
+    }
+  ],
+  "commands": [
+    "git fetch --all --tags",
+    "git merge --no-edit --no-stat upstream/master",
+    "pnpm run build",
+    "pnpm run test packages/core/agent-loop/tests/contract-regressions.spec.ts packages/session/session-projection/tests/registry.spec.ts",
+    "node /tmp/check_deepseek_report.cjs",
+    "git diff --check"
+  ]
+}

@@ -1,0 +1,1651 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="description" content="DeepSeek Harness 源码设计分析：Cordis 插件、Session 日志、能力替换、PTC、团队协作与工程边界。">
+<title>DeepSeek Harness · 架构与优势分析</title>
+<style>
+:root{--paper:#f4f1e9;--card:#fffdf7;--ink:#202e28;--muted:#616c62;--line:#d4d9cd;--green:#204c3b;--pale:#e2ebdf;--accent:#a64928;--accent-pale:#f6e6d8;--serif:"Songti SC","STSong","Noto Serif CJK SC",serif;--sans:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;--mono:"SFMono-Regular",Consolas,monospace}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:28px}body{margin:0;color:var(--ink);background:var(--paper);font:15px/1.85 var(--sans);text-rendering:optimizeLegibility}a{color:var(--green);text-underline-offset:4px}button,input{font:inherit}button{cursor:pointer}button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:4px}::selection{background:#d5e4cd}p{margin:0 0 16px}h1,h2,h3,h4{line-height:1.35;margin:0 0 18px}h1,h2{font-family:var(--serif);font-weight:600}h1{font-size:clamp(42px,5.2vw,72px);letter-spacing:-1.5px}h2{font-size:34px}h3{font-size:20px}h4{font-size:16px}strong{font-weight:650}code,.mono{font-family:var(--mono);font-size:.87em;overflow-wrap:anywhere}code{background:#e9ece3;padding:2px 5px;border-radius:3px}pre{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#172c24;color:#e7eee4;border-radius:5px;padding:20px;font-size:12px;line-height:1.75}pre code{background:none;padding:0;color:inherit}small{font-size:12px;color:var(--muted)}.rail{position:fixed;inset:0 auto 0 0;width:226px;padding:34px 23px;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--paper);z-index:5}.brand{font-family:var(--serif);font-size:22px;line-height:1.2;font-weight:700}.brand span{display:block;font:10px/1.6 var(--mono);letter-spacing:1.3px;margin-top:13px;color:var(--muted)}.rail nav{margin-top:42px;display:grid;gap:5px}.rail nav a{color:var(--muted);font-size:13px;text-decoration:none;padding:8px;border-left:2px solid transparent;display:flex;gap:12px}.rail nav a.active{border-color:var(--accent);background:#ecebe1;color:var(--ink)}.rail nav b{font:11px/2 var(--mono);color:var(--accent)}.rail-footer{margin-top:auto;font-size:11px;color:var(--muted)}.rail-footer button{border:1px solid var(--line);background:transparent;border-radius:4px;padding:7px 10px;color:var(--ink);margin-top:14px}.page{margin-left:226px;max-width:1500px}.hero{padding:58px 58px 46px;background-image:linear-gradient(90deg,transparent 98%,#d4d9cd44 98%),linear-gradient(transparent 98%,#d4d9cd44 98%);background-size:44px 44px;border-bottom:1px solid var(--line)}.eyebrow{font:11px/1.5 var(--mono);letter-spacing:2px;color:var(--accent);text-transform:uppercase;margin-bottom:28px}.hero-grid{display:grid;grid-template-columns:1.6fr 1fr;gap:34px;align-items:end}.hero h1 span{display:block;font:600 clamp(28px,3.1vw,43px)/1.5 var(--serif);letter-spacing:0;margin-top:8px}.lead{font-size:18px;max-width:680px;line-height:1.9}.hero-note{background:var(--green);color:#eef0e5;padding:27px 28px;border-radius:2px}.hero-note .overline{font:11px var(--mono);letter-spacing:1px;color:#bed2bc}.hero-note p{font-family:var(--serif);font-size:23px;margin:18px 0}.hero-note small{color:#ccd9c9;display:block}.hero-meta{display:flex;gap:22px;flex-wrap:wrap;margin-top:30px;font-size:12px;color:var(--muted)}.hero-meta code{background:transparent;padding:0}.metrics{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}.metric{padding:24px 28px;border-right:1px solid var(--line)}.metric:last-child{border-right:none}.metric strong{display:block;font:34px/1.2 var(--serif);color:var(--green)}.metric span{font-size:12px;color:var(--muted)}.metric .tiny{display:block;font-size:10px;margin-top:5px}.body{padding:0 58px}.section{padding:50px 0;border-bottom:1px solid var(--line);scroll-margin-top:24px}.section-head{display:flex;gap:18px;align-items:baseline}.section-no{font:13px var(--mono);color:var(--accent);white-space:nowrap}.intro{font-size:17px;max-width:820px}.two{display:grid;grid-template-columns:1fr 1fr;gap:24px}.three{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.card{padding:25px;background:var(--card);border:1px solid var(--line);border-radius:5px;min-width:0}.card p:last-child{margin-bottom:0}.card .number{font:12px var(--mono);color:var(--accent);display:block;margin-bottom:16px}.tag{display:inline-flex;align-items:center;font:11px/1.7 var(--sans);padding:2px 8px;border:1px solid var(--line);border-radius:20px;white-space:nowrap}.fact,.pass{color:var(--green);background:var(--pale);border-color:#c1d0b8}.inference{color:#8b3f24;background:var(--accent-pale);border-color:#e4c5b0}.neutral,.pending{color:var(--muted);background:#eceee8}.fail{color:#8c331f;background:#f5dfd6;border-color:#dfb4a3}.legend{display:flex;flex-wrap:wrap;gap:15px;font-size:12px;color:var(--muted);margin:20px 0}.legend .tag{margin-right:6px}.note{border-left:3px solid var(--accent);background:#f0eade;padding:18px 22px;margin:22px 0;font-size:14px}.note p:last-child{margin:0}.ref{font:11px var(--mono);white-space:nowrap;text-decoration:none;margin-left:3px;color:var(--accent)}.statline{font-size:13px;color:var(--muted);margin-top:20px}.stack{display:grid;gap:10px}.layer{display:grid;grid-template-columns:132px 1fr;gap:18px;border:1px solid var(--line);background:var(--card);padding:17px 20px;border-radius:4px}.layer b{color:var(--green)}.layer p{margin:0;font-size:13px}.layer code{font-size:11px}.layer.dark{background:var(--green);color:var(--paper);border-color:var(--green)}.layer.dark b{color:var(--paper)}.layer.dark code{background:#3a5d4c;color:#eaf1e5}.layer-arrow{text-align:center;font:13px var(--mono);color:var(--muted);line-height:1.4}.diagram-caption{font-size:12px;color:var(--muted);margin-top:14px}.definition{margin-top:26px}.definition p{font-size:14px}.flow-controls{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:25px}.flow-controls button{border:1px solid var(--line);background:var(--card);border-radius:4px;padding:14px 12px;text-align:left;line-height:1.5;color:var(--ink)}.flow-controls button span{display:block;font:10px var(--mono);color:var(--accent);margin-bottom:5px}.flow-controls button[aria-pressed=true]{background:var(--green);color:white;border-color:var(--green)}.flow-controls button[aria-pressed=true] span{color:#c7d7b9}.flow-detail{min-height:150px;background:#e7ece1;border:1px solid #cbd4c1;padding:25px;margin-top:14px;border-radius:5px}.flow-detail h3{font-size:20px;margin-bottom:10px}.flow-detail p{margin:0;font-size:14px}.channels{margin-top:20px;display:grid;grid-template-columns:repeat(3,1fr);gap:15px}.channel{border-top:3px solid #8ea58b;padding-top:14px;font-size:13px}.channel b{display:block;font-size:15px;margin-bottom:8px}.section li{margin:8px 0}.section ul,.section ol{padding-left:22px;margin:12px 0 18px}.cap-example{margin:24px 0}.segmented{display:flex;gap:7px;flex-wrap:wrap;margin:15px 0}.segmented button{padding:8px 14px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:30px;font-size:13px}.segmented button[aria-pressed=true]{background:var(--green);color:#fff}.execution{display:grid;grid-template-columns:1fr 38px 1fr;gap:15px;align-items:stretch}.machine{padding:23px;border:1px solid var(--line);background:var(--card);border-radius:5px;min-height:170px}.machine h4{font-size:17px}.machine .pills{display:flex;gap:7px;flex-wrap:wrap;margin:14px 0}.pill{font:11px var(--mono);padding:5px 8px;background:var(--pale);border-radius:3px}.wire{align-self:center;text-align:center;color:var(--accent);font-size:23px}.execution-note{font-size:13px;color:var(--muted);margin-top:13px}.table-wrap{overflow-x:auto;margin:20px 0;border:1px solid var(--line);border-radius:4px}table{width:100%;border-collapse:collapse;text-align:left;font-size:13px;min-width:650px}th{background:#e8ece2;font-weight:650;padding:13px 17px;white-space:nowrap}td{padding:15px 17px;vertical-align:top;border-top:1px solid var(--line);background:var(--card)}td:first-child{font-weight:600}td p{margin:0 0 7px}td ul{margin:0;padding-left:16px}.case{display:flex;gap:18px;margin:20px 0}.case-index{font:26px/1.3 var(--serif);color:var(--accent)}.case h4{margin-bottom:6px}.case p{font-size:14px;margin-bottom:0}.readmap{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.readmap a{display:block;text-decoration:none;padding:16px;border:1px solid var(--line);background:var(--card);font-size:14px}.readmap small{display:block;word-break:break-word}.update-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px}.update-grid dl{margin:0}.update-grid dt{font-size:12px;color:var(--muted);margin-top:12px}.update-grid dd{margin:0;font-size:14px;overflow-wrap:anywhere}.timeline{padding-left:19px;border-left:1px solid var(--line)}.timeline p{font-size:13px}.timeline b{display:block;font-size:14px}.source-toolbar{display:flex;gap:12px;align-items:center;margin:25px 0 16px}.source-toolbar input{width:100%;padding:13px 14px;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink)}.source-toolbar button{border:1px solid var(--line);background:transparent;border-radius:4px;padding:11px 13px;white-space:nowrap;color:var(--green);font-size:12px}.source{background:var(--card);border-bottom:1px solid var(--line);scroll-margin-top:20px}.source summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:42px 1fr 16px;gap:12px;padding:17px;font-size:14px;align-items:start}.source summary::-webkit-details-marker{display:none}.source summary small{display:block;font:10px/1.7 var(--mono);margin-top:4px;overflow-wrap:anywhere}.source summary .mono{color:var(--accent)}.source-body{padding:0 18px 16px}.source-body p{font-size:12px}.source[open] .plus{transform:rotate(45deg)}.source[hidden]{display:none}.footer{padding:30px 58px 45px;color:var(--muted);font-size:12px}.backtop{float:right}.fineprint{font-size:12px;color:var(--muted)}.animation{animation:arrive .55s ease-out both}.animation:nth-child(2){animation-delay:.08s}@keyframes arrive{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.animation{animation:none}}
+@media(min-width:1600px){.page{margin-left:260px}.rail{width:260px}.hero,.body,.footer{padding-left:75px;padding-right:75px}}
+@media(max-width:1100px){.rail{width:184px;padding:28px 16px}.page{margin-left:184px}.hero,.body,.footer{padding-left:32px;padding-right:32px}.hero-grid{grid-template-columns:1fr}.hero-note{max-width:none}.hero-note p{font-size:21px}.metric{padding:20px}.metric strong{font-size:28px}.three{grid-template-columns:1fr}.two{gap:16px}.flow-controls{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:760px){body{font-size:14px}.rail{position:static;width:100%;padding:17px 20px;border-right:0;border-bottom:1px solid var(--line)}.brand{font-size:18px}.brand span{display:inline;margin-left:10px;font-size:9px}.rail nav{display:flex;overflow-x:auto;margin-top:14px;gap:4px;padding-bottom:4px}.rail nav a{white-space:nowrap;padding:6px 9px;font-size:12px;gap:5px;border-left:none;border-bottom:2px solid transparent}.rail nav a.active{border-bottom-color:var(--accent)}.rail-footer{display:none}.page{margin:0}.hero,.body,.footer{padding-left:22px;padding-right:22px}.hero{padding-top:33px;padding-bottom:28px}.eyebrow{font-size:9px;letter-spacing:1px;margin-bottom:20px}h1{font-size:43px;letter-spacing:-1px}h1 span{font-size:29px!important}.lead{font-size:16px}.hero-note{padding:20px}.hero-grid{gap:15px}.hero-meta{gap:7px 15px;margin-top:21px}.metrics{grid-template-columns:repeat(2,1fr)}.metric{padding:19px 22px;border-bottom:1px solid var(--line)}.metric:nth-child(2){border-right:0}.metric:nth-child(3),.metric:nth-child(4){border-bottom:0}.metric strong{font-size:30px}.two,.update-grid,.readmap{grid-template-columns:1fr}.section{padding:35px 0}h2{font-size:28px}.section-head{gap:12px}.section-no{font-size:11px}.intro{font-size:16px}.card{padding:20px}.layer{grid-template-columns:1fr;gap:6px;padding:16px}.layer-arrow{font-size:11px}.flow-controls{grid-template-columns:repeat(2,1fr)}.flow-controls button{font-size:13px;padding:12px}.flow-detail{padding:20px;min-height:190px}.channels{grid-template-columns:1fr;gap:12px}.channel{border-width:2px}.execution{grid-template-columns:1fr;gap:7px}.wire{transform:rotate(90deg);font-size:20px}.machine{min-height:auto;padding:18px}.table-wrap{margin-right:0}th,td{padding:12px}table{font-size:12px}.source summary{padding:14px 8px;grid-template-columns:33px 1fr 12px;gap:8px}.source-body{padding:0 8px 12px}.source-toolbar{flex-wrap:wrap}.source-toolbar input{flex:1;min-width:200px}.footer{padding-top:25px}.backtop{float:none;display:block;margin-top:14px}}
+@media print{body{font-size:10pt;background:white;color:#17251d}.rail,.source-toolbar,.backtop,.segmented,.flow-controls{display:none}.page{margin:0;max-width:none}.hero,.body,.footer{padding-left:0;padding-right:0}.hero{padding-top:0;background:none}.hero-grid{grid-template-columns:1.4fr 1fr}.hero h1{font-size:38pt}.hero h1 span{font-size:24pt}.hero-note{background:#e2ebdf;color:#17251d}.hero-note small,.hero-note .overline{color:#304e3c}.section{padding:22px 0;break-before:auto}h2{font-size:22pt;break-after:avoid}.card,.layer,.machine,tr,.case{break-inside:avoid}.animation{animation:none}.table-wrap{overflow:visible}table{min-width:0;font-size:9pt}a{color:inherit}.metrics{grid-template-columns:repeat(4,1fr)}.source-body{display:none}.source{break-inside:avoid}.flow-detail{min-height:0}.note{break-inside:avoid}.two{grid-template-columns:1fr 1fr}.three{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<aside class="rail" aria-label="报告导航">
+<div class="brand">DeepSeek<br>Harness<span>SOURCE / DESIGN / TRADEOFF</span></div>
+<nav>
+<a href="#verdict"><b>01</b>核心判断</a><a href="#architecture"><b>02</b>系统如何组成</a><a href="#runtime"><b>03</b>一次任务如何运行</a><a href="#capabilities"><b>04</b>能力如何替换</a><a href="#advantages"><b>05</b>优势在哪里</a><a href="#limits"><b>06</b>代价与适用场景</a><a href="#reading"><b>07</b>源码阅读路径</a><a href="#update"><b>08</b>同步与验证记录</a><a href="#sources"><b>09</b>源码证据</a>
+</nav>
+<div class="rail-footer">中文源码研究报告<br>2026.11.04 · Asia/Shanghai<br><button id="printBtn" type="button">打印 / 另存 PDF</button></div>
+</aside>
+<main class="page" id="top">
+<header class="hero">
+<div class="eyebrow">ENGINEERING FIELD NOTES · 2026 / 11 / 04</div>
+<div class="hero-grid">
+<div class="animation"><h1>DeepSeek<br>Harness<span>设计逻辑与工程优势</span></h1><p class="lead">从插件装配、Agent 主循环到会话恢复，理解一个完整 Agent 系统怎样被组织起来。</p></div>
+<div class="hero-note animation"><div class="overline">THE CENTRAL IDEA</div><p>把 Agent 的能力、状态与生命周期，放进同一套可组合的运行体系。</p><small>最有辨识度的价值在工程结构。任务成功率、速度和成本优势，需要另做运行评测。</small></div>
+</div>
+<div class="hero-meta"><span>研究版本 <code>8bd073392e</code></span><span>源码包版本 <code>0.2.2-alpha.3</code></span><span>分析方法：文档 + 源码交叉核对</span></div>
+</header>
+<div class="metrics" aria-label="源码范围">
+<div class="metric"><strong>370</strong><span>packages 下的包 manifest</span><span class="tiny">按固定提交树统计，不等于插件数</span></div>
+<div class="metric"><strong>53</strong><span>包分组</span><span class="tiny">包含实验与测试支持分组</span></div>
+<div class="metric"><strong>5</strong><span>随附命名 profile 模板</span><span class="tiny">Desktop 另有应用管理的保留 profile</span></div>
+<div class="metric"><strong>32</strong><span>可离线核对的证据条目</span><span class="tiny">固定版本的文件、行号与摘录</span></div>
+</div>
+<div class="body">
+
+<section class="section" id="verdict">
+<div class="section-head"><span class="section-no">01 /</span><h2>核心判断</h2></div>
+<p class="intro">DeepSeek Harness（<code>dsh</code>）是一套由 Cordis 驱动的 Agent 运行系统。LLM 适配器、工具注册、Session 日志、Agent Loop 和产品入口通过插件协作；Web、headless、SDK 与桌面端复用这套机制。<a class="ref" href="#s01" aria-label="查看源码证据 S01">[S01]</a> <a class="ref" href="#s03" aria-label="查看源码证据 S03">[S03]</a> <a class="ref" href="#s18" aria-label="查看源码证据 S18">[S18]</a> <a class="ref" href="#s19" aria-label="查看源码证据 S19">[S19]</a> <a class="ref" href="#s20" aria-label="查看源码证据 S20">[S20]</a></p>
+<div class="legend"><span><span class="tag fact">源码事实</span>当前版本可直接核对</span><span><span class="tag inference">分析推论</span>由机制推导的价值与代价</span><span><span class="tag neutral">未验证</span>本轮没有取得运行证据</span></div>
+<div class="three">
+<article class="card"><span class="number">A / COMPOSITION</span><h3>扩展整个运行系统</h3><p>不仅可以增加工具，还可以替换模型适配器、执行后端、持久化实现乃至默认主循环。依赖注入和作用域决定插件如何协作。<a class="ref" href="#s02" aria-label="查看源码证据 S02">[S02]</a> <a class="ref" href="#s04" aria-label="查看源码证据 S04">[S04]</a> <a class="ref" href="#s32" aria-label="查看源码证据 S32">[S32]</a></p></article>
+<article class="card"><span class="number">B / SESSION</span><h3>日志承担上下文依据</h3><p>模型可见内容必须可由 Session 日志重建。当前模型历史、UI 投影与恢复状态分别从事件推导，减少多份状态各自漂移。<a class="ref" href="#s05" aria-label="查看源码证据 S05">[S05]</a> <a class="ref" href="#s06" aria-label="查看源码证据 S06">[S06]</a> <a class="ref" href="#s08" aria-label="查看源码证据 S08">[S08]</a></p></article>
+<article class="card"><span class="number">C / DELIVERY</span><h3>把产品交付纳入设计</h3><p>配置组合、权限、回放测试、历史数据迁移和 SDK 启动共同构成框架的一部分。它更适合持续演进的 Agent 产品与研究平台。<a class="ref" href="#s18" aria-label="查看源码证据 S18">[S18]</a> <a class="ref" href="#s21" aria-label="查看源码证据 S21">[S21]</a> <a class="ref" href="#s23" aria-label="查看源码证据 S23">[S23]</a></p></article>
+</div>
+<div class="note"><span class="tag inference">综合判断</span><p style="margin-top:10px"><strong>值得借鉴的是：可替换的能力接口、显式生命周期、日志驱动的上下文，以及多入口共用运行时。</strong>本报告不把源码结构直接折算为更高智能、更低 token 成本或更高任务成功率。项目仍明确处于开发者预览阶段。<a class="ref" href="#s01" aria-label="查看源码证据 S01">[S01]</a> <a class="ref" href="#s26" aria-label="查看源码证据 S26">[S26]</a></p></div>
+</section>
+
+<section class="section" id="architecture">
+<div class="section-head"><span class="section-no">02 /</span><h2>系统如何组成</h2></div>
+<p>系统可按“启动组合 → 服务协作 → Agent 执行 → 派生与存储”阅读。图中的模块是职责分层；实际代码通过 Cordis 服务与事件连接。<a class="ref" href="#s03" aria-label="查看源码证据 S03">[S03]</a> <a class="ref" href="#s31" aria-label="查看源码证据 S31">[S31]</a></p>
+<figure style="margin:24px 0">
+<div class="stack" aria-label="架构层次">
+<div class="layer"><b>产品入口</b><p><code>dsh web</code> · <code>headless</code> · <code>sdk</code> · <code>sdk-minimal</code> · <code>acp</code><br>桌面应用使用自己的保留 profile，复用完整 Web 应用。</p></div>
+<div class="layer-arrow">按优先级组合 ↓</div>
+<div class="layer"><b>Profile / Bundle</b><p>有序 bundles → profile patch → home patch → 命令行 overlays<br>bundle 分发插件代码及配置；profile 定义一个可启动组合。</p></div>
+<div class="layer-arrow">解析插件配置与服务依赖 ↓</div>
+<div class="layer dark"><b>Cordis Context</b><p><code>Service</code> + <code>inject</code> + 类型化事件 + <code>effect / disposer</code><br>能力发现、依赖激活、作用域、装载与卸载共用同一套规则。</p></div>
+<div class="layer"><b>Agent 运行</b><p><code>agents</code> / <code>agentLoop</code> / <code>systemPrompt</code> / <code>llm</code> / <code>tools</code><br>Loop 负责推进；策略插件和能力插件通过约定的扩展点参与。</p></div>
+<div class="layer"><b>能力与状态</b><p>文件 · 子进程 · Shell · 沙箱 · MCP · 子智能体 · 团队任务板<br><code>Session</code> 事件 → 模型历史 / 业务 Projection / 持久化 / UI</p></div>
+</div>
+<figcaption class="diagram-caption">架构示意，依据当前版本文档及入口源码。<a class="ref" href="#s02" aria-label="查看源码证据 S02">[S02]</a> <a class="ref" href="#s03" aria-label="查看源码证据 S03">[S03]</a> <a class="ref" href="#s20" aria-label="查看源码证据 S20">[S20]</a> <a class="ref" href="#s31" aria-label="查看源码证据 S31">[S31]</a></figcaption>
+</figure>
+<div class="two definition">
+<article><h3>1. 服务通过接口协作</h3><p>插件从 <code>ctx.tools</code>、<code>ctx.llm</code> 等服务键获取能力；<code>inject</code> 声明必须先存在的服务。默认 <code>AgentLoop</code> 自身就是一个 <code>Service</code>，注入 agents、sessions、LLM、tools、systemPrompt 与 sessionProjections。<a class="ref" href="#s02" aria-label="查看源码证据 S02">[S02]</a> <a class="ref" href="#s04" aria-label="查看源码证据 S04">[S04]</a></p><p><span class="tag inference">价值</span> 替换实现的影响可以限制在接口及配置；但替换者仍必须满足事件、取消和清理约定。</p></article>
+<article><h3>2. 注册同时声明清理责任</h3><p>工具、监听器、适配器等注册属于 <code>ctx.effect()</code> 或 <code>ctx.on()</code> 管理的副作用。插件退出时撤销注册，Agent 作用域限定局部能力，避免把一次会话的状态永久挂在全局。<a class="ref" href="#s02" aria-label="查看源码证据 S02">[S02]</a> <a class="ref" href="#s32" aria-label="查看源码证据 S32">[S32]</a></p><p><span class="tag inference">代价</span> 异步初始化、依赖失活、卸载与取消的顺序必须严谨；“插件化”并不自动消除生命周期复杂度。</p></article>
+</div>
+<h3 style="margin-top:28px">Profile 共享什么，差异又放在哪里？</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>入口</th><th>组合方式</th><th>设计含义</th></tr></thead>
+<tbody>
+<tr><td>Web / headless / SDK / ACP</td><td><code>dsh-base</code> + 各自应用 bundle</td><td>共用模型、工具、持久化、权限等基础能力，入口负责交互形式。</td></tr>
+<tr><td>sdk-minimal</td><td>独立完整 bundle，不叠加 base</td><td>显式保留一个更小的组合，不能把它等同完整产品默认能力。</td></tr>
+<tr><td>Desktop</td><td>应用管理 <code>desktop</code> profile；Host 调用共享 runner</td><td>承载完整 Web 应用；桌面安装包与 npm CLI 的包管理仍分别维护。</td></tr>
+</tbody></table></div>
+<p class="fineprint">Patch 按 id 修改配置项，替换的是整份 config；有效行为需要结合所有配置层理解。HMR 是否开启也由 profile 组合决定。<a class="ref" href="#s03" aria-label="查看源码证据 S03">[S03]</a></p>
+</section>
+
+<section class="section" id="runtime">
+<div class="section-head"><span class="section-no">03 /</span><h2>一次任务如何运行</h2></div>
+<p><strong>Step</strong> 是一次模型请求及它产生的工具调用；<strong>Turn</strong> 可以包含零个或多个 step。点击步骤查看各阶段负责的工作。<a class="ref" href="#s31" aria-label="查看源码证据 S31">[S31]</a></p>
+<div class="flow-controls" role="group" aria-label="任务运行步骤">
+<button type="button" aria-pressed="true" data-step="0"><span>01 / INPUT</span>接收与领取输入</button>
+<button type="button" aria-pressed="false" data-step="1"><span>02 / ASSEMBLY</span>组装本轮能力</button>
+<button type="button" aria-pressed="false" data-step="2"><span>03 / ADMISSION</span>预处理与绑定模型</button>
+<button type="button" aria-pressed="false" data-step="3"><span>04 / HISTORY</span>记录并冻结请求</button>
+<button type="button" aria-pressed="false" data-step="4"><span>05 / STREAM</span>流式生成与结算</button>
+<button type="button" aria-pressed="false" data-step="5"><span>06 / TOOLS</span>执行工具与策略</button>
+<button type="button" aria-pressed="false" data-step="6"><span>07 / CONTINUE</span>继续或结束回合</button>
+<button type="button" aria-pressed="false" data-step="7"><span>08 / PROJECTION</span>派生状态与保存</button>
+</div>
+<div class="flow-detail" aria-live="polite"><h3 id="flowTitle">01 · 输入进入统一 inbox</h3><p id="flowText">Agent 从 inbox 领取输入。turn/start 在首批输入领取前打开回合；注入上下文等待可唤醒的消息。一份持久 inbox 投影让没有 live Agent 时也能看到待处理输入。</p></div>
+<p class="diagram-caption">顺序图是职责概括。投影与持久化随事件持续推进，“第 08 步”不是等整个 turn 结束才保存。<a class="ref" href="#s05" aria-label="查看源码证据 S05">[S05]</a> <a class="ref" href="#s07" aria-label="查看源码证据 S07">[S07]</a> <a class="ref" href="#s08" aria-label="查看源码证据 S08">[S08]</a> <a class="ref" href="#s31" aria-label="查看源码证据 S31">[S31]</a></p>
+<div class="channels">
+<div class="channel"><b>Session 事件：已经发生的事实</b><code>user/message</code>、<code>tool/result</code>、<code>turn/end</code> 等用于日志、恢复与派生状态。</div>
+<div class="channel"><b>Agent 事件：运行中的扩展点</b><code>agent/pre-step</code>、<code>agent/request</code> 等允许插件在定义好的时机参与执行。</div>
+<div class="channel"><b>能力事件：具体机制与策略</b><code>tools/*</code>、<code>fs/*</code> 等服务自己管理扩展，无须所有功能都修改主循环。</div>
+</div>
+<p class="fineprint" style="margin-top:15px">Waterfall 监听器调用 <code>next()</code> 才会委派给后续处理者；不调用即短路。监听顺序因此属于行为的一部分。<a class="ref" href="#s02" aria-label="查看源码证据 S02">[S02]</a> <a class="ref" href="#s31" aria-label="查看源码证据 S31">[S31]</a></p>
+<h3 style="margin-top:30px">最关键的不变量：模型可见内容必须有日志依据</h3>
+<div class="two">
+<article class="card"><span class="tag fact">源码事实</span><h4 style="margin-top:15px">请求由 Session 派生</h4><p>Loop 先准备并绑定模型适配器，提交请求需要的日志信息，再通过 <code>deriveMessages()</code> 构造模型历史并冻结请求。压缩可以替换当前模型上下文中的消息，而不删除原始历史事件。<a class="ref" href="#s05" aria-label="查看源码证据 S05">[S05]</a> <a class="ref" href="#s06" aria-label="查看源码证据 S06">[S06]</a> <a class="ref" href="#s31" aria-label="查看源码证据 S31">[S31]</a></p><p><span class="tag inference">价值</span> 调试“为什么模型这样回答”时，有稳定的输入依据；同一日志也可服务回放、分叉、查询与恢复。</p></article>
+<article class="card"><span class="tag fact">源码事实</span><h4 style="margin-top:15px">实时流与持久结果有区别</h4><p>流式 chunk 先通过进程内事件更新 UI；结算时写入 <code>assistant/message</code> 或日志专用的 <code>assistant/attempt</code>。取消时若已有可保留的安全前缀，也可以保存为带 <code>interrupted</code> 标记的 message。Session append 热路径不等于每条事件同步 fsync。<a class="ref" href="#s05" aria-label="查看源码证据 S05">[S05]</a> <a class="ref" href="#s06" aria-label="查看源码证据 S06">[S06]</a> <a class="ref" href="#s07" aria-label="查看源码证据 S07">[S07]</a></p><p><span class="tag neutral">边界</span> 可以重建请求，不代表模型输出确定性相同；进程硬退出前未结算的流，也不能承诺无损恢复。</p></article>
+</div>
+<div class="note"><strong>Projection 的角色：</strong>把事件折叠为“现在的状态”。注册的纯 fold 统一处理已提交事件，快照带日志序号，checkpoint 带 stateVersion；版本或序号不适用时，缓存失效并重新推导。日志是依据，缓存是加速手段。<a class="ref" href="#s08" aria-label="查看源码证据 S08">[S08]</a></div>
+</section>
+
+<section class="section" id="capabilities">
+<div class="section-head"><span class="section-no">04 /</span><h2>能力如何替换</h2></div>
+<p>仓库把一项可替换能力分为 <strong>Service Definition（接口）</strong>、<strong>Service Provider（实现）</strong> 和 <strong>Consumer（使用者）</strong>。三者共同构成一个完整能力；拆成多少个包取决于它们是否需要独立演进。<a class="ref" href="#s31" aria-label="查看源码证据 S31">[S31]</a></p>
+<div class="cap-example">
+<h3>例子一：本机交互，远端执行</h3>
+<p>把文件与进程放到 SSH 远端时，模型连接与 Session 可以仍留在本机。文件、子进程和沙箱提供者必须协调配置，确保路径对应同一个执行环境。<a class="ref" href="#s13" aria-label="查看源码证据 S13">[S13]</a> <a class="ref" href="#s29" aria-label="查看源码证据 S29">[S29]</a> <a class="ref" href="#s30" aria-label="查看源码证据 S30">[S30]</a></p>
+<div class="segmented" role="group" aria-label="切换执行环境示意"><button type="button" data-env="local" aria-pressed="true">本地执行</button><button type="button" data-env="ssh" aria-pressed="false">SSH 执行</button></div>
+<div class="execution">
+<div class="machine"><h4>交互与运行控制 · 本机</h4><div class="pills"><span class="pill">Web / SDK</span><span class="pill">AgentLoop</span><span class="pill">LLM</span><span class="pill">Session</span></div><small>负责组合能力、推进任务、保存历史。</small></div>
+<div class="wire" id="executionWire" aria-hidden="true">→</div>
+<div class="machine"><h4 id="executionTitle">文件与进程 · 本机</h4><div class="pills" id="executionPills"><span class="pill">fs-local</span><span class="pill">subprocess-local</span><span class="pill">sandbox-local</span></div><small id="executionCaption">Bash、终端和 LSP 等消费者使用这些服务。</small></div>
+</div>
+<p class="execution-note" id="executionNote">当前展示本地机制。切换按钮只改变报告示意，不会连接主机或执行命令。</p>
+</div>
+<h3 style="margin-top:30px">例子二：同一批工具，使用不同执行方式</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>维度</th><th>Native executor</th><th>PTC executor</th></tr></thead>
+<tbody>
+<tr><td>模型看到什么</td><td>各个工具的 schema</td><td><code>run_code</code> + 生成的 <code>tools.*</code> SDK</td></tr>
+<tr><td>如何组织多次操作</td><td>模型直接生成工具调用批次；后续依赖可能需要新请求</td><td>程序可以组合读取、处理与输出，在工具结果返回模型前筛选</td></tr>
+<tr><td>共同机制</td><td colspan="2">内置实现共用工具执行管线：参数验证、权限/审批、单调 guard、执行、结果处理与日志。</td></tr>
+<tr><td>基础组合默认值</td><td>开启</td><td>executor 默认关闭；挂载 runtime 不等于已启用 PTC</td></tr>
+<tr><td>额外限制</td><td>工具结果内容如何进入上下文仍需设计</td><td>SDK 文本有开销；程序局部变量不能由 Session 回放恢复，持久 REPL 也不等于跨重启保存内存</td></tr>
+</tbody></table></div>
+<p class="fineprint">以上为当前内置实现；自定义 executor 是否采用公共 pipeline 由其实现决定。<a class="ref" href="#s09" aria-label="查看源码证据 S09">[S09]</a> <a class="ref" href="#s10" aria-label="查看源码证据 S10">[S10]</a> <a class="ref" href="#s11" aria-label="查看源码证据 S11">[S11]</a> <a class="ref" href="#s12" aria-label="查看源码证据 S12">[S12]</a></p>
+<div class="note"><span class="tag inference">收益条件</span><p style="margin-top:10px">若任务需要大量读取、筛选和聚合，PTC 能让中间数据留在程序执行中，只把有用结果返回模型。这为降低部分任务的模型往返与上下文开销提供机制，但<strong>本轮没有测量节省比例，也不能认定任何任务都更快或更省 token</strong>。<a class="ref" href="#s11" aria-label="查看源码证据 S11">[S11]</a></p></div>
+<h3 style="margin-top:30px">例子三：子智能体负责执行，Team 增加任务协调</h3>
+<div class="two">
+<article class="card"><h4>Subagent：委派的生命周期</h4><p>统一 provider、容量限制、输入准入、取消、结果交付与冷恢复。本地 child 支持继续会话；外部 provider 并不因此获得完全相同的续聊语义。默认每棵树最多 8 个活跃 child，默认委派深度为 1。<a class="ref" href="#s15" aria-label="查看源码证据 S15">[S15]</a></p></article>
+<article class="card"><h4>Team：同一棵树上的持久任务板</h4><p>当前实现位于 <code>packages/team/</code>，复用子智能体的身份和通信，增加任务依赖、所有权与 revision 检查。<strong>新会话默认关闭 Team mode。</strong>它不提供工作目录隔离或跨进程协调，文件冲突提示也不阻止写入。<a class="ref" href="#s16" aria-label="查看源码证据 S16">[S16]</a> <a class="ref" href="#s17" aria-label="查看源码证据 S17">[S17]</a></p></article>
+</div>
+</section>
+
+<section class="section" id="advantages">
+<div class="section-head"><span class="section-no">05 /</span><h2>优势在哪里</h2></div>
+<p class="intro">以下比较对象是“自行维护一个模型请求—工具调用循环”的常见设计负担，属于架构分析，不是对某个竞品当前版本的跑分或功能结论。</p>
+<div class="table-wrap"><table>
+<thead><tr><th style="width:18%">工程问题</th><th style="width:35%">这里的设计</th><th>带来的优势与必要条件</th></tr></thead>
+<tbody>
+<tr><td>功能越多，主循环越难改</td><td>Loop 是插件；服务、事件与 agent scope 提供扩展位置。<a class="ref" href="#s02" aria-label="查看源码证据 S02">[S02]</a> <a class="ref" href="#s04" aria-label="查看源码证据 S04">[S04]</a> <a class="ref" href="#s32" aria-label="查看源码证据 S32">[S32]</a></td><td><strong>可组合性。</strong>策略和能力可独立演进；前提是接口、事件时机和 disposer 约定得到遵守。</td></tr>
+<tr><td>无法还原模型的真实输入</td><td>Session 记录模型可见事实，由日志派生并冻结请求。<a class="ref" href="#s05" aria-label="查看源码证据 S05">[S05]</a> <a class="ref" href="#s06" aria-label="查看源码证据 S06">[S06]</a></td><td><strong>可追溯性。</strong>能定位提示、上下文压缩、工具结果与请求变化；不保证重跑得到相同输出。</td></tr>
+<tr><td>UI、恢复和查询各写状态推导</td><td>统一 projection fold、序号快照与可失效 checkpoint。<a class="ref" href="#s08" aria-label="查看源码证据 S08">[S08]</a></td><td><strong>状态一致性。</strong>减少多份计算定义；同时要求纯 fold 与正确的状态版本管理。</td></tr>
+<tr><td>本地和远程工具实现分叉</td><td>文件与进程服务抽象执行环境，SSH provider 复用相关消费者。<a class="ref" href="#s13" aria-label="查看源码证据 S13">[S13]</a> <a class="ref" href="#s29" aria-label="查看源码证据 S29">[S29]</a> <a class="ref" href="#s30" aria-label="查看源码证据 S30">[S30]</a></td><td><strong>执行环境可迁移。</strong>适合本地控制、远端工作区；前提是路径和资源语义一致。</td></tr>
+<tr><td>SDK 与完整产品行为不同</td><td>TS/Python SDK 都启动 dsh profile；Desktop 复用 runner 和 Web。<a class="ref" href="#s18" aria-label="查看源码证据 S18">[S18]</a> <a class="ref" href="#s19" aria-label="查看源码证据 S19">[S19]</a> <a class="ref" href="#s20" aria-label="查看源码证据 S20">[S20]</a></td><td><strong>多入口一致性。</strong>权限、Session 与工具组合有共同实现；仍承担进程与运行时部署成本。</td></tr>
+<tr><td>模块测试过了，组合行为仍坏</td><td>单元、覆盖率、真实 API、录制 Session、协议期望和浏览器测试分层。<a class="ref" href="#s23" aria-label="查看源码证据 S23">[S23]</a> <a class="ref" href="#s24" aria-label="查看源码证据 S24">[S24]</a></td><td><strong>可验证性。</strong>覆盖真实配置与发布入口；录制回放验证回归，不代表新模型效果已验证。</td></tr>
+<tr><td>快速迭代破坏用户历史</td><td>Session 格式有独立版本；只读迁移不发布新文件，写入迁移保留旧 generation。<a class="ref" href="#s21" aria-label="查看源码证据 S21">[S21]</a> <a class="ref" href="#s22" aria-label="查看源码证据 S22">[S22]</a> <a class="ref" href="#s31" aria-label="查看源码证据 S31">[S31]</a></td><td><strong>数据演进纪律。</strong>alpha/RC 发布也承担数据兼容义务；保留前代不意味着支持降级。</td></tr>
+</tbody></table></div>
+<h3 style="margin-top:30px">最值得带到自己项目中的三项设计</h3>
+<div class="case"><span class="case-index">01</span><div><h4>先规定模型输入的唯一依据</h4><p>在扩展检索、记忆、压缩或规划之前，定义它们怎样成为可重建的输入事实。否则日志只记录用户与助手文本，很难解释复杂 Agent 的行为。</p></div></div>
+<div class="case"><span class="case-index">02</span><div><h4>同时设计接口、实现和使用者</h4><p>新增“文件访问”或“子智能体”能力时，将提供者替换、使用者适配和清理职责一起考虑。只抽象一个接口，不足以获得可移植的执行系统。</p></div></div>
+<div class="case"><span class="case-index">03</span><div><h4>让恢复与回放进入正常开发流程</h4><p>把 Session 事件、SDK 投影和用户看到的输出一起验证。恢复行为与打包入口应成为功能设计的一部分，而不是发布前才补的外围工作。</p></div></div>
+<p class="fineprint">上述三项为对当前机制的工程建议，并非仓库之外的实测结论。依据：<a class="ref" href="#s02" aria-label="查看源码证据 S02">[S02]</a> <a class="ref" href="#s05" aria-label="查看源码证据 S05">[S05]</a> <a class="ref" href="#s23" aria-label="查看源码证据 S23">[S23]</a> <a class="ref" href="#s31" aria-label="查看源码证据 S31">[S31]</a></p>
+</section>
+
+<section class="section" id="limits">
+<div class="section-head"><span class="section-no">06 /</span><h2>代价与适用场景</h2></div>
+<div class="two">
+<article class="card"><h3>这套设计的代价</h3><ul><li><strong>理解成本：</strong>需要同时理解配置叠加、服务依赖、作用域、事件派发和生命周期。</li><li><strong>一致性成本：</strong>新模型可见行为需要日志表达，事件变化会影响投影、恢复、SDK 和回放。</li><li><strong>维护成本：</strong>370 个包 manifest 横跨 53 个分组，平台适配、产品入口和打包会扩大验证范围。</li><li><strong>抽象成本：</strong>只做一次简单工具调用时，完整产品机制可能超过实际需要。</li></ul><p class="fineprint">分析推论。规模统计来自固定版本 Git 文件树；包数不等于功能数或质量评分。</p></article>
+<article class="card"><h3>证据支持的成熟度边界</h3><ul><li>官方明确标为开发者预览，公共 API 尚未稳定。<a class="ref" href="#s01" aria-label="查看源码证据 S01">[S01]</a> <a class="ref" href="#s27" aria-label="查看源码证据 S27">[S27]</a></li><li>官方安全说明表示项目未经安全审计，不能视为已安全或生产就绪。<a class="ref" href="#s26" aria-label="查看源码证据 S26">[S26]</a></li><li>测试配置对纳入范围的文件设置逐文件 100% 门槛，但有明确平台、GUI、跨进程等排除项。<a class="ref" href="#s24" aria-label="查看源码证据 S24">[S24]</a></li><li><code>experimental</code>、<code>optional</code>、<code>official</code> 是不同分类，不能互相代替。<a class="ref" href="#s27" aria-label="查看源码证据 S27">[S27]</a></li></ul></article>
+</div>
+<div class="note"><strong>四个不能由静态代码证明的结论：</strong>更高的任务成功率、普遍更低的 token 成本、比其他 Harness 更快、具备绝对安全隔离。长会话 benchmark 中的数字是校准预算，不能当作本机实测成绩；本轮也没有进行模型 API 或竞品横向评测。<a class="ref" href="#s11" aria-label="查看源码证据 S11">[S11]</a> <a class="ref" href="#s25" aria-label="查看源码证据 S25">[S25]</a> <a class="ref" href="#s26" aria-label="查看源码证据 S26">[S26]</a></div>
+<h3 style="margin-top:28px">什么情况下更值得采用或研究？</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>需求</th><th>判断</th><th>原因</th></tr></thead>
+<tbody>
+<tr><td>定制研究型 Agent runtime</td><td><span class="tag inference">很值得研究</span></td><td>可以实验模型、工具执行方式、上下文策略与协调逻辑，并用 Session 回放保留行为依据。</td></tr>
+<tr><td>需要 Web / SDK / 桌面多入口的工作台</td><td><span class="tag inference">结构匹配</span></td><td>共用运行时和会话模型，可减少入口之间的独立实现。</td></tr>
+<tr><td>本机交互 + SSH 开发工作区</td><td><span class="tag inference">有对应设计</span></td><td>文件与进程后端已分层；部署仍要验证 SSH 前提、资源一致性与断线行为。</td></tr>
+<tr><td>小型、短生命周期的单轮工具任务</td><td><span class="tag inference">未必需要完整体系</span></td><td>可先借鉴日志与能力接口设计，完整插件/产品系统可能增加学习和部署成本。</td></tr>
+<tr><td>高隔离、多租户或无人值守关键业务</td><td><span class="tag neutral">不能据此验收</span></td><td>需要独立安全评估、隔离部署与故障验证，不能只依赖插件、审批或宿主沙箱的存在。</td></tr>
+</tbody></table></div>
+</section>
+
+<section class="section" id="reading">
+<div class="section-head"><span class="section-no">07 /</span><h2>源码阅读路径</h2></div>
+<p>先读职责与数据流，再追一条真实请求。以下顺序避免一开始就陷入工具包和 UI 组件数量。</p>
+<div class="readmap">
+<a href="#s02">01 · Cordis 的五个基本概念<small>docs/cordis-primer.md</small></a>
+<a href="#s03">02 · Profile、bundle 与运行系统全图<small>docs/architecture.md</small></a>
+<a href="#s04">03 · Loop 如何注册、初始化与清理<small>packages/core/agent-loop/src/index.ts</small></a>
+<a href="#s05">04 · 一次请求怎样形成<small>packages/core/agent-loop/src/agent.ts</small></a>
+<a href="#s06">05 · Session 如何追加与推导消息<small>packages/core/session/src/index.ts</small></a>
+<a href="#s09">06 · 工具策略与 native / PTC 执行<small>packages/core/tools/README.md</small></a>
+<a href="#s08">07 · 事件如何变成当前业务状态<small>packages/session/session-projection/src/index.ts</small></a>
+<a href="#s23">08 · 如何验证产品组合与回归<small>docs/testing.md</small></a>
+</div>
+<p class="statline">阅读时持续追问三件事：这个状态由谁拥有？这个信息怎样进入 Session？插件退出或请求取消时由谁清理？</p>
+</section>
+
+<section class="section" id="update">
+<div class="section-head"><span class="section-no">08 /</span><h2>同步与验证记录</h2></div>
+<p>本轮更新以 <strong>2026-11-04 实际 fetch 得到的官方 upstream/master</strong> 为准，不把本地包版本称为 npm 上的最新发布。<a class="ref" href="#s28" aria-label="查看源码证据 S28">[S28]</a></p>
+<div class="update-grid">
+<div class="card"><h3>版本基线</h3><dl><dt>当前分支</dt><dd><code>zby</code></dd><dt>更新前 HEAD</dt><dd><code>f9fb60f8b55ff6538cf4ad4859f294aeccf2a1f8</code></dd><dt>官方上游固定提交</dt><dd><code>8bd073392eef6f54e921a093b95076248eb08cbb</code></dd><dt>上游提交时间</dt><dd>2026-11-03 15:27:29 +08:00</dd><dt>同步结果 / 当前 HEAD</dt><dd>已合并 · <code>e7770046eacb95c10496b64007c3e9507ad5d799</code></dd><dt>同步方法</dt><dd>获取 origin / upstream 与标签；合并 upstream/master，保留 zby 历史。</dd></dl></div>
+<div class="card"><h3>本次更新的主要主题</h3><div class="timeline">
+<p><b>版本推进至 0.2.2-alpha.3</b><code>8bd073392e</code> · 合并版本同步。</p>
+<p><b>子智能体与团队协作</b><code>19e5a95802</code> · SDK 通过 patches 启用 Team mode；<code>0487699ae4</code> · 协作身份和提示统一。</p>
+<p><b>工具与服务配置</b><code>70d9b57f5c</code> · Search / Fetch 分开配置；<code>e2f5686a13</code> · MCP manager core。</p>
+<p><b>Web 激活和投影传输</b><code>6e77ea0131</code> · 非必需 client 插件失败策略；<code>945006c984</code> · 按事件合并 projection frame。</p>
+<p><b>桌面更新与 CUA 集成</b><code>ece8f7cb77</code> · 更新通道；<code>4eb2118dba</code> · 可选 CUA bundle。</p>
+</div></div>
+</div>
+<p class="fineprint" style="margin-top:18px">旧 HEAD 与目标上游之间有 666 个上游独有提交、7 个本地独有提交（含历史合并）；上述主题来自该区间的 Git 提交，不代表逐个审查全部提交。原有未跟踪 <code>.build/</code> 保留。本轮未推送远端。</p>
+<h3 style="margin-top:28px">本轮实际验证</h3>
+<div class="table-wrap"><table><thead><tr><th>项目 / 命令</th><th>结果</th><th>解释</th></tr></thead><tbody><tr><td><code>git fetch --all --tags / git merge --no-edit --no-stat upstream/master</code></td><td><span class="tag pass">通过</span></td><td>官方上游 8bd073392e 已完整并入 zby；合并提交 e7770046ea，无冲突，原本 AGENTS.md 命令说明保留；未推送。</td></tr><tr><td><code>pre-merge-commit hooks</code></td><td><span class="tag pass">通过</span></td><td>189 组 staged 翻译配对一致；2781 个归档冻结 artifact 检查通过。hook 自动补装了缺失依赖。</td></tr><tr><td><code>pnpm run build</code></td><td><span class="tag pass">10 / 10 通过</span></td><td>包含 native addon、Host/Client compiler 与 bundle、Desktop bundle、Web build，以及 Host/Client aggregate check；总耗时 124.74 秒。</td></tr><tr><td><code>pnpm run test &lt;2 个定向测试文件&gt;</code></td><td><span class="tag pass">88 / 88 通过</span></td><td>agent-loop/tests/contract-regressions.spec.ts 与 session-projection/tests/registry.spec.ts。首次 pnpm 缓存写入受沙箱阻止，原命令提权重试通过。完整命令保存在 focused-tests.log。</td></tr><tr><td><code>HTML 浏览器验证</code></td><td><span class="tag pass">通过</span></td><td>本机 Chrome：1440 / 768 / 390 像素宽；无页面横向溢出、脚本错误或网络请求；流程切换、执行环境示意、证据跳转、检索、展开/收起通过。Chrome 首次沙箱启动受阻，使用独立临时配置提权重试通过。</td></tr><tr><td><code>源码摘录复核 / Git tree 统计</code></td><td><span class="tag pass">通过</span></td><td>32 组内嵌源码摘录来自固定提交 8bd073392e，路径与行号可追溯；370 个 package manifest / 53 个分组按 Git 树核对。</td></tr><tr><td><code>git diff --check / 工作区核对</code></td><td><span class="tag pass">通过</span></td><td>无已跟踪文件的未提交改动。未跟踪内容为原有 .build/ 与本轮 reports/；对 upstream 的已提交内容差异只有原本 AGENTS.md 命令说明。</td></tr><tr><td><code>真实模型 API / 竞品与性能比较 / 全套 CI</code></td><td><span class="tag neutral">未执行</span></td><td>没有进行真实模型任务评测、token 成本比较、故障注入、跨平台测试或整仓覆盖率验收；以上局部通过不代表这些项目通过。</td></tr></tbody></table></div>
+<p class="fineprint">核对附件：<a href="build.log">构建日志</a> · <a href="focused-tests.log">定向测试日志</a> · <a href="browser-check.json">浏览器验证</a> · <a href="evidence.json">完整证据索引</a>。正文与源码摘录独立内嵌在本 HTML 中。</p>
+<p class="fineprint">静态分析不能替代真实运行验证。记录中“未执行”与“失败”均保留原义，不把局部检查推广为整仓、全部平台或真实模型验证通过。报告中的版本与源码摘录固定，后续仓库更新不会改变这些离线摘录。</p>
+</section>
+
+<section class="section" id="sources">
+<div class="section-head"><span class="section-no">09 /</span><h2>源码证据</h2></div>
+<p>每条结论可返回固定版本的对应文件和行号。摘录已内嵌，断网时也可阅读；“打开本地文件”用于继续浏览当前工作区。报告中的示意图、交互和字体均不依赖 CDN。</p>
+<div class="source-toolbar"><input id="sourceSearch" type="search" placeholder="筛选证据：Session、PTC、SDK、沙箱…" aria-label="筛选源码证据"><button id="expandSources" type="button">展开全部</button></div>
+<p id="sourceCount" class="fineprint">32 条证据</p>
+<div id="sourceList"><details class="source" id="s01">
+      <summary><span class="mono">S01</span><span>定位与预览状态<small>README.md · L5</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../README.md">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>   5  DeepSeek Harness (`dsh`) is an open-source agent harness developed by [DeepSeek AI](https://deepseek.com).
+   6&#32;&#32;
+   7  It is built on an **everything-is-a-plugin** architecture and powered by [Cordis](https://github.com/cordiverse/cordis), whose design is described in [_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512).
+   8&#32;&#32;
+   9  Documentation: [https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
+  10&#32;&#32;
+  11  ## Developer preview
+  12&#32;&#32;
+  13  DeepSeek Harness is in _developer preview_ and iterating rapidly. **THERE WILL BE COMPATIBILITY-BREAKING CHANGES.**
+  14&#32;&#32;
+  15  Review the [safety notice](SAFETY.md) before running the project.</code></pre></div>
+    </details>
+<details class="source" id="s02">
+      <summary><span class="mono">S02</span><span>Cordis 的服务、注入与 effect<small>docs/cordis-primer.md · L7</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../docs/cordis-primer.md">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>   7  ## Cordis In Five Ideas
+   8&#32;&#32;
+   9  - **A plugin is a object that implements Service.** It can be a function with optional `inject` and `apply(ctx)` fields, or a `Service` subclass whose lifecycle Cordis mounts into the current context.
+  10  - **A context is a repository of services.** A service claims a stable `ctx.&lt;key&gt;` such as `ctx.tools`, `ctx.llm`, or `ctx.sessions` from a context; other plugins find services via key instead of importing a concrete implementation.
+  11  - **Declare service dependency via `inject`.** A plugin that names required services waits until those services exist, so load order is expressed through service requirements rather than manual boot sequencing.
+  12  - **Typed Events for communication.** Services declare event names through TypeScript declaration merging, then dispatch them as `emit`, `waterfall`, `parallel`, `serial`, or `bail` depending on whether listeners observe, wrap, fan out, run in order, or stop at the first bail value.
+  13  - **Registrations are reversible effects.** Prompt sections, tool schemas, adapters, providers, and listeners are installed through `ctx.effect()` or `ctx.on()` so reload and teardown unwind them predictably.
+  14&#32;&#32;
+
+[...]
+
+  29  ## Cordis Waterfall Semantics
+  30&#32;&#32;
+  31  `ctx.waterfall` is around-middleware. A listener receives `(...args, next)`. Call `next()` to delegate the possibly wrapped result to the next service; return without `next()` to short-circuit. Values propagate through `next()`&#x27;s return value.
+  32&#32;&#32;
+  33  Cooperative listeners usually mutate a shared request or decision object and then delegate. A listener can also choose to replace the result entirely and downstream listeners will only see the result after replacement. Use `prepend: true` only when the listener must run before ordinary registrations.
+  34&#32;&#32;
+  35  For single-decision events, short-circuiting is the design. A policy listener can return without `next()` when it owns the decision, while a listener that only annotates or observes must delegate.</code></pre></div>
+    </details>
+<details class="source" id="s03">
+      <summary><span class="mono">S03</span><span>Profile、bundle 与分层配置<small>docs/architecture.md · L17</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../docs/architecture.md">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>  17  A **profile** is a named composition stored in the Harness home. It lists the bundles it stacks, holds any out-of-tree plugins it installs, and keeps the user&#x27;s own `cordis.patch.yml`. `web`, `headless`, `sdk`, `sdk-minimal`, and `acp` ship as templates.
+  18&#32;&#32;
+  19  A **bundle** is a distribution format for Cordis config rows and the code they mount, so whatever it inserts stays patchable by the layers above it.
+  20&#32;&#32;
+  21  Each declares itself in its own `package.json` under a `dsh` field: `dsh.profile` lists a profile&#x27;s bundles, and `dsh.bundle` points at a bundle&#x27;s patch file.
+  22&#32;&#32;
+  23  [`dsh-base`](../packages/bundle/base/README.md) is the shared first layer of the `web`, `headless`, `sdk`, and `acp` profiles: model adapters, tools, persistence, sandbox and approval policy, settings, credentials, telemetry. [`dsh-web-app`](../packages/bundle/web-app/README.md) adds the browser application, [`dsh-headless`](../packages/bundle/headless/README.md) adds a one-shot runner with no server, [`dsh-sdk-app`](../packages/bundle/sdk-app/README.md) adds the SDK JSON-RPC server, and [`dsh-acp-app`](../packages/bundle/acp-app/README.md) adds the automation-only ACP server. [`dsh-sdk-minimal`](../packages/bundle/sdk-minimal/README.md) is the deliberate exception: one bundle owns its complete explicit SDK tree and does not apply `dsh-base`.
+  24&#32;&#32;
+  25  Layers apply to an empty entry list: the profile&#x27;s ordered bundles, its `cordis.patch.yml`, the home patch, then `--patch` overlays. A patch targets a row by id and replaces its whole config, or inserts new rows. A `preset` patch applies these operations inside that declaration’s `config.plugins`, with the same layer precedence.
+  26&#32;&#32;
+  27  YAML controls HMR: base enables config-only `dsh-hmr`; headless, SDK and ACP disable it; `sdk-minimal` omits it. Profile patches override these defaults. HMR coordinates watching and reloads; the launcher provides profile data and readiness.
+  28&#32;&#32;
+  29  Base includes [Plugin Manager](../packages/boot/plugin-manager/README.md) for Web and agents.
+  30&#32;&#32;
+  31  To see the tree your machine boots:
+  32&#32;&#32;
+  33  ```sh
+  34  dsh --profile web --dump-config
+  35  ```
+  36&#32;&#32;
+  37  Any row it prints can be replaced by a patch of your own.
+  38&#32;&#32;
+  39  Composition mechanics are in [app-boot](../packages/boot/app-boot/README.md#profiles); config fields are in the generated [config catalog](config-catalog.md).
+  40&#32;&#32;
+  41  ## Application launch
+  42&#32;&#32;
+  43  Supported Node applications launch through named `dsh` profiles. The shipped profiles are `web`, `headless`, `sdk`, `sdk-minimal`, and `acp`, selected with `dsh --profile &lt;name&gt;` or `dsh &lt;name&gt;`. `plugin` names the management command; a profile with that name requires `--profile plugin`. The TypeScript SDK resolves its same-version `dsh` dependency and selects `sdk`; custom plugin composition remains a profile plus ordered patch files, not another executable or inline application tree. `sdk-minimal` is a repository-owned standalone bundle behind the same launcher, not a caller-supplied Cordis tree.</code></pre></div>
+    </details>
+<details class="source" id="s04">
+      <summary><span class="mono">S04</span><span>Agent Loop 本身是服务插件<small>packages/core/agent-loop/src/index.ts · L289</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/core/agent-loop/src/index.ts">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code> 289  /** Concrete agent factory and driver service. */
+ 290  export class AgentLoop extends Service implements AgentFactory {
+ 291    static inject = [&#x27;agents&#x27;, &#x27;sessions&#x27;, &#x27;llm&#x27;, &#x27;tools&#x27;, &#x27;systemPrompt&#x27;, &#x27;sessionProjections&#x27;]
+ 292&#32;&#32;
+ 293    /** Runtime schema for declarative agents. */
+ 294    static Config: z&lt;{ agents?: Config[&#x27;agents&#x27;]; maxParallelToolCalls?: number }, Config&gt; = z.object({
+ 295      maxParallelToolCalls: z.number().step(1).min(1).default(DEFAULT_MAX_PARALLEL_TOOL_CALLS).volatile(),
+ 296      agents: z.array(z.object({
+ 297        id: z.string().required(),
+ 298        sessionId: z.string().min(1),
+
+[...]
+
+ 328    protected async [Service.init](): Promise&lt;void&gt; {
+ 329      const ctx = this.runtime.ctx
+ 330      const ownership = this.ownership
+ 331      // Agent projections remain readable until teardown finishes.
+ 332      ctx.effect(() =&gt; () =&gt; ownership.dispose(), &#x27;agentLoop.transactions()&#x27;)
+ 333      this.modelProjectionHandle = await ctx.sessionProjections.register(modelSelectionProjectionDefinition)
+ 334      this.inboxProjectionHandle = await ctx.sessionProjections.register(inboxProjectionDefinition)
+ 335      ctx.effect(() =&gt; ctx.agents.setFactory(this), &#x27;agentLoop.setFactory()&#x27;)
+ 336      ctx.systemPrompt.variable(&#x27;provider&#x27;, context =&gt; context.modelSelection?.provider ?? context.agent?.options.provider)
+ 337      ctx.systemPrompt.variable(&#x27;model&#x27;, context =&gt; context.modelSelection?.model ?? context.agent?.options.model)
+ 338&#32;&#32;
+ 339      for (const { id, sessionId, cwd, resumeSessionId, ...options } of this.config.agents) {
+ 340        const meta = cwd === undefined ? {} : { cwd }
+ 341        if (resumeSessionId === undefined || resumeSessionId === &#x27;&#x27;) {
+ 342          const configuredId = sessionId ?? brandString&lt;SessionId&gt;(`${id}-session-${randomUUID()}`)
+ 343          const persistence = sessionId === undefined ? undefined : ctx.get(&#x27;sessionPersistence&#x27;)
+ 344          if (persistence === undefined) {
+ 345            const startup = this.create(configuredId, options, meta).then(() =&gt; undefined, (error: unknown) =&gt; {
+ 346              this.reportConfiguredStartupFailure(id, &#x27;restore&#x27;, configuredId, error)
+ 347            })
+ 348            this.ownership.trackStartup(startup)</code></pre></div>
+    </details>
+<details class="source" id="s05">
+      <summary><span class="mono">S05</span><span>请求绑定、日志与冻结<small>packages/core/agent-loop/src/agent.ts · L501</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/core/agent-loop/src/agent.ts">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code> 501          try {
+ 502            if (signal.aborted) {
+ 503              const content = live.interruptedBlocks()
+ 504              if (content.length &gt; 0) {
+ 505                live.settle(&#x27;assistant/message&#x27;, () =&gt; this.session.append(&#x27;assistant/message&#x27;, {
+ 506                  turn,
+ 507                  step,
+ 508                  message: createAssistantMessage({
+ 509                    content,
+ 510                    source: {
+ 511                      provider: request.provider,
+ 512                      model: request.model,
+ 513                      ...live.replayState === undefined ? {} : { replayState: live.replayState },
+ 514                    },
+ 515                  }),
+ 516                  interrupted: true,
+ 517                  ...live.usage === undefined ? {} : { usage: live.usage },
+ 518                  stream: live.stream,
+ 519                }, { surfaceOp: &#x27;append&#x27; }).seq)
+ 520              } else {
+ 521                live.settle(
+ 522                  &#x27;assistant/attempt&#x27;,
+ 523                  () =&gt; this.session.append(&#x27;assistant/attempt&#x27;, { turn, step, stream: live.stream }).seq,
+ 524                )
+ 525              }
+ 526            } else {
+ 527              live.settle(
+ 528                &#x27;assistant/attempt&#x27;,
+ 529                () =&gt; this.session.append(&#x27;assistant/attempt&#x27;, { turn, step, stream: live.stream }).seq,
+ 530              )
+ 531            }
+ 532          } catch (settlementError: unknown) {
+ 533            throw new AggregateError(
+ 534              [error, settlementError],
+ 535              &#x27;Assistant stream failed and its durable settlement was rejected&#x27;,
+
+[...]
+
+ 612    /** Resolve request config for the step&#x27;s selection and bind its adapter before admitting model-visible input. */
+ 613    private async prepareRequest(
+ 614      turn: number,
+ 615      step: number,
+ 616      selection: Readonly&lt;ModelSelection&gt;,
+ 617      signal: AbortSignal,
+ 618    ): Promise&lt;{ config: LlmCallConfig; preparedCall?: PreparedLlmCall }&gt; {
+ 619      const { session } = this
+ 620&#32;&#32;
+ 621      // A loop instance seeds output controls from its options until it logs its
+ 622      // own header; later steps re-resolve marked defaults.
+ 623      const maxTokens = this.options.maxTokens
+ 624      const persisted: Partial&lt;LlmCallConfig&gt; = this.requestHeaderLogged
+ 625        // oxlint-disable-next-line typescript/no-non-null-assertion -- the instance logged the header it now folds
+ 626        ? requestProposal(session.requestHeader()!)
+ 627        : maxTokens === undefined ? {} : { maxTokens }
+ 628      const { provider: _provider, model: _model, reasoningEffort: _effort, ...controls } = persisted
+ 629      const seedConfig = deepFreeze(structuredClone({ ...controls, ...selection }))
+ 630      const proposedConfig = await this.dispatch.waterfall(
+ 631        &#x27;agent/request&#x27;, { turn, step, signal },
+ 632        () =&gt; Promise.resolve(seedConfig),
+ 633      )
+ 634      signal.throwIfAborted()
+ 635      if (proposedConfig.provider !== selection.provider || proposedConfig.model !== selection.model) {
+ 636        throw new Error(`agent &quot;${this.id}&quot;: agent/request proposed &quot;${proposedConfig.provider}/${proposedConfig.model}&quot; after step preparation fixed &quot;${selection.provider}/${selection.model}&quot;; use agent.model.select() before step preparation`)
+
+[...]
+
+ 655    /** Log the resolved envelope and derive a frozen request from the admitted surface. */
+ 656    private buildRequest(
+ 657      config: LlmCallConfig,
+ 658      preparedCall: PreparedLlmCall | undefined,
+ 659      tools: GenerateOptions[&#x27;tools&#x27;] &amp; object,
+ 660      position: { turn: number; step: number },
+ 661      startsRequestSeries: boolean,
+ 662      signal: AbortSignal,
+ 663    ): GenerateOptions {
+ 664      const { session } = this
+ 665      const surfaceGeneration = session.surface.contentGeneration
+ 666      const header = canonicalHeader({
+ 667        config,
+ 668        ...preparedCall === undefined ? {} : { adapterDefaults: preparedCall.adapterDefaults },
+ 669        ...tools.length &gt; 0 ? { tools } : {},
+ 670      })
+ 671      const baseline = this.session.requestHeader()
+ 672      const startsSeries = startsRequestSeries
+ 673        || this.requestSurfaceGeneration !== surfaceGeneration
+ 674      let headerSeq: SessionSeq | undefined
+ 675      if (!this.requestHeaderLogged) {
+
+[...]
+
+ 717      const previousContext = session.requestContext()
+ 718      if (previousContext?.provider !== requestContext.provider
+ 719        || previousContext.model !== requestContext.model
+ 720        || previousContext.contextWindow !== requestContext.contextWindow
+ 721        || previousContext.systemPromptUpdate !== requestContext.systemPromptUpdate) {
+ 722        session.append(&#x27;request/context&#x27;, requestContext)
+ 723      }
+ 724      signal.throwIfAborted()
+ 725&#32;&#32;
+ 726      // canonicalHeader is shallow; append logs a detached snapshot, not these local values.
+ 727      deepFreeze(header)
+ 728      const boundaryMessages = session.deriveMessages()
+ 729      for (const message of boundaryMessages) {
+ 730        if (this.frozenMessages.has(message)) continue
+ 731        deepFreeze(message)
+ 732        this.frozenMessages.add(message)
+ 733      }
+ 734      Object.freeze(boundaryMessages)
+ 735      const request = markAgentLoopRequest(Object.freeze({
+ 736        ...header.config,
+ 737        messages: boundaryMessages,
+ 738        toolHistory: session.toolHistory(),
+ 739        ...header.tools !== undefined ? { tools: header.tools } : {},</code></pre></div>
+    </details>
+<details class="source" id="s06">
+      <summary><span class="mono">S06</span><span>Session 追加与消息推导<small>packages/core/session/src/index.ts · L764</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/core/session/src/index.ts">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code> 764    /**
+ 765     * Append one typed event to the log and synchronously notify observers via
+ 766     * the store-owned, module-private publication hooks. The hot path never blocks
+ 767     * on I/O — persistence plugins buffer asynchronously. Once the event enters
+ 768     * the log, the append is committed: observer failures are logged and
+ 769     * contained per listener, so they do not change the return value or prevent
+ 770     * later listeners from observing the same accepted event.
+ 771     * Independent Sessions append without notifying store observers. Once a store
+ 772     * prepares or enters the instance, writes require a completed creation
+ 773     * announcement and remain disabled after removal.
+ 774     *
+ 775     * @param type - The event type (key of {@link SessionEventMap}).
+ 776     * @param data - The event payload; must be JSON-serializable.
+ 777     * @param opts - Surface metadata: `surfaceOp` controls how the event enters
+ 778     *   the ordered surface; `sourceEventSeqs` lists the seq numbers of earlier
+ 779     *   events this one derives from. REQUIRED for
+ 780     *   {@link SurfaceEventType} events (every message-producing event must
+ 781     *   declare how it joins the surface, the sole source of derived model
+ 782     *   history) and
+ 783     *   rejected by the compiler for non-surface types like `turn/start` or
+ 784     *   `assistant/attempt`. Assistant messages embed their exact provider
+ 785     *   stream and cannot cite top-level source events.
+ 786     * @returns the logged event — its assigned `seq`/`time` plus the SNAPSHOT of
+
+[...]
+
+ 981    /**
+ 982     * Derive the LLM message history by walking the ordered sequences of
+ 983     * message-producing events maintained by `surfaceOp` markers. The
+ 984     * surface is the single source of derived history: every message-producing
+ 985     * append records its `surfaceOp`, so a raw event with no marker (a chunk, a
+ 986     * turn boundary) is correctly absent, and a compaction `replace` deletes the
+ 987     * shadowed nodes from the derivation. The projection rules are
+ 988     * {@link deriveEventMessage}, with logged message projections applied
+ 989     * without changing node membership or message identity.
+ 990     *
+ 991     * CACHED: pure tail growth costs O(new nodes); a replacement or message projection
+ 992     * ({@link SessionSurface.contentGeneration}) rebuilds. The returned array is
+ 993     * a fresh snapshot per call (later appends never grow an array a caller
+ 994     * already holds); the `Message` objects in it are SHARED and **deep-frozen**.
+ 995     * Unchanged content reuses frozen event data; projected blocks are frozen
+ 996     * derived copies. Consumers cannot mutate the log through either form.
+ 997     * @returns a fresh array of the shared, frozen derived history.
+ 998     */
+ 999    deriveMessages(): Message[] {
+1000      const surface = this.surface
+1001      const nodes = surface.nodes
+1002      const generation = surface.contentGeneration
+1003      if (generation !== this.derivedGeneration) {
+1004        this.derived = []
+1005        this.derivedNodes = 0
+1006        this.derivedGeneration = generation
+1007      }
+1008      for (const seq of nodes.slice(this.derivedNodes)) {
+1009        // Surface sequences are built from this.log — seq is always a valid
+1010        // index by construction. The non-null assertion expresses that invariant.
+1011        // oxlint-disable-next-line typescript/no-non-null-assertion</code></pre></div>
+    </details>
+<details class="source" id="s07">
+      <summary><span class="mono">S07</span><span>流式尝试的结算<small>packages/core/agent-loop/src/assistant-stream.ts · L59</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/core/agent-loop/src/assistant-stream.ts">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>  59    /** Snapshot one chunk once, then feed durable compaction, assembly, and live publication. */
+  60    push(chunk: StreamChunk): void {
+  61      const timed = this.accumulator.push({ time: Date.now(), chunk })
+  62      this.assembler.push(timed.chunk)
+  63      this.emit({
+  64        type: &#x27;chunk&#x27;,
+  65        attemptId: this.attemptId,
+  66        revision: this.nextRevision(),
+  67        index: this.index++,
+  68        time: timed.time,
+  69        chunk: timed.chunk,
+  70      })
+  71    }
+  72&#32;&#32;
+  73    /**
+  74     * Publish terminal settlement after the matching durable event commits.
+  75     * @param eventType - durable settlement type.
+  76     * @param append - synchronous durable append returning its committed seq.
+  77     */
+  78    settle(
+  79      eventType: &#x27;assistant/message&#x27; | &#x27;assistant/attempt&#x27;,
+  80      append: () =&gt; SessionSeq,
+  81    ): void {
+  82      let seq: SessionSeq
+  83      try {
+  84        seq = append()
+  85      } catch (error: unknown) {
+  86        this.abandon()
+  87        throw error
+  88      }
+  89      this.terminal = true
+  90      this.emit({
+  91        type: &#x27;end&#x27;,
+  92        attemptId: this.attemptId,
+  93        revision: this.nextRevision(),
+  94        index: this.index,
+  95        outcome: { kind: &#x27;committed&#x27;, eventType, seq },
+  96      })
+  97    }
+  98&#32;&#32;
+  99    /** Publish abandonment when no durable attempt event can be committed. */
+ 100    abandon(): void {
+ 101      this.terminal = true
+ 102      this.emit({
+ 103        type: &#x27;end&#x27;,
+ 104        attemptId: this.attemptId,
+ 105        revision: this.nextRevision(),
+ 106        index: this.index,
+ 107        outcome: { kind: &#x27;abandoned&#x27; },
+ 108      })
+ 109    }
+ 110&#32;&#32;
+ 111    /** Exact compact stream for the final durable event. */
+ 112    get stream(): SessionEventMap[&#x27;assistant/attempt&#x27;][&#x27;stream&#x27;] {
+ 113      return [...this.accumulator.snapshot()] as AssistantStreamRecord[]
+ 114    }
+ 115  </code></pre></div>
+    </details>
+<details class="source" id="s08">
+      <summary><span class="mono">S08</span><span>Projection 订阅与 checkpoint<small>packages/session/session-projection/src/index.ts · L193</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/session/session-projection/src/index.ts">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code> 193  /**
+ 194   * One unit&#x27;s checkpoint: its internal state (plain JSON by the unit
+ 195   * contract), the seq of the last event folded into it, and the unit
+ 196   * `stateVersion` that produced it — the persisted projection-cache row
+ 197   * `(sessionId, key, ver, seq, val)` minus the two outer keys. A row is
+ 198   * never authoritative, only a fold shortcut: `restore` discards it on a
+ 199   * version mismatch or when it claims events past the stored log end.
+ 200   */
+ 201  export interface ProjectionCheckpointRow {
+ 202    /** The registering unit&#x27;s `stateVersion` at fold time. */
+ 203    ver: number
+ 204    /** Seq of the last event folded into `val`; -1 for the empty log. */
+ 205    seq: SessionSeqCursor
+ 206    /** The unit&#x27;s internal state — plain JSON per the unit contract. */
+ 207    val: unknown
+ 208  }
+ 209&#32;&#32;
+ 210  /** Checkpoint rows keyed by projection key (one session&#x27;s persisted cache value). */
+ 211  export type ProjectionCheckpoint = Record&lt;string, ProjectionCheckpointRow&gt;
+ 212&#32;&#32;
+ 213  /** Type-erased unit view the drive machinery works with (the registration contract already proved the typed form). */
+ 214  interface ErasedDefinition {
+ 215    key: string
+ 216    stateSchema: { parse(value: unknown): unknown }
+ 217    init(header: SessionHeader, inheritedEventCount: SessionLogOffset): unknown
+ 218    apply(state: unknown, event: SessionEvent): unknown
+ 219    wire: {
+ 220      viewSchema: { parse(value: unknown): unknown }
+
+[...]
+
+ 268   * service subscribes to `session/event` once; every committed event passes
+ 269   * every registered unit&#x27;s `apply` (eager drive). A changed state reference
+ 270   * computes the next client view; the change feed is notified only when its
+ 271   * raw result changes by `Object.is`.
+ 272   * Cells build lazily — a unit registered after events flowed, or a session
+ 273   * older than the registry, folds `init` over the in-memory log on first
+ 274   * touch (event or read). Consumers declare `sessionProjections` as a required
+ 275   * injection, await registration during activation, and retain its ready handle.
+ 276   * Registrants sharing a key share one unit and are counted. The last release
+ 277   * removes the unit from live drives, restores, and client snapshots, while
+ 278   * checkpoints keep each Session&#x27;s last cell of it until the key registers
+ 279   * again and the new unit refolds the log; retained handles still fold new
+ 280   * events on demand using the original unit.
+ 281   */
+ 282  export class SessionProjectionRegistry extends Service {
+ 283    private readonly registrations = new Map&lt;string, Registration&gt;()
+ 284    /** Stable summary key set; dropped whenever the key table changes. */
+ 285    private summaryKeySet: ReadonlySet&lt;Extract&lt;keyof SessionProjectionMap, string&gt;&gt; | undefined
+ 286    private readonly listeners = new Set&lt;ProjectionChangeListener&gt;()
+ 287    private readonly eventListeners = new Set&lt;ProjectionEventChangeListener&gt;()
+ 288    /** Keys whose deprecated registry-level read has already been reported. */
+ 289    private readonly deprecatedStateOfKeys = new Set&lt;string&gt;()
+ 290&#32;&#32;
+ 291    /**
+ 292     * Create and install the registry as `ctx.sessionProjections`.
+ 293     * @param ctx - Cordis context that owns the service.
+ 294     */
+ 295    constructor(ctx: Context) {
+ 296      super(ctx, &#x27;sessionProjections&#x27;)
+ 297      ctx.on(&#x27;session/created&#x27;, (session: Session) =&gt; {
+ 298        if (session.seq !== 0) return
+ 299        for (const registration of this.registrations.values()) {
+ 300          if (registration.refs === 0) continue
+ 301          if (registration.cells.has(session)) continue
+ 302          registration.cells.set(session, {
+ 303            state: registration.def.init(session.header, session.inheritedEventCount),
+ 304            observedSeq: -1,
+ 305            views: [undefined, undefined],
+ 306          })
+ 307        }
+ 308      })
+ 309      ctx.on(&#x27;session/event&#x27;, (session: Session, event: SessionEvent) =&gt; {
+ 310        this.drive(session, event)
+
+[...]
+
+ 504     * One consistent cut over every registered client-visible unit for one session, read from
+ 505     * the watermark cache (missing cells fold lazily over the in-memory log).
+ 506     * Only the returned units are computed: other units, including Host-only
+ 507     * units without `wire`, are neither folded nor advanced by this read.
+ 508     * Fully synchronous — every value and `asOfSeq` reflect the same log
+ 509     * position. Each value passes its unit&#x27;s `viewSchema` before leaving.
+ 510     * @param session - the session whose projection values are read.
+ 511     * @param keys - optional client-visible outputs; only these units are computed.
+ 512     * @returns the snapshot; `values` is empty when no selected client-visible unit is registered.
+ 513     */
+ 514    snapshot(
+ 515      session: Session,
+ 516      keys?: ProjectionKeySelection,
+ 517    ): ProjectionSnapshot {
+ 518      const values: Record&lt;string, unknown&gt; = {}
+ 519      const selected = selectedKeys(keys)
+ 520      for (const registration of this.registrations.values()) {</code></pre></div>
+    </details>
+<details class="source" id="s09">
+      <summary><span class="mono">S09</span><span>工具共享执行管线<small>packages/core/tools/README.md · L67</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/core/tools/README.md">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>  67  ### Conditional tools
+  68&#32;&#32;
+  69  `register(definition, { when })` evaluates a synchronous or asynchronous condition once for each model step. The condition receives `{ agent, modelSelection, signal }`; `modelSelection` is the provider, model, and reasoning effort that step preparation captured for every request attempt in the step, the same value as `AssembleContext.modelSelection`. False omits the tool from the executor&#x27;s description, PTC bindings, and execution. A thrown condition fails step preparation as `TOOL_ACTIVATION_FAILED`; it is not treated as ordinary unavailability. Conditions must observe cancellation and must not change registrations or perform tool work.
+  70&#32;&#32;
+  71  `resolve({ agent, modelSelection, signal })` returns a step-owned `ResolvedToolSet`. Pass it as `toolSet` to prompt assembly and the step&#x27;s `ctx.tools.execute()` batch, then dispose it after the batch settles; retries in the step reuse it. Executors apply the batch&#x27;s set to every call, including PTC program subcalls. Registrations stay effect-owned; each selection admits only the original registration in its exact agent scope. Disposal, new restrictions, or same-name replacement prevent unstarted calls from using it; after cancellation, calls settle with the shared pipeline&#x27;s cancellation results. Started operations retain their cooperative cancellation obligations. Conditional calls in a batch without a resolved set return `UNKNOWN_TOOL`.
+  72&#32;&#32;
+  73  `get(name, scope, toolSet)`, `definitions(scope, toolSet)`, and `schemas(scope, toolSet)` inspect an admitted set; omitting `toolSet` inspects registered definitions without evaluating conditions. `executable(name, scope, toolSet)` is the execution lookup: it applies the set, and without one it excludes conditional registrations. Executor descriptions and sections receive the same selection as `AssembleContext.toolSet`. A presentation transform cannot add or remove callable tools.
+  74&#32;&#32;
+  75  ### Select an executor
+  76&#32;&#32;
+  77  Mount one executor in the deployment, preset, or Agent scope. The nearest scope selects the provider; duplicate providers in one scope fail. Native exposes visible capabilities directly; PTC exposes `run_code` and a generated SDK. Executor registration and disposal do not emit `tools/change`; prompt assemblies and batches resolve the current executor when they run.
+  78&#32;&#32;
+  79  ```yaml
+  80  - name: &#x27;@deepseek-ai/dsh-tools&#x27;
+  81  - name: &#x27;@deepseek-ai/dsh-tool-executor-native&#x27;
+  82  ```
+  83&#32;&#32;
+  84  Agent-step concurrency uses the [agent-loop configuration](../agent-loop/README.md). See the [native](../tool-executor-native/README.md) or [PTC](../tool-executor-ptc/README.md) package for executor settings. Custom providers implement only `describe(definitions)` and `execute(batch)`; the shared pipeline is optional. The registry selects the current scoped executor separately for prompt descriptions and each `ctx.tools.execute()` batch. An accepted batch settles through its selected provider even if that provider unloads; settlement may include cancellation errors according to the provider’s disposal policy. New batches reject until a replacement is registered.
+  85&#32;&#32;
+  86  ### Restrict tools per agent
+  87&#32;&#32;
+  88  `ctx.tools.restrict(filter)` applies an allow or deny mask to the global tools one agent inherits; masks intersect, scoped registrations stay visible, and the restriction lifts when disposed. `ctx.tools.get(name, scope)` resolves a tool as one scope sees it. A Host-local presenter consumer passes the calling agent when it must match the definition that executed. `ctx.tools.schemas(scope)` returns the visible schemas without the `execute` functions.
+  89&#32;&#32;
+  90  ### Enforce policy on calls
+  91&#32;&#32;
+  92  `ctx.tools.guard(guard)` registers a monotonic synchronous guard after the extensible `tools/pre-execute` waterfall: a returned reason denies the call, and no later listener can turn that denial back into permission. The pipeline&#x27;s events give plugins more control — `tools/pre-execute` decides allow/deny/ask, `tools/execute` wraps dispatch for timeout or retry, `tools/post-execute` inspects or replaces the result, and `tools/result` observes the frozen final outcome.
+  93&#32;&#32;
+  94  A tool’s `projectContent` installs execution-prepared content before post-execute policies. Policies may still replace or block it; `finalizeContent` remains the final content transform after those policies.
+  95&#32;&#32;
+  96  ### Host presentation descriptors
+  97&#32;&#32;
+  98  A tool can retain pure `presentCall()` and `presentResult()` methods for Host-local consumers. The built-in Web Client does not consume those values. It selects a renderer through `tool.call.toolview` and derives card props from raw call arguments, result content, failure state, and persisted metadata. The [Client-derived presentation decision](../../../.agents/notes/implemented/architecture/2026-08-23-client-derived-tool-presentation.md) owns this transport split.
+  99&#32;&#32;
+ 100  -----
+ 101&#32;&#32;
+
+[...]
+
+ 121  - [`src/events.ts`](src/events.ts) — Shared execution policy events.
+ 122  - [`src/schema.ts`](src/schema.ts) — Typed tool definitions and model-facing schema projection.
+ 123  - [`src/json-schema.ts`](src/json-schema.ts) — Supported JSON Schema validation.
+ 124  - [`src/presentation.ts`](src/presentation.ts) — Tool-card render intents.
+ 125&#32;&#32;
+ 126  ### Execution and cancellation
+ 127&#32;&#32;
+ 128  Each typed invocation materializes and freezes parsed arguments, assigns an opaque correlation token, and runs policy and dispatch. A pre-execute denial may attach `ToolErrorInfo` beside its model-facing reason; the native and PTC durable projections preserve the structured name, code, and optional user-facing reason without adding that detail to model content. Cancellation is cooperative and quiescent: every tool body receives the caller-owned `exec.signal` and must observe it; cancellation before body invocation is `ABORTED_BEFORE_DISPATCH`, after invocation it replaces only a successful outcome with `ABORTED`. Denials, wrapper failures, tool failures, post-policy failures, and timeout-owned `TOOL_TIMEOUT` remain more specific. Unknown and throwing tools become structured errors (`UNKNOWN_TOOL`), so a call fails without ending the turn.
+ 129&#32;&#32;
+ 130  ### PTC mode
+ 131&#32;&#32;
+ 132  The [PTC executor](../tool-executor-ptc/README.md) owns program transport, SDK generation, nested dispatch, and image context.
+ 133&#32;&#32;
+ 134  &lt;a id=&quot;extension-points&quot;&gt;&lt;/a&gt;
+ 135  ### Extension points</code></pre></div>
+    </details>
+<details class="source" id="s10">
+      <summary><span class="mono">S10</span><span>Native executor<small>packages/core/tool-executor-native/src/index.ts · L7</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/core/tool-executor-native/src/index.ts">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>   7  /** Executes visible capabilities directly and owns their complete batch settlement. */
+   8  export class NativeToolExecutor implements ToolExecutor {
+   9    private readonly pipeline: ToolExecutionPipeline
+  10&#32;&#32;
+  11    constructor(ctx: Context, private readonly maxParallel: () =&gt; number = () =&gt; 10) {
+  12      this.pipeline = new ToolExecutionPipeline(ctx)
+  13    }
+  14&#32;&#32;
+  15    describe(tools: readonly ToolDefinition[]): ToolModelInput {
+  16      return { schemas: tools.map(definition =&gt; projectToolSchema(definition, false)) }
+  17    }
+  18&#32;&#32;
+  19    execute(input: ToolBatchInput): Promise&lt;ToolBatchResult&gt; {
+  20      return executeToolBatch(input, this.pipeline, this.maxParallel)
+  21    }
+  22  }
+  23&#32;&#32;
+  24  /** Cordis plugin name. */
+  25  export const name = &#x27;native-tool-executor&#x27;
+  26  /** Tool registration and scoped dispatch. */
+  27  export const inject = [&#x27;tools&#x27;]
+  28&#32;&#32;
+  29  /**
+  30   * Select native execution in the mounting scope.
+  31   * @param ctx - context owning this executor&#x27;s selection and lifetime.
+  32   */
+  33  export function apply(ctx: Context): void {
+  34    ctx.tools.setExecutor(new NativeToolExecutor(ctx))
+  35  }</code></pre></div>
+    </details>
+<details class="source" id="s11">
+      <summary><span class="mono">S11</span><span>PTC 的收益机制与限制<small>packages/core/tool-executor-ptc/README.md · L52</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/core/tool-executor-ptc/README.md">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>  52  The executor receives the entire raw call batch and owns parsing, scheduling, cancellation, and optional model-step logging. It reuses the shared invocation pipeline for policy, tool bodies, and result notifications. After abort, it waits for started work and returns ordered error results for skipped calls. Unloading the executor aborts active sandboxed programs and waits for their nested calls to settle. Accepted batches still settle through that executor, potentially with cancellation errors.
+  53&#32;&#32;
+  54  ### PTC mode
+  55&#32;&#32;
+  56  The PTC executor exposes the reserved `run_code` transport plus a deterministic SDK generated in the loaded runtime&#x27;s language. Each SDK binding captures a frozen ToolSchema and passes it through the scheduler to its execution context. Before policy, a started call records only pairing ids, name, and normalized arguments; its settle event preserves the rendered result, optional presentation metadata, and structured error. Metadata is projected from that call’s canonical value and frozen; it changes neither the program value nor model content. Description and parameters remain transient and never enter Session events or SDK output. Calls are scheduled through a per-run pool that reuses the native concurrency contract. Under `ptc` alone, a model-direct call naming any other visible tool resolves to `UNKNOWN_TOOL` before policy — the announced surface and the callable surface stay the same. Intermediate binding values are execution-local; only the outer `run_code` result has a hard size cap.
+  57&#32;&#32;
+  58  New sub-calls use `&lt;parent&gt;:ptc:&lt;n&gt;` ids. Consumers treat these ids as opaque and correlate events by exact equality; restored historical ids retain their original bytes. The [PTC mode decision](../../../.agents/notes/implemented/feature/2026-06-15-ptc.md) owns durable naming and restoration rules.
+  59&#32;&#32;
+  60  Successful image-bearing subcall results become deferred user-message context with `source.kind` set to `ptc-mode`. Other additional contexts retain their producing tool&#x27;s attribution.
+  61&#32;&#32;
+  62  When the caller cancels and the runtime reports `abort`, `run_code` waits for cleanup and returns the native tool cancellation result: `AbortError` / `ABORTED`, with `Error: tool call aborted` as its content. The Agent records the specific cancellation cause in `turn/end`, including a hook&#x27;s reason. Other runtime failures retain `CODE_RUN_FAILED` and their diagnostics, even if the caller also cancels. Cancellation can discard retained runtime state and does not undo completed tool effects.
+  63&#32;&#32;
+  64  `run_code` accepts `timeoutMs` when the mounted runtime supports an override; its schema reports the configured default and maximum, and the runtime&#x27;s usage instructions. The Node default is 120,000 ms with a 600,000 ms cap, including nested tool and approval waits. A wider `sandbox_permissions` mode requires a non-empty `justification` and approval before the program starts. The schema asks the model to write that reason in the current user&#x27;s language. The grant applies to that complete execution; standing Session policy and nested tools retain their own authority. Programs are never replayed automatically: inspect earlier effects before explicitly retrying a denied program. Retained PTC environments follow the standing file policy. PTC observes committed Session mode changes and immediately cancels affected calls in all Node modes. Later PTC calls wait for their nested-tool cleanup before resolving the latest policy. The runtime owns process invalidation and cleanup; permission setters remain synchronous. One-time escalations omit the state owner and complete in a temporary environment; standing variables remain available to ordinary calls.
+
+[...]
+
+ 101  - Call tools as `await tools.name(args)` — quoted access for exotic names: `tools[&quot;my-tool&quot;](args)`. Every call resolves to the tool&#x27;s typed canonical JSON value. Tool arguments must be lossless JSON.
+ 102  - A FAILED tool call rejects with `ToolCallError`, whose `toolName` identifies the failed tool and whose `message` is human-readable — `try/catch` it to handle and continue.
+ 103  - Independent read-only calls MAY overlap under `Promise.all` (safe calls run concurrently; mutating calls run alone, in submission order). Sequence dependent work with `await`.
+ 104  - Emit results with `return` and/or `console.log(...)`. Only what you print or return is program output. A successful tool result containing an image is attached after the run so you can inspect it on the next step; every other intermediate result stays out of the conversation, so extract just what you need.
+ 105&#32;&#32;
+ 106  Program-only SDK bindings:
+ 107  ```
+ 108&#32;&#32;
+ 109  #### Token effect
+ 110&#32;&#32;
+ 111  Fixed per-request cost proportional to the visible definitions. PTC mode trades end-tool schemas for generated SDK text plus one transport schema rather than promising a universal reduction.
+ 112&#32;&#32;
+ 113  #### KV Cache effect
+ 114&#32;&#32;
+ 115  Prefix-stable while the PTC mode selection, generated SDK, transport schema, and visible tool set are unchanged. Mode or filter changes may invalidate reuse from the first changed prompt or schema token.
+ 116&#32;&#32;
+ 117  ## Known Limitations and Deferred Work
+ 118&#32;&#32;
+ 119  &lt;a id=&quot;known-limitations-and-deferred-work&quot;&gt;&lt;/a&gt;
+ 120&#32;&#32;
+ 121  These constraints apply to accepted calls.
+ 122&#32;&#32;
+ 123  - **PTC mode&#x27;s SDK language follows the one loaded runtime, and a presentation is per agent rather than per tool** — PTC execution rejects prompt assembly unless `ctx.ptcRuntime.language` has a registered SDK renderer; within one agent no tool can be native-only while another is ptc-only.
+ 124  - **PTC mode intermediate values are execution-local and unbounded by bytes** — they cannot be reconstructed from session replay and may exhaust process or worker memory; only the outer `run_code` output has the worker&#x27;s configurable hard cap.
+ 125  - **State depends on the runtime**: the default backend starts fresh; the Node REPL and Script mode with `scriptPersistence: true` retain memory per live Agent. Agent disposal awaits release. Restart and execution failures can clear memory; model-visible guidance explains how to recreate missing variables. Programs and results remain in the Session log, without serializing live objects.</code></pre></div>
+    </details>
+<details class="source" id="s12">
+      <summary><span class="mono">S12</span><span>基础组合的真实默认值<small>packages/bundle/base/cordis.patch.yml · L363</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/bundle/base/cordis.patch.yml">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code> 363      - id: subagent
+ 364        name: &#x27;@deepseek-ai/dsh-subagent&#x27;
+ 365&#32;&#32;
+ 366      - id: agent-team
+ 367        name: &#x27;@deepseek-ai/dsh-agent-team&#x27;
+ 368        config:
+ 369          maxTasks: 256
+ 370&#32;&#32;
+ 371      - id: tool-agent-team
+ 372        name: &#x27;@deepseek-ai/dsh-tool-agent-team&#x27;
+ 373&#32;&#32;
+ 374      - id: subagent-spawn-in-process
+ 375        name: &#x27;@deepseek-ai/dsh-subagent-spawn-in-process&#x27;
+ 376        config:
+ 377          providerName: spawn
+ 378&#32;&#32;
+ 379      - id: subagent-fork-in-process
+ 380        name: &#x27;@deepseek-ai/dsh-subagent-fork-in-process&#x27;
+ 381        config:
+ 382          providerName: fork
+ 383&#32;&#32;
+ 384      # Continuable background children are selected per delegation tool. The
+ 385      # separately loaded follow-up tool registers the one global `send_message`.
+ 386      - id: tool-subagent-control
+ 387        name: &#x27;@deepseek-ai/dsh-tool-subagent-control&#x27;
+ 388&#32;&#32;
+ 389      - id: tool-subagent
+ 390        name: &#x27;@deepseek-ai/dsh-tool-subagent&#x27;
+ 391        config:
+ 392          provider: spawn
+ 393          toolName: subagent
+ 394&#32;&#32;
+ 395      # Fork omits model-selection arguments for KV Cache reuse. Parent and child
+ 396      # share the messaging tools; return guidance follows the inherited history.
+ 397      # See packages/subagent/tool-subagent/README.md
+ 398      # and .agents/notes/implemented/architecture/2026-08-10-fork-children-stay-one-shot.md.
+ 399      - id: tool-subagent-fork
+ 400        name: &#x27;@deepseek-ai/dsh-tool-subagent&#x27;
+ 401        config:
+ 402          provider: fork
+ 403          toolName: subagent_fork
+ 404&#32;&#32;
+ 405      - id: ptc-runtime
+
+[...]
+
+ 510      # Shared tool definitions and the deployment’s native executor.
+ 511      - id: tools
+ 512        name: &#x27;@deepseek-ai/dsh-tools&#x27;
+ 513&#32;&#32;
+ 514      - id: tool-executor-native
+ 515        name: &#x27;@deepseek-ai/dsh-tool-executor-native&#x27;
+ 516&#32;&#32;
+ 517      - id: tool-executor-ptc
+ 518        name: &#x27;@deepseek-ai/dsh-tool-executor-ptc&#x27;
+ 519        disabled: true</code></pre></div>
+    </details>
+<details class="source" id="s13">
+      <summary><span class="mono">S13</span><span>SSH 控制与执行分离<small>packages/ssh/ssh/README.md · L28</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/ssh/ssh/README.md">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>  28  Compose this service with [`fs-ssh`](../fs-ssh/README.md), [`subprocess-ssh`](../subprocess-ssh/README.md) and [`sandbox-ssh`](../sandbox-ssh/README.md) in a custom `dsh` profile. The host runs the Harness, model transport and Session storage; the remote machine supplies the files and processes. Headless profiles support this arrangement.
+  29&#32;&#32;
+  30  The helper validates additional writable roots on the wire; its enforcing provider requires physical directory paths on the remote filesystem. Read-only grants no write access to them.
+  31&#32;&#32;
+  32  ### Deployment prerequisites
+  33&#32;&#32;
+  34  Both endpoints require Linux or macOS. The local `ssh` command must support connection multiplexing and Unix-socket forwarding; the server must permit that forwarding. Configure the alias, credentials and known-host entry before startup: the service enables `BatchMode`, requires strict host-key checking, disables agent forwarding and adds no interactive authentication flow.
+  35&#32;&#32;
+  36  Install an [SSH helper executable archive](../ssh-helper-runtime/README.md), or the built helper script with its matching Node dependencies. Keep the runtime outside the workspace and writable temporary roots. They must also remain outside a backend’s replaced temporary tree, such as bwrap’s private `/tmp`; the workspace may still be under `/tmp`. Digest verification detects an unexpected installed artifact after helper startup; it does not make writable deployment files safe to execute or authenticate a malicious SSH host.
+
+[...]
+
+  50  Pass the verified `ctx.ssh.ptcLaunch` as the `launch` configuration of [`NodePtcRuntime`](../../ptc-runtime/ptc-runtime-node/README.md). Executable deployments include their worker. Script deployments require both bootstrap fields for PTC; filesystem and Bash use may omit them. The getter refuses an unconfigured script bootstrap. The client rejects mismatched protocol versions, runtime kinds and helper digests before readiness.
+  51&#32;&#32;
+  52  -----
+  53&#32;&#32;
+  54  &lt;a id=&quot;understand-the-implementation&quot;&gt;&lt;/a&gt;
+  55  ## Understand the implementation
+  56&#32;&#32;
+  57  The helper dispatches `fs.patch`, `fs.delete`, and `fs.move` through its sandboxed filesystem provider; strict schemas validate hunks, source/destination guards, and complete or partial move outcomes. Hunk payloads share the connection frame limit.
+  58&#32;&#32;
+  59  &lt;details&gt;
+  60  &lt;summary&gt;Implementation internals — click to expand&lt;/summary&gt;
+  61&#32;&#32;
+  62  The OpenSSH master carries private administrative RPC. Each program stream uses a separate forwarded Unix socket and an independent SSH channel. Program stdout cannot forge administrative replies or occupy the control stream’s channel window. SSH transport congestion still affects the shared connection.
+  63&#32;&#32;
+  64  Each stream reservation has a random 256-bit TLS pre-shared key carried only by administrative RPC. TLS authenticates both endpoints and protects every stream byte; the key is never sent as a stream preface. Socket directories are private (`0700`) and sockets use `0600`. Replacing a writable socket path cannot impersonate an endpoint or reveal the stream key; an attacker can still interrupt service or relay opaque TLS records.
+  65&#32;&#32;
+  66  Connection disposal joins forwarding and cancellation subprocesses and partially established streams before removing local resources. Transport loss rejects pending operations and invalidates the connection. The helper starts managed cleanup on SSH EOF, termination signals or heartbeat expiry. A disconnected client cannot confirm the remote outcome; operations are never reconnected or replayed automatically.</code></pre></div>
+    </details>
+<details class="source" id="s14">
+      <summary><span class="mono">S14</span><span>沙箱模式与平台限制<small>packages/sandbox/sandbox-local/README.md · L51</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/sandbox/sandbox-local/README.md">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>  51  ### Confined execution and enforcement
+  52&#32;&#32;
+  53  With the provider mounted, a command runs under the mode you resolve per call. Enforcement is a reported fact, not a promise: `full` means the backend governs every promised file effect, while `partial` means it governs only a subset — the Windows ACL rung (hard-link, unconfined-read, and AppContainer-ACL boundaries) and older Landlock ABIs are the current partial cases, so a consumer that requires an absolute boundary can reject or surface them. Denied file effects surface through the backend&#x27;s denial dialect, and a runner that fails before executing the command reports a structured runner-failure signature.
+  54&#32;&#32;
+  55  ### Failures and recovery
+  56&#32;&#32;
+  57  An unsupported platform or an unusable runner fails closed: `confine()` rejects with `SANDBOX_UNAVAILABLE` and names the runner options for the platform, and the consumer surfaces that error rather than running the command unconfined. A runner that starts but refuses its profile is identified by its fatal stderr signature and exit code, so a broken sandbox is not mistaken for a denied command. The `runnerCommand` override is an operator assertion: it skips functional probes and assumes the configured runner implements the bwrap-compatible profile honestly.
+  58&#32;&#32;
+  59  Seatbelt, bwrap, and Landlock include the policy&#x27;s explicit `additionalWritableRoots` under `workspace-write`. Read-only ignores those grants. Invalid extra directories raise `SANDBOX_INVALID_ROOT` before the command starts.
+
+[...]
+
+  71  ### Runner selection
+  72&#32;&#32;
+  73  Selection is by platform first, probes second: each platform has a runner chain (`linux`: `bwrap` then Landlock; `darwin`: Seatbelt; `win32`: the ACL restricted-token runner). A sole candidate is selected without a probe; competing candidates are functionally probed once in chain order, and the first usable verdict is cached for the provider&#x27;s lifetime. A platform with no chain, or a chain where every probe fails, is unavailable and fails closed at `confine()`.
+  74&#32;&#32;
+  75  ### Platform profiles
+  76&#32;&#32;
+  77  The bwrap profile combines a read-only host root, a fresh `/dev`, and `/proc` from a private PID namespace — commands manage their descendants but cannot see host processes, so procfs magic links cannot bypass the mounts; `workspace-write` adds an ephemeral `/tmp` and writable binds for the workspace and each explicit extra root. The [historical private-PID note](../../../.agents/notes/archived/bug-fix/2026-08-06-bwrap-private-pid-namespace.md) records the boundary.
+  78&#32;&#32;
+  79  The `@deepseek-ai/node-addon-system/landlock-run` API supplies the platform launcher, functional probe, and grant vocabulary; this provider maps mode to grants only, keeping path resolution and probe parsing with the versioned binary.
+  80&#32;&#32;
+  81  The Seatbelt profile is allow-default with `(deny file-write*)` plus write allow-lists derived from the shared `writableRoots` helper, so exactly the mode&#x27;s promised file effects are governed; every root is canonicalized because Seatbelt matches resolved paths (`/tmp` IS `/private/tmp`).
+  82&#32;&#32;
+  83  The Windows rung keeps one deterministic write SID and standing ACE per workspace, while every live session/workspace pair gets a random private temp directory with a distinct SID and revocable ACE — sessions sharing a workspace share its intended write authority without inheriting one another&#x27;s temp authority. A fresh provider always chooses a new temp path and SID, so crash residue cannot block or authorize a resumed session. The rung reports `partial` enforcement because NTFS hard links alias one file object across paths, reads stay unconfined, and a tree another AppContainer tool has ACL&#x27;d with a package SID is unreadable to the Low-integrity child.</code></pre></div>
+    </details>
+<details class="source" id="s15">
+      <summary><span class="mono">S15</span><span>子智能体生命周期和容量<small>packages/subagent/subagent/README.md · L49</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/subagent/subagent/README.md">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>  49  The limits section on the **Plugins → Subagent** page edits the Host’s `subagent` settings section. User values override this plugin&#x27;s composition; reset removes the user override. `maxDepth` defaults to `1` and supplies the delegation tools&#x27; depth when their own configuration omits it. An explicit tool depth, including `provider-managed`, takes precedence. Depth `0` disables delegation through tools inheriting this setting; depth `1` permits direct children only. Changes apply on the next delegation attempt. Direct service callers continue to supply their own optional request depth.
+  50&#32;&#32;
+  51  ### Activation capacity
+  52&#32;&#32;
+  53  Set `maxActiveSubagents` on the host plugin to limit live and materializing children in each subagent tree. It defaults to `8` and accepts positive safe integers. A top-level parent starts a pool shared by its local and external descendants; the root parent consumes no slot. Creation and cold resume reserve before yielding, and disposal returns the slot only after cleanup. Instances with pending inbox work and stopping activations remain counted. Sending to a resident child reuses its slot. Delegation depth is a separate policy.
+  54&#32;&#32;
+  55  The current `maxActiveSubagents` value is sampled before every new or cold-resumed Activation. Raising it admits more children in existing trees; lowering it leaves resident children running and refuses further admissions until usage is below the limit.
+  56&#32;&#32;
+  57  At capacity, creation or cold resume rejects with `ACTIVATION_LIMIT_REACHED` (browser prompts receive `subagent/delivery-unavailable`): wait for a child to finish or continue using the existing agents. Admission does not queue, because a parent waiting for descendants must not wait for its own occupied slot. Slots are process-local and do not constrain cumulative Session history or token usage.
+  58&#32;&#32;
+  59  ### Local and external children
+  60&#32;&#32;
+  61  `startActivation({ provider, label, prompt, parent, signal, delivery })` returns `{ childId, messageId?, result, dispose }`. Supplying `childId` selects a local backend and guarantees `messageId`. Local children accept later messages and can cold-resume; external children expose one execution and reject continuation. `agentOptions` overrides supported child model settings. `delivery: &#x27;parent&#x27;` supplies the model-facing completion notice; `delivery: &#x27;caller&#x27;` lets workflows await the result without a parent notice or initial return guidance. Local parent delivery requires persistence; caller delivery can use an ephemeral local session. Cold resume requires persistence and Session query.
+  62&#32;&#32;
+  63  `rootOf(agent)` resolves a managed local Agent through its existing Activation and checks the exact live child and root instances. Intermediate creators can leave without changing that root; same-id replacements cannot inherit membership. Ordinary live Agents resolve to themselves, while unmanaged delegated Agents are rejected. The query does not activate Sessions.
+  64&#32;&#32;
+  65  ### Child presets
+  66&#32;&#32;
+  67  In-process spawn accepts an independent `agentPreset`; fork and external backends reject this option. Without a selection, a local child joins the parent&#x27;s current preset revision. An explicit id mounts the currently available revision, even when that id matches the parent&#x27;s. Configure model choices through [`dsh-tool-subagent`](../tool-subagent/README.md#selecting-a-child-preset) and persona and tools in the [preset composition](../../preset/agent-preset-registry/README.md). Cold resume preserves persona and tool restrictions recorded in historical child descriptors.
+  68&#32;&#32;
+  69  ### Messaging, interrupting, and discovering
+  70&#32;&#32;
+  71  `sendMessage()` lets the live root and resident continuable subagents contact any other root or continuable member in the same tree by Session id. The target receives Steer input at its next step or starts an idle turn. Only the cold target resumes, under the subagent tree root; its creation ancestors stay offline and the message retains its actual sender. `rootOf()` resolves the caller’s live root. Agent interruption requires ancestor authority. Browser prompts and user interrupts address only the child Session; the Gateway checks the corresponding action on that Session before any side effect. Parent or global grants do not imply child access. Prompts require a live subagent tree root; the creator may be offline. User interrupts perform no restoration and accept absent targets as no-ops. They select Queue or Steer and admit image batches through the attachment store; incompatible target models reject images. `listDescendants()` discovers members recursively through parent-owned `subagentCatalog` projections. It preserves catalog order, reads each reachable Session once, skips external leaves, and reports unreadable branches without activating Agents.
+  72&#32;&#32;
+  73  ### Failure and recovery
+  74&#32;&#32;
+  75  Starting without the `agents` service rejects with `CONTINUATION_UNAVAILABLE`; an available runtime rejects a missing or replaced parent with `UNAUTHORIZED`. Providers implementing neither execution method are rejected at registration with `UNSUPPORTED_CAPABILITY`; unsupported requested capabilities reject creation with the same code. If a provider is removed or replaced while directory resolution is pending, creation rejects with `PROVIDER_CHANGED` before invoking either provider; retry the delegation against the current registration. The caller signal cancels only unpublished work; after publication, `dispose()` cancels the exact activation and waits for its resource cleanup. Creation descendants continue independently; hosts must await `drainDescendants([root])` before disposing the root handle to stop all members and await pending startup. `result` settles after teardown and notifications, carrying output, optional structured data, and a stop reason; capture failures reject it after teardown. Cleanup failures reject `dispose()` and mark the lifecycle end as failed; the result promise and parent notification retain the captured execution result.
+
+[...]
+
+ 114  The service validates requested capabilities and binds execution to that exact provider instance before creation. The manager receives the bound operation rather than a provider lookup. Local providers supply only `prepareContinuable()`: spawn returns fresh state and fork returns a completed-turn seed. The manager captures the parent model settings, delegated permissions, and composition before creating the child. External providers retain `start()` as a transport adapter and retain their own permission systems. The common manager owns their published execution. Structured tools, instructions, validation, and terminal guards belong to one local activation; they are not persisted as resume configuration. The child can submit its structured result after consuming accepted input. Work that depends on descendants must explicitly wait for their results. Staging a result closes further input through tool-result policy and any enclosing PTC execution; a rejected result reopens input, while a committed result keeps it closed. Later cold resume has no structured schema.
+ 115&#32;&#32;
+ 116  External providers mint a fresh `SubagentRun.id` for each execution in the runtime&#x27;s shared Session id namespace, across all parents and providers. A collision with a resident Agent, Session, or activation rejects startup with `DUPLICATE_CHILD` and disposes the new external handle without replacing the existing execution.
+ 117&#32;&#32;
+ 118  ### Activation settlement
+ 119&#32;&#32;
+ 120  The manager reserves child identity and capacity, materializes a local Agent or external execution, and accepts the initial task. Local admission closes after Agent activity and pending input finish, with activity revalidated after the final Session flush. Both local and external activations deliver their result after handle cleanup, capacity release, and settlement notifications. Host waits on the subagent tree root join progressing members and their cleanup, including failed executions; idle members with parked input remain resident without delaying host completion. Ordinary members do not wait for descendants. Closing admission and disposing the handle prevent late work from entering a released Agent. Parent delivery emits its notice after settlement only if the creator is still online; caller delivery leaves collection to the awaiting workflow. Headless hosts repeat `agent.whenIdle()` and `waitForTreeWork(agent)` until no child work remains and the parent stays idle with an unchanged Session sequence across the child check, so completion notices can produce the final parent answer.
+ 121&#32;&#32;
+ 122  Settlement attribution records the exact execution stop reason without altering model-facing notice content. Historical notices can omit this field; readers must not infer it from the English summary.
+ 123&#32;&#32;
+ 124  A local Agent failure without a subsequently committed `turn/end` settles as `error` independently of its descendants. Unclaimed input cannot keep that failed activation resident. A later committed turn ending supersedes the live failure and supplies the recovered outcome.
+ 125&#32;&#32;
+ 126  Successful local creation appends a `subagent/catalog` fact to the parent Session regardless of result delivery. External creation appends a catalog fact only with `delivery: &#x27;parent&#x27;`; caller-owned external executions retain their caller&#x27;s membership records. External entries use `mode: &#x27;external&#x27;` to identify children without a local Session. Catalog entries record membership once at creation and carry no execution status. Complete results go to the caller or the parent completion notice. Projections exclude inherited facts. Direct lists read one parent projection, so completed local workflow children remain discoverable and can be opened or continued. Catalog payload v0 records local modes; v1 also accepts unknown mode; v2 records external executions. Readers support all three versions. Historical migration appends a v1 `subagent/catalog` from a readable child header when its descriptor is unavailable; local creation retains v0. Its `mode: &#x27;unknown&#x27;` projection keeps the child visible without claiming continuation support; an existing complete entry remains authoritative.
+ 127&#32;&#32;
+ 128  &lt;a id=&quot;restoring-child-composition&quot;&gt;&lt;/a&gt;
+ 129  ### Restoring child composition
+ 130&#32;&#32;
+ 131  Cold resume mounts the target&#x27;s saved preset from its `agentPreset` projection or creation header without reading its creator&#x27;s current composition. A missing or broken saved preset rejects restoration. The original subagent provider need not remain registered.
+ 132&#32;&#32;
+ 133  Targets without a saved preset use the host composition and retain their historical descriptor&#x27;s persona and tool restrictions. Persisted permission policies replay from the target&#x27;s own log. Restoration uses the currently registered preset definition, without preserving an earlier revision across restarts.
+ 134&#32;&#32;
+ 135  ### Ownership and invariants
+ 136&#32;&#32;
+ 137  - **The manager owns accepted work** — unpublished failures roll back; published handles cancel and release only their exact activation. Every instance belongs to the subagent tree root; creation parent ids remain unchanged.
+ 138  - **Registration is effect-scoped** — removing a provider blocks new starts but never revokes accepted runs.
+ 139  - **Agent-message authority follows the tree** — the exact live sender and target must belong to one root. Cold delivery verifies the target descriptor and creation catalogs before restoring only the target. Final inbox admission rechecks the sender and subagent tree root; failed restoration releases the new instance.
+ 140  - **The descriptor is log-only** — a session event absent from model history and retained across compaction; the writer records the resolved child provider, model, and reasoning effort for cold resume. Historical one-shot descriptors remain readable.</code></pre></div>
+    </details>
+<details class="source" id="s16">
+      <summary><span class="mono">S16</span><span>Team 的默认状态与范围<small>packages/team/agent-team/README.md · L28</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/team/agent-team/README.md">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>  28  New Sessions, including ordinary forks, default to Team mode off. See the [Session-mode upgrade guide](../../../docs/upgrade-guide/v0.2.1-rc.2/session-team-mode/guide.md). Select **Use Agent Teams** in the root Session’s model and reasoning menu. Turning it off hides Team tools and guidance from subsequent steps throughout the tree while retaining tasks and subagents. The saved selection survives restart; a historical task board without a saved selection remains enabled.
+  29&#32;&#32;
+  30  Set `defaultEnabled: true` to enable new root Sessions, including ordinary forks, before their first model step. Initialization saves the selection as `team/mode`; a save failure rejects Agent creation. Existing selections take precedence, and resuming a Session never applies the default, including when no selection was saved. Descendants use their live root&#x27;s mode. The [SDK configuration guide](../../../docs/user/guide/python-sdk.md#enable-team-mode) includes a ready-to-use patch; the standard bundle keeps this option off.
+  31&#32;&#32;
+  32  Mode changes take effect without waiting for queued task mutations. Each mutation checks the current mode when it starts: an admitted operation finishes, while queued work is rejected if Team is still off when it starts. Enabling again permits subsequent operations. A failed save leaves an appended selection active; retrying the same selection saves without another mode record.
+  33&#32;&#32;
+  34  Add this package when subagents need durable shared task ownership and dependencies. Mount it with `@deepseek-ai/dsh-tool-agent-team` for model tools.
+  35&#32;&#32;
+  36  ### When to choose it
+  37&#32;&#32;
+  38  Choose it when delegated agents must divide and track shared work. Plain subagents suffice when no shared board is needed. Team does not create isolated working directories, coordinate across processes, or automatically release task owners.
+
+[...]
+
+  65  Every root agent and its descendants form one Team. Task assignment accepts the root or any reachable continuable descendant discovered by the subagent runtime, at any depth. Historical roster records remain readable but grant no assignment authority.
+  66&#32;&#32;
+  67  ### Messages between teammates
+  68&#32;&#32;
+  69  Members use standard `list_agents` to discover the tree and `send_message` to contact another member by Session id. The subagent runtime owns routing, sender attribution, and cold restoration.
+  70&#32;&#32;
+  71  ### Shared task board
+  72&#32;&#32;
+  73  Any member can add a task with a title, details, optional dependencies on other tasks, and optional hints about which files it will touch. A task is claimable only when everything it depends on is complete.
+  74&#32;&#32;
+  75  A member claims a task to start work, completes it, releases it, or reopens it. The root can reassign a task to itself or any reachable continuable descendant by Session id. Other members claim tasks themselves. Every change is compare-and-set, so stale updates cannot overwrite newer work.
+  76&#32;&#32;
+  77  File hints produce warnings when two in-progress tasks plan to touch overlapping paths — they never block anything. Deleted tasks remain in history but disappear from the active list.
+  78&#32;&#32;
+  79  ### Waiting and interruption
+  80&#32;&#32;
+  81  The standard `wait_agent` tool waits for the exact caller’s next-step inbox and works without Team mode; see [subagent controls](../../subagent/tool-subagent-control/README.md#wait_agent). Task changes and Team mode changes do not end waits, add inbox input, or start idle Agents. Use `send_message` when an Agent needs to act on an update.
+  82&#32;&#32;
+  83  An ancestor stops a descendant’s current turn with the standard `interrupt_agent` tool. Interruption keeps unclaimed queued messages and leaves task ownership unchanged.
+
+[...]
+
+ 134  Tasks are complete versioned snapshots. Mutations require `expectedRevision`; stale updates report `TEAM_TASK_STALE_REVISION`. Numeric `task-&lt;n&gt;` ids stay within the safe-integer range. Deleted tasks remain replay tombstones but do not consume `maxTasks` or appear in `listTasks()`. Normalized workspace-relative `writeScopes` warn about overlapping in-progress work without blocking claims or authorizing writes.
+ 135&#32;&#32;
+ 136  ### Durability model
+ 137&#32;&#32;
+ 138  Team requires `sessionPersistence` before activation. `Service.init` awaits registration of the `agentTeam` projection before publishing service readiness. The journal retains the returned handle and reads task state through `stateOf(session)`; callers use the Team service rather than registering another reader.
+ 139&#32;&#32;
+ 140  Task mutations honor cancellation before appending `team/task` to the exact live root Session, then await the flush. Cancellation cannot retract an appended record. A failed flush or one with no participating listener raises `TEAM_TASK_PERSISTENCE_UNCONFIRMED` with the task id and revision: the task is already visible, but durability is unknown. Read that task before retrying. Task records remain log-only. No committed task or historical payload generation is rewritten.
+ 141&#32;&#32;
+ 142  The projection ignores historical roster and mailbox records without validating or retaining their payloads. It stores only the task board, saved mode, and recovery metadata. Incompatible projection checkpoints rebuild from the unchanged Session log; see the [upgrade guide](../../../docs/upgrade-guide/v0.2.1-rc.3/team-projection/guide.md).
+ 143&#32;&#32;
+ 144  ### Disposal
+ 145&#32;&#32;
+ 146  Unloading the service unregisters the projection. The retained handle remains readable and folds Session events on demand while admitted work settles. Team owns no Agent: teammates remain under the subagent runtime, which owns their capacity, settlement, and teardown.</code></pre></div>
+    </details>
+<details class="source" id="s17">
+      <summary><span class="mono">S17</span><span>任务板 revision 检查<small>packages/team/agent-team/src/task-board.ts · L124</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/team/agent-team/src/task-board.ts">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code> 124        signal?.throwIfAborted()
+ 125        const state = this.state(root)
+ 126        const current = state.tasks.find(task =&gt; task.id === request.taskId)
+ 127        if (current === undefined) throw new TeamError(`team task &quot;${request.taskId}&quot; not found`, &#x27;TEAM_TASK_NOT_FOUND&#x27;)
+ 128        if (current.revision !== request.expectedRevision) {
+ 129          throw new TeamError(
+ 130            `stale team task &quot;${current.id}&quot; revision ${request.expectedRevision}; current revision is ${current.revision}`,
+ 131            &#x27;TEAM_TASK_STALE_REVISION&#x27;,
+ 132          )
+ 133        }
+ 134        if (current.status === &#x27;deleted&#x27;) throw new TeamError(`team task &quot;${current.id}&quot; is deleted`, &#x27;TEAM_TASK_DELETED&#x27;)
+
+[...]
+
+ 185          case &#x27;reassign&#x27;: {
+ 186            if (!lead) throw new TeamError(&#x27;only the Team Lead can reassign tasks&#x27;, &#x27;TEAM_LEAD_REQUIRED&#x27;)
+ 187            if (current.status !== &#x27;pending&#x27; &amp;&amp; current.status !== &#x27;in_progress&#x27;) {
+ 188              throw new TeamError(
+ 189                &#x27;only a pending or in-progress task can be reassigned&#x27;,
+ 190                &#x27;TEAM_TASK_INVALID_TRANSITION&#x27;,
+ 191              )
+ 192            }
+ 193            if (request.owner === undefined) {
+ 194              next = this.withoutOwner({ ...current, status: &#x27;pending&#x27; })
+ 195              break
+ 196            }
+
+[...]
+
+ 217          revision: current.revision + 1,
+ 218        }
+ 219        this.assertTaskGraph(state, task)
+ 220        signal?.throwIfAborted()
+ 221        // Queueing and assignee discovery may outlive the caller.
+ 222        this.ctx.subagents.rootOf(caller)
+ 223        await this.journal.appendAndFlush(root, task)
+ 224        return projectTaskView(state, task)</code></pre></div>
+    </details>
+<details class="source" id="s18">
+      <summary><span class="mono">S18</span><span>TypeScript SDK 启动同版本 runtime<small>packages/sdk/client/src/launch.ts · L55</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/sdk/client/src/launch.ts">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>  55  export function resolveDshBinFromManifests(dshManifestUrl: string, clientManifestUrl: string): string {
+  56    const dshManifest = manifest(dshManifestUrl)
+  57    const clientManifest = manifest(clientManifestUrl)
+  58    if (typeof dshManifest.version !== &#x27;string&#x27; || dshManifest.version !== clientManifest.version) {
+  59      throw new Error(`dsh SDK client ${String(clientManifest.version)} requires the same dsh version, got ${String(dshManifest.version)}`)
+  60    }
+  61    const bin = typeof dshManifest.bin === &#x27;object&#x27; &amp;&amp; dshManifest.bin !== null
+  62      ? (dshManifest.bin as Record&lt;string, unknown&gt;).dsh
+  63      : dshManifest.bin
+  64    if (typeof bin !== &#x27;string&#x27; || bin === &#x27;&#x27;) throw new Error(&#x27;@deepseek-ai/dsh declares no dsh executable&#x27;)
+  65    return resolve(dirname(fileURLToPath(dshManifestUrl)), bin)
+
+[...]
+
+ 128  export function resolveDshLaunch(
+ 129    options: HarnessClientOptions = {},
+ 130    callerCwd: string = process.cwd(),
+ 131  ): RuntimeProcessOptions {
+ 132    const profile = options.profile ?? &#x27;sdk&#x27;
+ 133    const dshLaunch = options.dshBin === undefined
+ 134      ? installedDshNodeLaunch()
+ 135      : { nodeArgs: [resolve(callerCwd, options.dshBin)], patches: [], environment: {} }
+ 136    const patches = [
+ 137      ...dshLaunch.patches,
+ 138      ...(options.patches ?? []).map(path =&gt; resolve(callerCwd, path)),
+ 139    ]
+ 140    const dshHome = options.dshHome === undefined ? undefined : resolve(callerCwd, options.dshHome)
+ 141    return {
+ 142      command: process.execPath,
+ 143      args: [...dshLaunch.nodeArgs, &#x27;--profile&#x27;, profile, ...patches.flatMap(path =&gt; [&#x27;--patch&#x27;, path])],
+ 144      ...options.processCwd === undefined ? {} : { cwd: resolve(callerCwd, options.processCwd) },
+ 145      environment: () =&gt; ({
+ 146        ...(options.env ?? process.env),
+ 147        ...dshLaunch.environment,
+ 148        ...dshHome === undefined ? {} : { DSH_HOME: dshHome },
+ 149      }),
+ 150      description: `dsh profile ${JSON.stringify(profile)}`,</code></pre></div>
+    </details>
+<details class="source" id="s19">
+      <summary><span class="mono">S19</span><span>Python SDK 与 Desktop 启动<small>python/sdk/src/deepseek_harness/client.py · L27</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../python/sdk/src/deepseek_harness/client.py">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>  27      &quot;&quot;&quot;Configuration for launching the local DeepSeek Harness SDK runtime.&quot;&quot;&quot;
+  28&#32;&#32;
+  29      dsh_bin: str | None = None
+  30      profile: str = &quot;sdk&quot;
+  31      patches: tuple[str, ...] = ()
+
+[...]
+
+ 605          elif not env.get(&quot;DSH_HOME&quot;, &quot;&quot;).strip():
+ 606              raise ValueError(
+ 607                  &quot;HarnessConfig requires an explicit dsh_home or non-empty DSH_HOME; &quot;
+ 608                  &quot;the Python SDK never uses ~/.dsh implicitly&quot;
+ 609              )
+ 610&#32;&#32;
+ 611          patches = tuple(
+ 612              argument
+ 613              for patch in self.config.patches
+ 614              for argument in (&quot;--patch&quot;, str(Path(patch).expanduser().resolve()))
+ 615          )
+ 616          return (*base, &quot;--profile&quot;, self.config.profile, *patches)
+ 617&#32;&#32;
+ 618      def _unsubscribe_notifications(self, subscription_id: str) -&gt; None:
+ 619          with self._lock:
+ 620              self._notification_subscribers.pop(subscription_id, None)</code></pre></div>
+    </details>
+<details class="source" id="s20">
+      <summary><span class="mono">S20</span><span>Desktop Host 复用 profile runner<small>apps/desktop-host/src/index.ts · L7</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../apps/desktop-host/src/index.ts">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>   7  import { loadLayeredEnv, loadProfileDirectory, reportSkippedBundles } from &#x27;@deepseek-ai/dsh-app-boot&#x27;
+   8  import { runProfile } from &#x27;@deepseek-ai/dsh/profile-boot&#x27;
+   9  import type {} from &#x27;@deepseek-ai/dsh-client-connection&#x27;
+  10  import type {} from &#x27;@deepseek-ai/dsh-host-webserver&#x27;
+  11  import type {} from &#x27;@deepseek-ai/dsh-deepseek-account&#x27;
+  12  import { resolveDshHome } from &#x27;@deepseek-ai/dsh-home-paths&#x27;
+  13  import * as desktopOffice from &#x27;./office.ts&#x27;
+  14  import { localDragResource } from &#x27;./file-drag.ts&#x27;
+  15&#32;&#32;
+  16  import { installDesktopUpdateTaskControl } from &#x27;./update-tasks.ts&#x27;
+  17  import { installDesktopQuitInspection } from &#x27;./quit-inspection.ts&#x27;
+  18  import { installPlatformSessionPublisher } from &#x27;./platform-session.ts&#x27;
+  19  import { installOfficeEngineResolution } from &#x27;./office-engine.ts&#x27;
+  20  import { installOperationDiagnostics } from &#x27;./operation-diagnostics.ts&#x27;
+  21&#32;&#32;
+  22  async function main(): Promise&lt;void&gt; {
+  23    const runId = randomUUID() as PluginOperationRunId
+  24    if (process.connected) process.send?.({ type: &#x27;starting&#x27;, runId }, (error) =&gt; { if (error !== null) console.error(error) })
+  25    const runtimeDir = process.argv[2] as string
+  26    const projectDir = process.argv[3] as string
+  27    installOfficeEngineResolution(runtimeDir)
+  28    const installAnchor = join(runtimeDir, &#x27;node_modules&#x27;, &#x27;@deepseek-ai&#x27;, &#x27;dsh&#x27;, &#x27;package.json&#x27;)
+  29    const profile = loadProfileDirectory(&#x27;dsh&#x27;, projectDir, installAnchor)
+  30    reportSkippedBundles(&#x27;dsh&#x27;, profile)
+  31    const application = runProfile({
+  32      environment: loadLayeredEnv(&#x27;dsh&#x27;),
+  33      profile: &#x27;desktop&#x27;,
+  34      resolvedProfile: { profile, installAnchor },
+  35      patchFiles: [],
+  36      args: [&#x27;--no-open&#x27;, &#x27;--host&#x27;, &#x27;127.0.0.1&#x27;, &#x27;--port&#x27;, &#x27;0&#x27;],</code></pre></div>
+    </details>
+<details class="source" id="s21">
+      <summary><span class="mono">S21</span><span>只读迁移与写入 successor<small>packages/session/session-persistence-jsonl/src/index.ts · L388</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/session/session-persistence-jsonl/src/index.ts">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code> 388    async open(id: SessionId, access: SessionAccess, options?: SessionPersistenceOpenOptions): Promise&lt;SessionHandle&gt; {
+ 389      options?.signal?.throwIfAborted()
+ 390      await this.ensureRootEncoding()
+ 391      options?.signal?.throwIfAborted()
+ 392      const pending = this.tracker.pendingOf(id)
+ 393      if (access === &#x27;read&#x27;) {
+ 394        if (pending !== undefined) {
+ 395          return this.tracker.adopt(new JsonlSessionHandle(this, id, pending.header, &#x27;read&#x27;, { cursor: 0, materialized: false, inheritedEventCount: pending.inheritedEventCount }))
+ 396        }
+ 397        let stored: StoredLog
+ 398        try {
+ 399          stored = await this.requireStoredLog(id, options?.signal)
+ 400        } catch (error: unknown) {
+ 401          if (!(error instanceof JsonlGenerationSourceChangedError)) throw error
+ 402          stored = await this.requireStoredLog(id, options?.signal)
+ 403        }
+ 404        let state: StorageHandleState
+ 405        if (stored.status === &#x27;prepared&#x27;) {
+ 406          state = {
+ 407            cursor: 0,
+ 408            materialized: true,
+ 409            inheritedEventCount: stored.inheritedEventCount,
+ 410            primed: stored,
+ 411          }
+ 412        } else {
+ 413          state = {
+ 414            cursor: 0,
+ 415            materialized: true,
+ 416            inheritedEventCount: stored.inheritedEventCount,
+ 417          }
+ 418        }
+ 419        return this.tracker.adopt(new JsonlSessionHandle(this, id, stored.meta, &#x27;read&#x27;, state))
+ 420      }
+ 421      // A pending entry always belongs to an ACTIVE creator handle (close erases
+ 422      // it), so the claim below rejects that case as already owned.
+ 423      this.tracker.claimWrite(id)
+ 424      let lease: SessionWriteLease | undefined
+ 425      try {
+ 426        const resolved = await this.findLog(id, options?.signal)
+ 427        if (resolved === undefined) throw new SessionPersistenceNotFoundError(id)
+ 428        lease = await this.acquireLease(id, undefined, dirname(resolved.currentPath))
+ 429        const prepared = await this.requireStoredLog(id, options?.signal)
+ 430        options?.signal?.throwIfAborted()
+ 431        let stored: CurrentStoredLog
+ 432        if (prepared.status === &#x27;prepared&#x27;) {
+ 433          stored = await this.publishStoredMigration(id, prepared)
+ 434        } else {
+ 435          stored = prepared
+ 436        }
+
+[...]
+
+ 472    flush(): Promise&lt;void&gt; {
+ 473      return this.tracker.flushAll()
+ 474    }
+ 475&#32;&#32;
+ 476    /**
+ 477     * Observe one stored session without reading its event log.
+ 478     * @param id - the stored session to observe.
+ 479     * @param options - optional cancellation.
+ 480     * @returns the snapshot (`sizeBytes` carries the physical artifact size), or
+ 481     *   `undefined` when the session does not exist.
+ 482     */
+ 483    async stat(
+ 484      id: SessionId,
+ 485      options?: SessionPersistenceStatOptions,</code></pre></div>
+    </details>
+<details class="source" id="s22">
+      <summary><span class="mono">S22</span><span>Session 格式发布义务<small>docs/session-format-status.md · L18</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../docs/session-format-status.md">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>  18  ## Sources of truth
+  19&#32;&#32;
+  20  - **Checkout writer:** `SESSION_FORMAT_VERSION` in [core Session types](../packages/core/session/src/types.ts) is the only hand-maintained current-writer number in code. The [catalog generator](../scripts/gen-session-format-catalog.ts) derives codec ordering and checks that adjacent migrations reach it. A package version, codec export name, fixture filename, or projection-cache version is not the writer authority.
+  21  - **Latest released format:** `latestReleasedVersion` in the following record identifies the published Session format. `evidenceTag` names a published product release whose tagged writer has that value; it need not be the first release carrying the format. The bilingual copy is checked against the same record, not maintained as a separate decision.
+  22  - **Release status:** compare the writer constant with the verified release record. Equality means the writer format has shipped. A greater writer version is not yet recorded as published; its finalization record independently identifies the accepted compatibility baseline. When comparing an older checkout against a newer branch’s verified record, a lower writer version identifies an older writer format; the local consistency gate rejects that ordering within one checkout. No separate released boolean is maintained. Before declaring a greater version unreleased, verify that no published release has advanced the record.
+  23&#32;&#32;
+  24  An alpha, beta, or release-candidate product publication establishes released Session-format obligations. GitHub’s prerelease flag does not make persisted user data disposable. A missing release record is not evidence of non-publication. The [versioning and authority decision](../.agents/notes/implemented/architecture/2026-08-10-session-log-version-mechanism.md) owns compatibility decisions; [released-format migration](../.agents/notes/implemented/architecture/2026-08-31-released-session-format-migrations.md) owns immutable generations and adjacent conversion.
+  25&#32;&#32;
+  26  The [format references](persistence-changes/historical-formats/README.md) document every integer from zero through the checkout writer, with historical schemas and the existing current catalog.
+
+[...]
+
+  30&#32;&#32;
+  31  ```yaml session-format-finalization
+  32  latestFinalizedVersion: 4
+  33  ```
+  34&#32;&#32;
+  35  V4 has an accepted compatibility baseline in the [checkpoint](persistence-changes/finalized/v4.json). Schema changes may remain V4 when the [reader-compatibility rules](persistence-changes/README.md#compatibility-rules) are satisfied and the required review is recorded. A version-bump decision requires a higher writer version and its own header transition; it cannot reuse the accepted 3→4 transition. Accepted machine records and after schemas remain immutable.
+  36&#32;&#32;
+  37  Finalization does not freeze every future V4 addition and does not assert publication. The release record below retains the independently verified published version. Ordinary comments, aliases, source locations, and implementation fixes preserving the accepted meaning do not change this baseline.
+  38&#32;&#32;
+  39  The [final V3 vocabulary](cookbook/adding-a-session-format-version.md#final-v3-vocabulary) remains historical and independent of current V4 additions.
+  40&#32;&#32;
+  41  &lt;a id=&quot;release-record&quot;&gt;&lt;/a&gt;
+  42  ## Release record
+  43&#32;&#32;
+  44  ```yaml session-format-release
+  45  latestReleasedVersion: 4
+  46  evidenceTag: dsh-v0.2.0-rc.2
+  47  ```
+  48&#32;&#32;
+  49  Evidence: published product tag `dsh-v0.2.0-rc.2`; tagged writer: `packages/core/session/src/types.ts`.
+  50&#32;&#32;
+  51  &lt;a id=&quot;updating-the-record&quot;&gt;&lt;/a&gt;</code></pre></div>
+    </details>
+<details class="source" id="s23">
+      <summary><span class="mono">S23</span><span>测试分层与真实 API 限制<small>docs/testing.md · L9</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../docs/testing.md">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>   9  - **Unit** (`pnpm run test`): vitest over package and example specs under their `tests/**` directories plus repository script specs under `scripts/**/*.spec.ts`; tests stay with the code area they exercise. Every registry gets an HMR-safety test (dispose the contributing fiber, assert cleanup). Prefer edge cases, error paths, event ordering, concurrency races, and permanent tests for contract regressions (see `packages/core/agent-loop/tests/contract-regressions.spec.ts`).
+  10  - **Coverage gate** (`pnpm run test:coverage`): the gating run, per-file 100% on `packages/*/*/src`. An uncovered line is often dead code the gate flags for deletion, not a missing test to bolt on. Line coverage is necessary, never sufficient — it proves lines ran, not that the feature works as shipped. Per-file 100% on `packages/shell/pwsh-local/src` needs a real `pwsh`: without one its executor suites self-skip and `vitest.config.ts` exempts the file so pwsh-less hosts stay green, while CI runners ship pwsh and enforce the full bar.
+  11  - **Real-API e2e** (`pnpm run test:e2e`): with-key tests against live provider APIs — the DeepSeek model plus provider-specific smokes that gate on their own keys; each suite self-skips without its key so keyless CI stays green ([real-API e2e Agent Note](../.agents/notes/implemented/testing/2026-06-19-real-api-e2e-ci.md)).
+  12  - **Owner-local expected output** (`pnpm run test:expected`): keyless assembled CLI/process expectations without a recorded-session round trip. Drivers use `*.expected.e2e.ts` beside `tests/expected/`; CI runs built exports. Package/script expectations use `test`, while browser expectations use `test:web`.
+  13  - **Performance benchmarks** (`pnpm run test:bench`; required Linux PR gate `node 24 / benchmarks`): `benchmarks/` groups user-path gates. It builds libraries and workers; timed code runs under plain Node, never TSX. Synthetic inputs enforce time, heap, and scaling budgets; package-local `.perf.ts` stays diagnostic ([rules](../.agents/notes/implemented/testing/2026-09-04-session-open-performance-gate.md)).
+  14  - **Snapshot** (`pnpm run test:snapshot`): a top-level scenario&#x27;s highest recorded parent generation supplies user input and model replay, then serves as the expected persisted result. Parent filenames are `session[.vN].jsonl`; child roles are `session.&lt;ordinal&gt;[.vN].jsonl`; v0 omits `.v0`, positive versions require lowercase `.vN`, and each filename must agree with its header. Process scenarios start through `dsh`: headless owns one-shot behavior, the SDK owns persistent control, ACP owns automation-protocol behavior, and Web retains browser/ARIA evidence beside the same Session. `snapshot.yml` declares the profile, composition/header class, recording policy, exceptional replay or input metadata, and workspace facts. Typed tokens preserve parent/child identity relationships; only header pins own prompt/schema sidecars. A mutating scenario independently compares the complete `workspace.expected/` tree, which record and refresh never rewrite. Use `test:snapshot:record` when a model transcript changes and `test:snapshot:refresh` when replay input remains valid; review every resulting diff.
+  15  - **Web browser snapshot** (`pnpm run test:web`; required Linux PR gate): The command builds plugin CSS, then compares all session-driven `snapshots/web/` and UI-only `apps/web/tests/expected/` output in Chromium; the model/reasoning picker also runs in WebKit. CI enforces read-only `DSH_SNAPSHOT=replay`; record/refresh stay local, with every diff reviewed ([web lane](../.agents/notes/implemented/testing/2026-07-24-web-gui-browser-e2e-lane.md), [CI reference](../scripts/run-web-snapshots.ts)).
+
+[...]
+
+  23  ## The with-key policy: inference is cheap here
+  24&#32;&#32;
+  25  We are DeepSeek — do not ration real-API tests. A no-key test proves plumbing; only a with-key run proves the agent works against a real model. Cover file-writing prompts, multi-turn conversations, tool use, and mid-stream cancellation. Highest-value are **smoke tests** that boot a shipped `dsh` profile, send one prompt, and check the world — they catch the &quot;green unit tests, broken product&quot; class that mocks cannot ([postmortem 0001](postmortem/0001-acp-default-export-drops-inject.md)). Self-skip keeps secretless CI and keyless contributors unblocked; it is not a cost signal. Profile-level integration tests live under `apps/cli/tests/profiles/`; package-specific compositions stay with their package tests.
+
+[...]
+
+  35  An e2e assertion re-runs the command or re-reads the file externally; a keyword probe on the agent&#x27;s own output lets a cheating agent pass. Assert untouched files are byte-identical. e2e tests own their resources: create it in the test, dispose in `afterEach` (even on failure/retry/timeout); shared fixtures live in a plain `tests/harness.ts`, never another `*.e2e.ts` (importing a spec re-registers its `describe` and duplicates real API calls).
+  36&#32;&#32;
+  37  ## Test the real entry path
+  38&#32;&#32;
+  39  - Product-visible plugins require a non-unit REAL-composition test. Hand-built `ctx.plugin(...)` suites are insufficient: boot test-only `cordis.yml` through Loader and app/process, mock only external services or nondeterministic inputs, and assert model-visible request/log, durable state, or user-visible output. Keep opt-ins out of shipped defaults.
+  40  - A guard only guards if the regression fails it. For a plugin without `inject` (bundle/composition plugins), a Loader smoke stays green when a default export replaces the required named exports — add an explicit `expect(&#x27;default&#x27; in mod).toBe(false)` plus an `unwrapExports` round-trip assertion, and prove it: introduce the regression, watch red, revert.
+  41  - &quot;Real entry path&quot; means the published artifact: a package `bin` runs built `lib/bin.js` under plain `node`, exposing failures tsx masks (settle races, module resolution, swallowed load failures). The same applies to non-index runtime entries (the Node program bootstrap `lib/process.js`) and singleton modules shared across bundles (`packages/sdk/server/tests/built-scope-carrier.e2e.ts`). Keep the built-artifact smokes green (`packages/examples/*/tests/built-bin.e2e.ts`, `packages/ptc-runtime/ptc-runtime-node/tests/built-lib.e2e.ts`), and assert a genuinely-missing config exits non-zero.
+
+[...]
+
+  55  Every non-trivial model-, protocol-, or human-visible change adds or updates a keyless recorded-session scenario in the same PR; package, e2e, mock-only, and rationale evidence does not replace the assembled transcript. Headless, SDK, ACP, and Web recordings live under `snapshots/session/`, `snapshots/sdk/`, `snapshots/acp/`, and `snapshots/web/`; a Web rendering may explicitly borrow another scenario&#x27;s canonical session. Expected output that is not driven by a recorded session stays with its owning app, package, or script under `tests/expected/` and does not use the `*.snapshot.ts` suffix. [`dsh-session-snapshot`](../packages/test-support/session-snapshot/README.md) owns the shared storage rules and profile adapters. Agent-loop, session-lifecycle, and `SessionEventMap` changes update both SDK projections: `snapshots/sdk/` owns TypeScript, while [Python-runtime CI](../.github/workflows/ci-master.yml) owns `scripts/snapshots/python-sdk-single-exe/`. New capability seams and lifecycle or transcript variants name every required tier at plan time.</code></pre></div>
+    </details>
+<details class="source" id="s24">
+      <summary><span class="mono">S24</span><span>逐文件覆盖门槛和例外<small>vitest.config.ts · L263</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../vitest.config.ts">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code> 263        exclude: [
+ 264          &#x27;packages/*/*/src/types.ts&#x27;,
+ 265          &#x27;packages/*/*/src/bin.ts&#x27;,
+ 266          &#x27;packages/*/*/src/worker.ts&#x27;,
+ 267          // The built Node entry invokes the independently covered process bootstrap through fd 7.
+ 268          &#x27;packages/ptc-runtime/ptc-runtime-node/src/process-entry.ts&#x27;,
+ 269          &#x27;packages/ptc-runtime/ptc-runtime-node/src/persistent-process-entry.ts&#x27;,
+ 270          // Dynamic Host/Client composition is covered by its focused lifecycle
+ 271          // tests and assembled application checks rather than per-file coverage.
+ 272          &#x27;packages/self-modification/*/src/**/*.{ts,tsx}&#x27;,
+ 273          // A killed executable lint-contract test can leave a non-product source probe behind.
+ 274          &#x27;packages/*/*/src/oxlint-contract-*.ts&#x27;,
+ 275          // Client/web UI files whose remaining branches need a browser-grade
+ 276          // harness the jsdom lane doesn&#x27;t cover yet. TODO(gui): cover and
+ 277          // remove as the client test lane matures.
+ 278          &#x27;packages/client/ui-trajectory/src/*&#x27;,
+ 279          // Electron guest integration retains its unit specs; per-file coverage
+ 280          // is deferred until a native Electron harness covers guest behavior.
+ 281          &#x27;packages/client/ui-sidebar-browser/src/client/electron/**&#x27;,
+ 282          // Trajectory&#x27;s compact Markdown projection retains deferred branch coverage.
+ 283          &#x27;packages/client/ui-primitives/src/markdown/plain-text.ts&#x27;,
+ 284          &#x27;packages/client/ui-user-questions/src/client/QuestionComposer.tsx&#x27;,
+ 285          &#x27;packages/client/ui-primitives/src/Menu.tsx&#x27;,
+ 286          &#x27;packages/client/ui-primitives/src/RiskConfirmation.tsx&#x27;,
+ 287          &#x27;packages/client/ui-workspace/src/client/WorkspaceBrowser.tsx&#x27;,
+ 288          &#x27;packages/client/ui-workspace/src/client/WorkspacePicker.tsx&#x27;,
+ 289          &#x27;packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx&#x27;,
+
+[...]
+
+ 423        thresholds: coveragePartitionMode
+ 424          ? undefined
+ 425          : {
+ 426              perFile: true,
+ 427              statements: 100,
+ 428              branches: 100,
+ 429              functions: 100,
+ 430              lines: 100,</code></pre></div>
+    </details>
+<details class="source" id="s25">
+      <summary><span class="mono">S25</span><span>长会话性能预算的定义<small>benchmarks/long-session-browser/README.md · L5</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../benchmarks/long-session-browser/README.md">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>   5  The required Chromium workflow in [long-session.bench.ts](long-session.bench.ts) measures opening a synthetic 240-turn Session, loading every older page, visiting Trajectory, and typing another draft during a paced reply. The shipped Web scaffold owns the isolated home, persistence, replay adapter, and loopback listener; Chromium loads the built Web artifacts, not a replacement development server.
+   6&#32;&#32;
+   7  ## Run
+   8&#32;&#32;
+   9  `pnpm run test:bench` builds libraries, workers, and Web artifacts before running the serial benchmark inventory. With artifacts already built, select this directory through `pnpm exec vitest run --config vitest.bench.config.ts benchmarks/long-session-browser`. Install Chromium through the benchmark workspace before the first run.
+  10&#32;&#32;
+  11  ## Measurements
+  12&#32;&#32;
+  13  Three fresh browser processes and scaffold worlds produce raw samples and median verdicts. Open and paging end after the expected transcript state and two animation frames; this includes a rendering opportunity, not a hardware presentation timestamp. Paging waits for the named `Load earlier` control to attach and resolves exactly one current button before timing; actionability, the trusted click, turn-tail growth and the final two animation frames remain timed. A replaced button fails instead of selecting a replacement. Paging reports every page and gates the median of each sample’s slowest page. Stream reports first visible reply, trusted draft typing, complete reply wall time, and Chromium main-thread task duration. Enter submits from the focused composer; draft typing retains that focus without a mouse click. Reply-marker lookups and the input-event text witness read only the latest Assistant step, avoiding repeated whole-history text and accessibility scans. The input witness is installed before submission, and draft typing starts as soon as the first marker is visible, without an extra pre-input animation-frame wait. Reply markers are sampled on animation frames, with visible text required inside the latest step. The first observation captures marker state and focus in the browser; its diagnostics are retrieved after typing so they add no pre-input round trip. Diagnostics also include browser-clock timestamps and focus at the first input event. They do not pause replay; a delayed first observation or input can still fail overlap. The actual first input event must observe an unfinished reply; completion waits for the new rendered turn-tail after Host settlement. After measurement, a trusted keystroke after DONE must fail the same overlap assertion. Open, the slowest older page, and first Trajectory use standard-hosted expectations of 900/700/520 ms. Shared 1.25× headroom gives limits of 1125/875/650 ms respectively; stream endpoint overhead budgets are unchanged. Heap after forced GC and DOM counts are diagnostics, not leak budgets.
+  14&#32;&#32;
+  15  Trajectory readiness is sampled on animation frames from the visible searchbox and a visible record inside its own table. The trusted tab click and final two-frame wait remain inside the measured interval; hidden records and unrelated table rows cannot satisfy readiness.
+  16&#32;&#32;
+  17  The fixture reserves an empty system head before the first user message, with each user message inside its step. It contains mixed-language prompts, prose, reasoning, 20 code fences, and 40 synthetic tool results. Every historical Assistant includes a compact stream built by the production accumulator from matching reasoning, text, tool arguments, usage, and finish chunks. No model, tool, external network, recorded Session, or private Harness home supplies its content. Streaming uses 120 text deltas at 16 ms replay pacing through the real composer, agent loop, transport, and persistence.
+  18&#32;&#32;
+  19  The [decision record](../../.agents/notes/implemented/testing/2026-09-06-frontend-performance-budgets.md) owns calibration, exclusions, and alternatives. The larger [manual diagnostic](../../apps/web/tests/complex-history.perf.ts) remains separate.</code></pre></div>
+    </details>
+<details class="source" id="s26">
+      <summary><span class="mono">S26</span><span>安全与成熟度声明<small>SAFETY.md · L5</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../SAFETY.md">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>   5  ## Experimental status
+   6&#32;&#32;
+   7  DeepSeek Harness is experimental developer-preview software. It has not undergone a security audit and must not be treated as secure or production-ready.
+   8&#32;&#32;
+   9  The project can execute model-generated code and commands, load third-party plugins, and access the network, processes, credentials, and files made available to it. Incorrect model output, defects, misconfiguration, malicious input, or untrusted plugins may damage the host computer, modify or delete files, disclose data or credentials, or cause other unintended effects.
+  10&#32;&#32;
+  11  ## Sandbox limitations
+  12&#32;&#32;
+  13  Sandboxing, approval prompts, and permission controls can reduce risk, but they do not guarantee isolation or prevent damage. Even correctly enforced restrictions cannot protect resources that the project is allowed to access.
+  14&#32;&#32;
+  15  Do not rely on DeepSeek Harness as the sole security control for untrusted workloads.
+  16&#32;&#32;
+  17  ## Responsible use
+  18&#32;&#32;
+  19  - Run the project with the least privileges and access required.</code></pre></div>
+    </details>
+<details class="source" id="s27">
+      <summary><span class="mono">S27</span><span>Experimental / Optional / Official<small>packages/experimental/README.md · L24</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/experimental/README.md">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>  24  ## Experimental, optional, and Official
+  25&#32;&#32;
+  26  **Experimental** means the complete public capability remains under evaluation and is not a product-support commitment. Its behavior or API may change, and the capability may be withdrawn; engineering, security, documentation, testing, and released-data obligations still apply. A package belongs here only when its entire public contract is experimental or internal-only; an experimental option inside a product package stays with that product role.
+  27&#32;&#32;
+  28  **Optional** means a user explicitly selects the capability. **Official** means the project maintains and lists the package in the Plugins page. Neither describes maturity; publication, default installation, and GUI visibility do not determine maturity either. Product packages outside this group have maintained product roles, while their public APIs still follow the repository&#x27;s pre-stable policy.
+  29&#32;&#32;
+  30  Promotion requires a named product role, documented public behavior and limitations, current consumers, release contents, and test evidence. Move the package to its product group, apply that group&#x27;s naming rules, and update affected consumers together. The [subtree rules](AGENTS.md) govern dependency isolation and publication.</code></pre></div>
+    </details>
+<details class="source" id="s28">
+      <summary><span class="mono">S28</span><span>源码版本<small>apps/cli/package.json · L1</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../apps/cli/package.json">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>   1  {
+   2    &quot;name&quot;: &quot;@deepseek-ai/dsh&quot;,
+   3    &quot;description&quot;: &quot;dsh CLI: profile launch, plugin management, and configuration inspection&quot;,
+   4    &quot;version&quot;: &quot;0.2.2-alpha.3&quot;,
+   5    &quot;publishConfig&quot;: {
+   6      &quot;access&quot;: &quot;public&quot;
+   7    },
+   8    &quot;repository&quot;: {
+   9      &quot;type&quot;: &quot;git&quot;,
+  10      &quot;url&quot;: &quot;git+https://github.com/deepseek-ai/deepseek-harness.git&quot;,
+  11      &quot;directory&quot;: &quot;apps/cli&quot;
+  12    },</code></pre></div>
+    </details>
+<details class="source" id="s29">
+      <summary><span class="mono">S29</span><span>一致执行环境中的路径<small>packages/fs/fs/src/index.ts · L139</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/fs/fs/src/index.ts">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code> 139    /**
+ 140     * Resolve a model/plugin-supplied path into a stable {@link FsTarget}. May perform I/O (a
+ 141     * remote/sandboxed backend may need a round-trip to map a path to a stable identity), hence
+ 142     * async even though the local backend only normalizes + realpaths.
+ 143     *
+ 144     * @param path - the path to resolve; relative paths resolve against `opts.cwd`.
+ 145     * @param opts - optional cwd override and cancellation signal.
+ 146     * @returns the stable target; the same file yields the same `targetKey`.
+ 147     */
+ 148    abstract resolve(path: string, opts?: { cwd?: string; signal?: AbortSignal }): Promise&lt;FsTarget&gt;
+ 149&#32;&#32;
+ 150    /**
+ 151     * Return the canonical absolute path a subprocess in this filesystem&#x27;s
+ 152     * execution world can open. The path is deliberately separate from
+ 153     * {@link FsTarget.targetKey}: consumers may pass this value to another OS
+ 154     * capability, but must continue treating the target key as opaque.
+ 155     * @param target - the resolved target whose process path is required.
+ 156     * @returns an absolute path in the backend&#x27;s execution world.
+ 157     */
+ 158    abstract processPath(target: FsTarget): string
+ 159&#32;&#32;
+ 160    /**
+ 161     * Map an absolute path from the harness host into this filesystem&#x27;s
+ 162     * execution world when both paths identify the same file. The base provider
+ 163     * exposes no mapping; host-backed or explicitly shared backends override it.
+ 164     * @param hostPath - absolute path in the harness host filesystem.
+ 165     * @returns the process path for the same file, or undefined when this
+ 166     *   execution world cannot read that host file.
+ 167     */
+ 168    processPathFromHostPath(hostPath: string): string | undefined {
+ 169      void hostPath
+ 170      return undefined
+ 171    }
+ 172&#32;&#32;
+ 173    /**
+ 174     * Return the canonical `file:` URI for a target in this filesystem&#x27;s
+ 175     * execution world. Backends own URI encoding because the host platform may
+ 176     * differ from the execution platform.
+ 177     * @param target - the resolved target to encode.
+ 178     * @returns the target&#x27;s canonical file URI.
+ 179     */
+ 180    abstract fileUrl(target: FsTarget): string</code></pre></div>
+    </details>
+<details class="source" id="s30">
+      <summary><span class="mono">S30</span><span>参数、进程与 PTY 职责<small>packages/subprocess/subprocess/src/index.ts · L88</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/subprocess/subprocess/src/index.ts">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>  88  /**
+  89   * Abstract subprocess service. Subclass, implement {@link spawn}, and load the
+  90   * subclass as a plugin — it registers as `ctx.subprocess` (one implementation
+  91   * per context; loading a second throws, which is cordis&#x27; standard
+  92   * duplicate-service behavior).
+  93   *
+  94   * Implementations must honor these semantics:
+  95   * - Executable paths belong to one execution world shared with the mounted
+  96   *   filesystem provider.
+  97   * - {@link spawn} returns a live handle synchronously. Target identity remains
+  98   *   provider-private; `done` resolves with the spawned command&#x27;s exit facts and
+  99   *   may reject for spawn or provider failures.
+ 100   * - Collect-mode readers are offset-based and non-consuming, so independent
+ 101   *   readers never consume one another&#x27;s output; lossy reads report truncation
+ 102   *   and the spill file holding the complete stream when one exists. Piped
+ 103   *   streams are handed to the caller raw and never buffered here.
+ 104   * - {@link SubprocessHandle.terminate} (and the spec&#x27;s abort signal) starts the
+ 105   *   provider&#x27;s documented procedure against its managed range.
+ 106   *   {@link SubprocessHandle.waitForExit} observes that same range so a
+ 107   *   consumer-owned teardown ladder can hold each tier on real quiescence; each
+ 108   *   provider documents its signalling and observability limits.
+
+[...]
+
+ 143     */
+ 144    abstract terminalEnvironment(signal?: AbortSignal): Promise&lt;SubprocessTerminalEnvironment&gt;
+ 145&#32;&#32;
+ 146    /**
+ 147     * Start one managed child process from a fully-specified spec; this seam
+ 148     * applies no defaults.
+ 149     * @param spec - argv, directory, stdio dispositions, grace, cancellation, and environment.
+ 150     * @returns the live process handle (streams/readers, signalling, outcome promise).
+ 151     * @throws synchronously when pre-aborted or when argv, cwd, environment, or grace is invalid before handle creation.
+ 152     */
+ 153    abstract spawn(spec: SubprocessSpawnSpec): SubprocessHandle
+ 154&#32;&#32;
+ 155    /**
+ 156     * Allocate a real terminal and start one owned process session. This is the
+ 157     * only non-pipe process primitive: implementations own terminal byte I/O,
+ 158     * foreground groups, signals, and whole-session quiescence.
+ 159     * @param spec - fully specified argv, cwd, environment, dimensions, grace, and allocation cancellation.
+ 160     * @returns the live terminal handle after allocation succeeds.
+ 161     */
+ 162    abstract spawnTerminal(spec: SubprocessTerminalSpawnSpec): Promise&lt;SubprocessTerminalHandle&gt;</code></pre></div>
+    </details>
+<details class="source" id="s31">
+      <summary><span class="mono">S31</span><span>能力组合与当前主循环<small>docs/architecture.md · L69</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../docs/architecture.md">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code>  69  Events provide extension points in three domains.
+  70&#32;&#32;
+  71  - **Session events** are durable facts appended to the log and broadcast through `session/event`. Use one when the fact must survive a reload.
+  72  - **Agent events** (`agent/*`) carry a live `Agent`: inbox, step, status, request, validation, continuation. Use one to observe or intercept work in flight.
+  73  - **Capability events** attach policy and adapters to a seam (`fs/*`, `tools/*`, `telemetry/*`) without importing the loop.
+  74&#32;&#32;
+  75  Subagent Activations own runtime tree membership.
+  76&#32;&#32;
+  77  AgentLoop rolls back failed initialization and awaits serial `agent/created` before queued work; unload retains resources through teardown ([ordering](../packages/core/agent-loop/README.md#understand-the-implementation)).
+  78&#32;&#32;
+  79  [Event producers and consumers](event-producer-consumer.md).
+  80&#32;&#32;
+  81  ## Turn flow
+  82&#32;&#32;
+  83  A **step** is one model request plus the tools it calls. A **turn** is zero or more steps: it opens before its first input is claimed and closes once nothing is owed.
+  84&#32;&#32;
+  85  ```text
+  86  turn/start
+  87    claim next-step input plus one queued message
+  88    snapshot Session model selection; assemble prompt sections + step-admitted tool schemas
+  89    -&gt; agent/pre-step; project runtime context at fallback
+  90                                       reject | enter(messages, startsRequestSeries?)
+  91       reject, or a first enter rewritten empty -&gt; close the turn with no step
+  92       step/start
+  93       agent/request -&gt; prepareCall (cancellation commits neither system nor users)
+  94       reconcile system/message using the prepared call capability
+  95       append entered messages as user/message; reconcile retained runtime context
+  96       log request/header and request/context as needed
+  97       derive and freeze model history from the log
+  98       stream the bound prepared call -&gt; llm/stream -&gt; agent/assistant-stream start
+  99         agent/assistant-stream chunk*
+ 100         assistant/message | assistant/attempt -&gt; agent/assistant-stream end
+ 101       tool/call* -&gt; tools/pre-execute -&gt; tools/execute -&gt; tools/post-execute -&gt; tool/result*
+ 102       step/end
+ 103       tools owe another request, or next-step input arrived -&gt; claim -&gt; next step
+ 104    -&gt; agent/turn-stopping
+ 105  turn/end
+ 106  ```
+ 107&#32;&#32;
+ 108  `turn/*`, `step/*`, `system/message`, `user/message`, `assistant/message`, `assistant/attempt`, and `tool/*` are durable session events; the rest are live extension points across three domains. `agent/assistant-stream` publishes process-local start, transient chunk, and end frames. The loop commits the complete compact stream as one message or log-only attempt before a committed end frame, and the Web Session-follow adapter is the live event&#x27;s only remote consumer. `agent/pre-step`, `agent/request`, `llm/stream`, and the three `tools/*` events are waterfalls, whose listeners must call `next()` to delegate; `agent/turn-stopping` is serial and has no `next()`.
+ 109&#32;&#32;
+ 110  Factory setup follows SessionStore entry and `session/created`, preceding `agent/created`; closing events commit before removal.
+ 111&#32;&#32;
+ 112  One inbox feeds the driver; injected context waits for a waking message. AgentLoop’s durable `inbox` projection exposes pending input without live Agents.
+ 113&#32;&#32;
+ 114  Before assembly, the loop snapshots Session model selection in `AssembleContext.modelSelection` and `agent/pre-step.modelSelection`; retries retain it; omitted reasoning effort uses adapter defaults. `agent/pre-step` listeners accept, rewrite, or reject claimed messages; a rejected or empty first claim closes a durable turn without a step. An enter decision may set `startsRequestSeries`: the loop logs a fresh `request/header` (reason `series`, or `change` with `startsSeries: true` when the envelope also changed). Wrapping listeners preserve that declaration with `{ ...decision, messages }`. After assembly and `step/start`, the deprecated `agent/request` hook adjusts controls without changing the provider, model, or effort selection, and `prepareCall()` binds the adapter before the system prompt and accepted users are committed; cancellation during either async phase commits neither. Prepared call capabilities govern prompt admission, not preceding `request/context`. Each attempt refreshes registered runtime facts, reconciles the bound prompt, admits users once, and restores removed runtime context, logs header/context as needed, and freezes the request before streaming the bound call. Retries do not repeat assembly or `agent/pre-step`. Surface replacements and image-offload decisions after attachment start a new request series, including during the first resumed pre-step; unchanged resume continues the series. The system prompt travels as `system/message` history: empty text clears it, capable routes append updates, and other routes consolidate it at the first system node. [Agent-loop](../packages/core/agent-loop/README.md#understand-the-implementation) owns prompt admission and replacement details.
+ 115&#32;&#32;
+ 116  The loop sends immutable requests with live cancellation and reuses freeze evidence for frozen identities; [agent-loop](../packages/core/agent-loop/README.md) owns construction and cancellation causes.
+ 117&#32;&#32;
+ 118  Failed steps [record missing tool results](../packages/core/agent-loop/README.md#understand-the-implementation).
+ 119&#32;&#32;
+ 120  Details: the [sequence diagram](agent-lifecycle.md), the [tool pipeline](tool-execution-pipeline.md), and [cancellation and error recovery](subsystems/core.md#the-agent-handle).
+ 121&#32;&#32;
+ 122  [`ctx.tools.execute()`](subsystems/tools.md) receives raw batches and concurrency limits.
+
+[...]
+
+ 126  The session log is the source of the context the model sees. `deriveMessages()` projects model history from it. Each `assistant/message` embeds the exact compact timed stream that produced its assembled content; `assistant/attempt` retains settled failed, retried, cancelled, and stream-error attempts without adding model history. Fork, resume, transcripts, telemetry, and persistence all derive from these durable settlements, while live UI incrementality comes from `agent/assistant-stream`; a hard process loss before settlement leaves no durable attempt stream ([decision](../.agents/notes/implemented/architecture/2026-09-01-v2-embedded-assistant-streams.md)).
+ 127&#32;&#32;
+ 128  Session consumers know only the current logical format. Header-only `stat` and `list` rescan each Session directory, select its numerically highest canonical generation, and translate a supported historical header without loading events or publishing a successor. A stored-session `open` selects that same generation, refuses a future version, or decodes and composes the static adjacent migration chain once before returning validated current logical events. A read open uses that in-memory result without publishing a successor; a write open first encodes, verifies, and exclusively publishes the final version-named successor beside the unchanged source. Ordinary repair of an unsealed interrupted tail remains a handle consumer responsibility; migration inserts a missing interrupted `turn/end` only for the bounded released restart already sealed by a later `turn/start`. JSONL v0 uses `session.jsonl[.zstd]`, v1 and later use lowercase `session.vN.jsonl[.zstd]`, and committed generation paths are never renamed, replaced, or deleted. The JSONL provider owns physical framing, compression, generation selection, and exclusive publication, while each adjacent migration package owns exactly one `vN -&gt; vN+1` step ([decision](../.agents/notes/implemented/architecture/2026-08-31-released-session-format-migrations.md)).
+ 129&#32;&#32;
+ 130  **Model-visible means logged.** Every model request must be reconstructable from the log. New model-visible inputs require session events. Plugins changing existing message content register [pure message projections](subsystems/session.md#plugin-owned-message-projections); detached readers supply the same definitions explicitly. Tool changes are capability-independent; [Session tool history](../packages/core/session/README.md) supplies provider declarations.
+ 131&#32;&#32;
+ 132  **Projection seam.** `dsh-session-projection` owns `ctx.sessionProjections`: registered units fold committed events; carriers read selected client views through `snapshot()`. Domain services await registration, retain private handles, and expose business methods ([registration lifecycle](../packages/session/session-projection/README.md)). `AgentRegistry` exposes turn and step state through `turnBoundaryOf(session)`. `AgentLoop` owns `modelSelection` and inbox state ([loop lifecycle](../packages/core/agent-loop/README.md)).
+ 133&#32;&#32;
+ 134  [Working directories](subsystems/working-directory.md) supply user context and execution paths without changing original project identity, sandbox write roots, or existing process directories.
+ 135&#32;&#32;
+ 136  ## Capability seams
+ 137&#32;&#32;
+ 138  A **seam** is a swappable capability with three roles: a **Service Definition** declaring the interface, a **Service Provider** implementing it, and a **Consumer** using it, commonly a model-facing tool. A package may combine roles, but one role alone is not a seam; adding a capability means designing all three ([capability graph](capability-seams.md)).
+ 139&#32;&#32;
+ 140  Seams are why one provider swap changes the whole product. Filesystem and subprocess providers share one execution world, so pointing them at a remote sandbox moves Bash, PTY, and LSP with them, with no provider forks. [Subagent providers](subsystems/subagent.md) vary just as widely behind one interface, from a fresh child agent to a delegated turn in another product.
+ 141&#32;&#32;
+ 142  [Agent Teams](subsystems/agent-team.md) adds task policy and a shared task board when enabled for a root Session. Ordinary subagent controls own identity, messaging, discovery, interruption, and inbox waiting.
+ 143&#32;&#32;
+ 144  ## Where new behavior goes
+ 145&#32;&#32;
+ 146  New behavior attaches to a documented extension point. Changing the loop itself updates this map.
+ 147&#32;&#32;
+ 148  | Goal | Mechanism |</code></pre></div>
+    </details>
+<details class="source" id="s32">
+      <summary><span class="mono">S32</span><span>Scope 的 effect 所有权<small>packages/core/scope/src/index.ts · L120</small></span><span class="plus">+</span></summary>
+      <div class="source-body"><p>固定版本 <code>8bd073392e</code> 的源码摘录。<a href="../../packages/core/scope/src/index.ts">打开本地文件</a>（本地文件可能随后续更新变化）。</p><pre><code> 120  /** Shared no-op plugin used as the backing scope fiber. */
+ 121  function scope(): void {}
+ 122&#32;&#32;
+ 123  /** Options accepted by {@link createScope}. */
+ 124  export interface CreateScopeOptions {
+ 125    /** Enclosing scope bound via {@link bindScopeParent} before the scope is usable; the binding stays internal. */
+ 126    parent?: ScopeKey
+ 127  }
+ 128&#32;&#32;
+ 129  /**
+ 130   * Mint a scope under `ctx`. The scoped context inherits the minting plugin&#x27;s
+ 131   * dependency API and owns every registration made through it.
+ 132   * @param ctx - active context whose dependency API the scope inherits.
+ 133   * @param key - opaque identity used for listener routing.
+ 134   * @param options - optional scope-chain placement.
+ 135   * @returns the scoped context and exact/shared disposal boundaries.
+ 136   */
+ 137  export function createScope(ctx: Context, key: ScopeKey, options?: CreateScopeOptions): Scope {
+ 138    if (options?.parent !== undefined) bindScopeParent(key, options.parent)
+ 139    const fiber = ctx.plugin(scope)
+ 140    const scoped: Context = fiber.ctx.extend({ [kScope]: key })
+ 141    let disposing: Promise&lt;void&gt; | undefined
+ 142    return {
+ 143      ctx: scoped,
+ 144      rawDispose: fiber.dispose,
+ 145      dispose: () =&gt; (disposing ??= quiesceFiber(fiber)),
+ 146    }
+ 147  }
+ 148&#32;&#32;
+ 149  /**
+ 150   * Read the nearest scope tag inherited by a context.</code></pre></div>
+    </details></div>
+</section>
+</div>
+<footer class="footer"><strong>DeepSeek Harness · 源码设计分析</strong><br>生成日期：2026-11-04 · 研究基线：8bd073392e · 方法：源码事实 / 分析推论 / 验证范围分开呈现。<a class="backtop" href="#top">回到顶部 ↑</a></footer>
+</main>
+<script>
+const steps=[
+["01 · 输入进入统一 inbox","Agent 从 inbox 领取输入。turn/start 在首批输入领取前打开回合；注入上下文等待可唤醒的消息。一份持久 inbox 投影让没有 live Agent 时也能看到待处理输入。"],
+["02 · 固定本 step 的模型与工具集合","先取得 Session 的模型选择，再解析本 step 可用工具并组装提示。条件工具的选择属于本 step，重试复用这份选择，避免请求重试时能力集合无意漂移。"],
+["03 · 允许、改写或拒绝；准备适配器","agent/pre-step waterfall 可接受、改写或拒绝输入；首批输入被拒绝或变为空时，可以关闭 turn 而不产生 step。随后 prepareCall 绑定适配器。异步准备阶段取消时，不提交本次 system/user 输入。"],
+["04 · 从日志构造冻结请求","记录进入请求的用户、系统与请求配置数据，再由 session.deriveMessages() 派生模型历史。冻结消息及请求，避免流式执行过程中同一请求被其他可变状态污染。"],
+["05 · 瞬时流用于 UI，结算结果进入日志","流式 chunk 通过 agent/assistant-stream 实时发布。结算时提交 assistant/message 或日志专用的 assistant/attempt。取消且已有安全前缀时，也可保留为 interrupted 的 message。未结算流在进程硬退出时不能保证恢复。"],
+["06 · 工具经过共享策略管线","内置 executor 执行已准入工具集合。tools/pre-execute 负责 allow/deny/ask；之后的 monotonic guard 可以拒绝且不能被下游重新放行。执行与后处理后得到最终结果，并记录相关调用与结果。"],
+["07 · 有待处理结果则继续，否则结算 turn","工具结果通常需要下一次模型请求消费；若有下一 step 输入，同样继续。agent/turn-stopping 提供结束前扩展点，随后写入 turn/end。可见输出与收尾事件都属于这次执行的明确结果。"],
+["08 · 投影和持久化伴随事件持续推进","Session projection 将事件 fold 成当前状态，UI 或查询读取快照。持久化将事件写入存储；缓存可失效并从日志重建。此处是横切职责，不是必须等到步骤 07 才开始的最终保存动作。"]
+];
+document.querySelectorAll("[data-step]").forEach(button=>button.addEventListener("click",()=>{
+document.querySelectorAll("[data-step]").forEach(b=>b.setAttribute("aria-pressed",String(b===button)));
+const [title,text]=steps[Number(button.dataset.step)];document.getElementById("flowTitle").textContent=title;document.getElementById("flowText").textContent=text;
+}));
+document.querySelectorAll("[data-env]").forEach(button=>button.addEventListener("click",()=>{
+const remote=button.dataset.env==="ssh";document.querySelectorAll("[data-env]").forEach(b=>b.setAttribute("aria-pressed",String(b===button)));
+document.getElementById("executionTitle").textContent=remote?"文件与进程 · SSH 远端":"文件与进程 · 本机";
+document.getElementById("executionPills").replaceChildren(...(remote?["fs-ssh","subprocess-ssh","sandbox-ssh"]:["fs-local","subprocess-local","sandbox-local"]).map(t=>{const s=document.createElement("span");s.className="pill";s.textContent=t;return s;}));
+document.getElementById("executionCaption").textContent=remote?"文件与进程接口共同使用远端路径语义。":"Bash、终端和 LSP 等消费者使用这些服务。";
+document.getElementById("executionNote").textContent=remote?"SSH 示例要求两端 Linux/macOS、OpenSSH、known-host 与 helper 等前提；断线不会自动重放写入或进程启动。这里只改变示意，不建立连接。":"当前展示本地机制。切换按钮只改变报告示意，不会连接主机或执行命令。";
+}));
+const sources=[...document.querySelectorAll(".source")];
+document.getElementById("sourceSearch").addEventListener("input",e=>{const q=e.target.value.trim().toLowerCase();let n=0;sources.forEach(s=>{s.hidden=!s.textContent.toLowerCase().includes(q);if(!s.hidden)n++;});document.getElementById("sourceCount").textContent=`${n} / ${sources.length} 条证据`;});
+document.getElementById("expandSources").addEventListener("click",e=>{const expand=sources.some(s=>!s.hidden&&!s.open);sources.filter(s=>!s.hidden).forEach(s=>s.open=expand);e.target.textContent=expand?"收起全部":"展开全部";});
+function openSource(hash){if(!/^#s\d+$/.test(hash))return;const target=document.querySelector(hash);if(target){target.hidden=false;target.open=true;}}
+document.querySelectorAll('a[href^="#s"]').forEach(a=>a.addEventListener("click",()=>openSource(a.hash)));
+openSource(location.hash);
+const links=[...document.querySelectorAll(".rail nav a")];
+const observer=new IntersectionObserver(entries=>{entries.forEach(entry=>{if(entry.isIntersecting)links.forEach(a=>a.classList.toggle("active",a.hash===`#${entry.target.id}`));});},{rootMargin:"-10% 0px -65% 0px"});
+document.querySelectorAll("section.section").forEach(s=>observer.observe(s));
+document.getElementById("printBtn").addEventListener("click",()=>window.print());
+</script>
+</body>
+</html>
