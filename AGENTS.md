@@ -1,6 +1,6 @@
 # AGENTS.md
 
-DeepSeek Harness is an all-plugin Cordis agent harness. Read [docs/architecture.md](docs/architecture.md) before changing `packages/`; follow [docs/AGENTS.md](docs/AGENTS.md) for documentation.
+DeepSeek Harness (DSH) is an all-plugin Cordis agent harness. Read [docs/architecture.md](docs/architecture.md) before changing `packages/`. Follow [docs/AGENTS.md](docs/AGENTS.md) for documentation.
 
 ## Pre-stable APIs and released Session data
 
@@ -10,7 +10,7 @@ Acknowledge [declared persistence-type changes](docs/cookbook/reviewing-persiste
 
 Record each externally perceptible breaking change immediately in an [upgrade guide](.agents/skills/dsh-create-upgrade-guide/SKILL.md).
 
-**Application launch.** Only `dsh` profiles launch supported Node apps; package bins, demos, and public SDK argv escapes are forbidden ([rule](docs/architecture.md#application-launch)).
+**Application launch.** Only [`dsh` CLI](apps/cli/package.json) profiles launch supported Node apps. Package bins, demos, and public SDK argv escapes are forbidden ([rule](docs/architecture.md#application-launch)).
 
 ## Repository layout
 
@@ -102,13 +102,14 @@ pnpm run check:windows-wine  # ONLY when diagnosing a known Windows failure (nee
 pnpm run doc-sync       # documentation gates (scripts/run-gates.ts)
 pnpm run test:docs      # quick documentation checks (no build; doc-quick aggregate)
 pnpm run website:build  # VitePress build (doubles as dead-link check)
-pnpm dsh --profile headless "task"  # run one task from source (needs DEEPSEEK_API_KEY)
-pnpm dsh web            # Web UI from source; build first
-pnpm run dev:web        # watch-build client plugins
-pnpm run demo:ptc -- "task"  # headless PTC mode run (needs key)
-pnpm run dev:web | dev:desktop  # build:artifacts, then launch; Web also rebuilds client bundles on edits. start:web | start:desktop skip the build
-make web|dev-web|desktop|dev-desktop|build  # the same commands; ARGS='--no-open' forwards options
+pnpm dsh --profile headless "task"  # from source, requires DEEPSEEK_API_KEY
+pnpm dsh web            # source Web UI, build first
+pnpm run demo:ptc -- "task"  # headless PTC, requires key
+pnpm run dev:web | dev:desktop  # build:artifacts then launch. Web rebuilds client plugins on edits. start:web | start:desktop skip building.
+make web|dev-web|desktop|dev-desktop|build  # aliases, ARGS='--no-open' forwards options
 ```
+
+**macOS window selection.** Target the running app’s `CFBundleIdentifier` from `Contents/Info.plist` ([local `com.deepseek.harness`](apps/desktop/packaging/README.md#local-macos-dmg-without-release-signing), [production `com.deepseek.dsh`](apps/desktop/config/macos-packaging/production.env.example)). If Computer Use rejects that ID with `Invalid app`, select the window through macOS Accessibility and report the lookup failure.
 
 ### Host sandbox failures
 
@@ -118,11 +119,10 @@ If a required `gh`, `pnpm`, build, test, or generator command fails because the 
 
 Before pushing, follow [dsh-pre-push-checks](.agents/skills/dsh-pre-push-checks/SKILL.md); report only commands run. After `gh stack sync`, validate immediately; do not merge before checks pass.
 
-- Match evidence to the surface: focused behavior tests, model/user-output snapshots, `doc-sync` for docs, built smokes for published paths, and real-API e2e for providers.
-- Never default to the full suite or repeat a passing check for commit or push. CI owns exhaustive coverage and the platform matrix; rehearse all locally only by explicit request, for CI diagnosis, or for an irreducibly repository-wide change.
-- `test:coverage`, not `test`, is the CI coverage gate ([why](docs/testing.md)).
-- Develop with `build:artifacts`; before claiming completion, run `build:check` after the latest `build:artifacts`, or `build` ([layout](docs/development.md#typescript-project-layout)).
-- **Web browser automation and GIF recording:** launch with `pnpm dsh web --patch apps/web/tests/pin-browse-picker.overlay.yml` to use the [in-page directory picker](apps/web/tests/pin-browse-picker.overlay.yml); omit this override only when testing native picker behavior explicitly.
+- Select focused behavior tests, model/user-output snapshots, `doc-sync` for docs, built smokes for published paths, or real-API provider e2e.
+- CI owns exhaustive coverage and the platform matrix. Run full suites locally only by explicit request, for CI diagnosis, or for irreducibly repository-wide changes. Skip commit/push reruns of passing checks.
+- Develop with `build:artifacts`. Finish with `build:check` against the latest artifacts or `build` ([layout](docs/development.md#typescript-project-layout)).
+- For Web automation and GIFs, use `pnpm dsh web --patch apps/web/tests/pin-browse-picker.overlay.yml` ([in-page directory picker](apps/web/tests/pin-browse-picker.overlay.yml)) except for native picker tests.
 
 ## Secrets / .env
 
