@@ -50,6 +50,36 @@ worktrees/
 .typert-*/
 native/system/test/bin/
 
+# TypeScript output emitted beside sources in these workspaces.
+/packages/bundle/web-app/src/*.js
+/packages/bundle/web-app/src/*.js.map
+/packages/bundle/web-app/src/*.d.ts
+/packages/bundle/web-app/src/*.d.ts.map
+/packages/host/frontend-static/src/*.js
+/packages/host/frontend-static/src/*.js.map
+/packages/host/frontend-static/src/*.d.ts
+/packages/host/frontend-static/src/*.d.ts.map
+/packages/llm/deepseek-llm-api-extensions/src/*.js
+/packages/llm/deepseek-llm-api-extensions/src/*.js.map
+/packages/llm/deepseek-llm-api-extensions/src/*.d.ts
+/packages/llm/deepseek-llm-api-extensions/src/*.d.ts.map
+/packages/shell/shell-env/src/*.js
+/packages/shell/shell-env/src/*.js.map
+/packages/shell/shell-env/src/*.d.ts
+/packages/shell/shell-env/src/*.d.ts.map
+/packages/test-support/llm-replay/src/*.js
+/packages/test-support/llm-replay/src/*.js.map
+/packages/test-support/llm-replay/src/*.d.ts
+/packages/test-support/llm-replay/src/*.d.ts.map
+/packages/test-support/loader-smoke/src/*.js
+/packages/test-support/loader-smoke/src/*.js.map
+/packages/test-support/loader-smoke/src/*.d.ts
+/packages/test-support/loader-smoke/src/*.d.ts.map
+/packages/test-support/session-snapshot/src/*.js
+/packages/test-support/session-snapshot/src/*.js.map
+/packages/test-support/session-snapshot/src/*.d.ts
+/packages/test-support/session-snapshot/src/*.d.ts.map
+
 # Generated company-signed CUA release record.
 /packages/experimental/cua-macos/cua-helper.json
 
