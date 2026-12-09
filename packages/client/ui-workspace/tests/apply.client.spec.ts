@@ -6,7 +6,7 @@ import type {
   ISessions, SessionListState, SessionReference, SessionSnapshot, SessionSummary,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import { SessionForkError } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { WorkspaceId, WorkspaceSnapshot, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { WorkspaceCreateRequest, WorkspaceId, WorkspaceSnapshot, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { HostObservable, PropsRenderSlots, StoredEntry } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -77,9 +77,9 @@ async function bench(access: 'fake' | 'static' = 'fake') {
   const whenResourceAccess = vi.fn((): () => void => stopGuard)
   if (access === 'static') new StaticRemoteAccess(ctx)
   else ctx.provide('remoteAccess', { source: accessSource, whenAccess: vi.fn(() => () => {}), whenResourceAccess })
-  const create = vi.fn(async (input: { name: string } | { path: string }) => ({
+  const create = vi.fn(async (input: WorkspaceCreateRequest) => ({
     workspaceId: 'ws-new' as never,
-    path: 'name' in input ? `/projects/${input.name}` : input.path,
+    path: input.path ?? `/projects/${input.title}`,
     title: 'new', sessionIds: [], createdAt: '0', updatedAt: '0',
   }))
   const rename = vi.fn(async () => ({}))
@@ -1053,7 +1053,16 @@ it('captures Workspace menu requests, rechecks mutable access, and withdraws reg
   const target = { kind: 'workspace' as const, value: { workspaceId: 'alpha' as WorkspaceId, path: '/projects/alpha', displayTitle: 'Alpha' } }
   const menu = b.ctx.contextMenus.resolve(target)
   await menu.ready
-  expect(menu.source.getSnapshot().map(item => item.id)).toEqual(['workspace.rename/rename', 'workspace.delete/delete'])
+  expect(menu.source.getSnapshot().map(item => item.id)).toEqual([
+    'workspace.configure/configure', 'workspace.rename/rename', 'workspace.delete/delete',
+  ])
+  const editMenu = b.ctx.contextMenus.resolve(target)
+  await editMenu.ready
+  editMenu.select('workspace.configure/configure')
+  expect(browser.hooks.workspaceActionRequest.getSnapshot()).toMatchObject({
+    action: 'configure', workspaceId: 'alpha', displayTitle: 'Alpha', workspace: workspace('alpha', []),
+  })
+  browser.settleWorkspaceAction()
   menu.select('workspace.rename/rename')
   expect(browser.hooks.workspaceActionRequest.getSnapshot()).toEqual({ action: 'rename', workspaceId: 'alpha', displayTitle: 'Alpha', storedTitle: 'alpha' })
   browser.settleWorkspaceAction()

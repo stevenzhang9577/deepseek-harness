@@ -6,9 +6,9 @@
  */
 
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { SessionActivity, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { SessionActivity, WorkspaceDirectory, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 
-export type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+export type { WorkspaceDirectory, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 export type {
   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap,
 } from '@deepseek-ai/dsh-workspace/types'
@@ -17,10 +17,16 @@ export type { DirectoryEntry, DirectoryListing } from '@deepseek-ai/dsh-host-dir
 /** One durable Workspace projected for browser consumers. */
 export interface WorkspaceView {
   readonly workspaceId: WorkspaceId
-  /** Canonical host directory path. */
+  /** Canonical primary Host directory for new Sessions. */
   readonly path: string
   /** User-visible title. */
   readonly title: string
+  /** Additional Host directories, omitted when none are configured. */
+  readonly directories?: readonly WorkspaceDirectory[]
+  /** Settings revision, omitted for a registration that has never been edited. */
+  readonly configurationRevision?: number
+  /** Former primary directories used to recognize previously selected blank Sessions. */
+  readonly formerPrimaryPaths?: readonly string[]
   /** Sessions accounted to this Workspace in manual order. */
   readonly sessionIds: readonly SessionId[]
   /** ISO-8601 creation instant. */
@@ -33,8 +39,18 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** The requested directory cannot back a Workspace. */
     'workspace/invalid-path': { readonly path: string }
+    /** The directory already appears in this selection or is another Workspace's primary directory. */
+    'workspace/directory-conflict': { readonly path: string }
+    /** The settings changed after the editor opened. */
+    'workspace/configuration-conflict': { readonly workspaceId: WorkspaceId }
     /** Another Workspace already uses the requested name. */
     'workspace/name-conflict': { readonly name: string }
+    /** The title cannot be used as one folder name on the Host. */
+    'workspace/folder-name-invalid': { readonly name: string }
+    /** An unregistered filesystem entry already occupies the automatic folder location. */
+    'workspace/folder-exists': { readonly path: string }
+    /** The Host could not resolve or create the managed Workspace folder. */
+    'workspace/folder-create-failed': { readonly path?: string }
     /**
      * The Session still has running work — its own turn, a subagent, a
      * background job, or an active schedule — so archiving was refused
@@ -61,9 +77,22 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   }
 }
 
-/** Existing directory requested for Workspace adoption. */
+/** Folder selection and settings for a new Workspace. */
 export interface WorkspaceCreateRequest {
+  /** Existing working directory. Omit to create a folder named after `title`. */
+  readonly path?: string
+  /** Display title, required as a valid folder name when `path` is omitted. */
+  readonly title?: string
+  readonly directories?: readonly WorkspaceDirectory[]
+}
+
+/** Replace a Workspace's settings at the revision the editor read. */
+export interface WorkspaceConfigureRequest {
+  readonly workspaceId: WorkspaceId
+  readonly expectedRevision: number
   readonly path: string
+  readonly title: string
+  readonly directories: readonly WorkspaceDirectory[]
 }
 
 /** Created or previously registered Workspace. */

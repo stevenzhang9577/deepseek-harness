@@ -8,6 +8,7 @@ import type {
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
   WorkspaceBaseline,
+  WorkspaceConfigureRequest,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
   WorkspaceDeleteValue,
@@ -120,6 +121,17 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
    */
   async rename(workspaceId: WorkspaceId, title: string): Promise<RemoteResult<WorkspaceValue>> {
     const result = await this.remote.rename({ workspaceId, title })
+    if (result.ok) this.upsert(result.value.workspace)
+    return result
+  }
+
+  /**
+   * Save settings and merge the authoritative row.
+   * @param input - Replacement settings and expected revision.
+   * @returns The generated Remote result.
+   */
+  async configure(input: WorkspaceConfigureRequest): Promise<RemoteResult<WorkspaceValue>> {
+    const result = await this.remote.configure(input)
     if (result.ok) this.upsert(result.value.workspace)
     return result
   }
@@ -387,7 +399,8 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
     const installed = this.items[index]
     // Unary responses and stream increments race on separate requests. Keep
     // the newest Host projection regardless of their arrival order.
-    if (installed !== undefined && Date.parse(view.updatedAt) < Date.parse(installed.updatedAt)) return
+    if (installed !== undefined && ((view.configurationRevision ?? 0) < (installed.configurationRevision ?? 0)
+      || Date.parse(view.updatedAt) < Date.parse(installed.updatedAt))) return
     if (!this.committedOrder.includes(view.workspaceId)) {
       this.committedOrder = [view.workspaceId, ...this.committedOrder]
     }

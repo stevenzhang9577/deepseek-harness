@@ -7,22 +7,26 @@
 
 import { randomUUID } from 'node:crypto'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { mkdir, stat } from 'node:fs/promises'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type { DomainGlobal, KvTable } from '@deepseek-ai/dsh-storage-domain'
-import { WorkspaceEntity } from './entity.ts'
+import { matchesPrimaryPath, sameDirectories, WorkspaceEntity } from './entity.ts'
 import type { WorkspaceEntityHost } from './entity.ts'
 
 export { WorkspaceMoveInvalidError } from './entity.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath, realpathNormalize } from './paths.ts'
 import { workspaceDomainSpec } from './spec.ts'
 import type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
-import type { SessionActivity, Workspace, WorkspaceId as WorkspaceIdBrand } from './types.ts'
+import type {
+  SessionActivity, Workspace, WorkspaceConfiguration, WorkspaceDirectory, WorkspaceId as WorkspaceIdBrand,
+} from './types.ts'
 
 export type {
   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, Workspace,
+  WorkspaceConfiguration, WorkspaceDirectory,
 } from './types.ts'
 export { workspaceDomainState, workspaceRecord, workspaceDomainSpec } from './spec.ts'
 export type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
@@ -94,6 +98,18 @@ export class WorkspaceOrderInvalidError extends Error {
   }
 }
 
+/** A selected directory is invalid or conflicts with an existing selection. */
+export class WorkspaceDirectoryError extends HarnessError {
+  override readonly name = 'WorkspaceDirectoryError'
+  /**
+   * @param code - Validation failure or directory conflict.
+   * @param path - Directory selected by the caller.
+   * @param options - Underlying filesystem failure, when present.
+   */
+  constructor(override readonly code: 'workspace/invalid-path' | 'workspace/directory-conflict', readonly path: string, options?: ErrorOptions) {
+    super(`${code === 'workspace/invalid-path' ? 'Cannot use directory' : 'Directory is already in use'}: ${path}`, code, options)
+  }
+}
 
 /** The session an archive request is about to write into the archive set. */
 export interface SessionActivityRequest {
@@ -199,7 +215,10 @@ export class WorkspaceRegistry extends Service {
 
   private readonly host: WorkspaceEntityHost = {
     table: () => this.requireTable(),
-    candidateMatches: (id, path) => this.sessionPaths.get(id) === path || this.missingSessionPaths.has(id),
+    candidateMatches: (id, record) => {
+      const path = this.sessionPaths.get(id)
+      return path === undefined ? this.missingSessionPaths.has(id) : matchesPrimaryPath(record, path)
+    },
     readSessionHeader: id => this.readSessionHeader(id),
     sessionHeader: (id) => {
       const header = this.headers.get(id)
@@ -255,17 +274,59 @@ export class WorkspaceRegistry extends Service {
    * @param title - Display title used only when a new record is created.
    * @returns the existing or newly durable workspace.
    */
-  // TODO: `title` lost its last production caller when the gateway's
-  // create-by-name branch was deleted
-  // (.agents/notes/archived/simplification/2026-07-31-one-route-to-add-a-workspace.md);
-  // drop the parameter with its @param clause and the `create(path, title?)`
-  // lines in this package's README pair.
   async create(path: string, title?: string): Promise<Workspace> {
-    const canonical = await realpathNormalize(path)
-    if (!(await stat(canonical)).isDirectory()) {
-      throw new Error(`cannot create a workspace at '${canonical}': path is not a directory`)
-    }
-    return await this.enqueueOperation(() => this.createCanonical(canonical, title))
+    const canonical = await existingDirectory(path)
+    return this.enqueueOperation(() => this.createCanonical(canonical, title))
+  }
+
+  /**
+   * Register settings or resolve the existing Workspace for a quick open.
+   * Identical settings can be submitted again after an interrupted response.
+   * @param path - Primary directory to use.
+   * @param title - Display title for creation, or the directory-derived default.
+   * @param directories - Additional directories to save with the new Workspace.
+   * @returns The durable Workspace and whether it was created.
+   */
+  async register(path: string, title?: string, directories?: readonly WorkspaceDirectory[]): Promise<{
+    workspace: Workspace
+    created: boolean
+  }> {
+    const canonical = await checkedDirectory(path)
+    return this.enqueueOperation(async () => {
+      const existing = this.byPrimaryPath(canonical)
+      const additional = await this.checkDirectories(canonical, directories ?? [], existing)
+      if (existing !== undefined) {
+        if ((title !== undefined && existing.title !== title)
+          || (directories !== undefined && !sameDirectories(existing.directories, additional))) {
+          throw new WorkspaceDirectoryError('workspace/directory-conflict', path)
+        }
+        return { workspace: existing, created: false }
+      }
+      return { workspace: await this.createCanonical(canonical, title, false, additional), created: true }
+    })
+  }
+
+  /**
+   * Save an existing Workspace's settings atomically.
+   * @param id - Workspace to edit.
+   * @param configuration - New title, primary directory, and additional directories.
+   * @param checkRevision - Reject an outdated settings edit at the write slot.
+   * @returns The saved entity, or undefined if the registration was removed.
+   */
+  configure(
+    id: WorkspaceId, configuration: WorkspaceConfiguration, checkRevision: (revision: number) => void,
+  ): Promise<Workspace | undefined> {
+    return this.enqueueOperation(async () => {
+      const existing = this.entities.get(id)
+      if (existing === undefined) return undefined
+      checkRevision(existing.configurationRevision)
+      const path = configuration.path === existing.path ? existing.path : await checkedDirectory(configuration.path)
+      const owner = this.byPrimaryPath(path)
+      if (owner !== undefined && owner.id !== id) throw new WorkspaceDirectoryError('workspace/directory-conflict', path)
+      const directories = await this.checkDirectories(path, configuration.directories, existing)
+      await existing.configure({ ...configuration, path, directories }, checkRevision)
+      return existing
+    })
   }
 
   /**
@@ -306,6 +367,18 @@ export class WorkspaceRegistry extends Service {
    */
   get(id: WorkspaceId): Workspace | undefined {
     return this.entities.get(id)
+  }
+
+  /**
+   * Resolve an existing Session's recorded Workspace.
+   * @param id - Session to locate.
+   * @returns The Workspace that accounts for it, if any.
+   */
+  forSession(id: SessionId): Workspace | undefined {
+    for (const workspace of this.entities.values()) {
+      if (workspace.hasSession(id)) return workspace
+    }
+    return undefined
   }
 
   /**
@@ -531,17 +604,37 @@ export class WorkspaceRegistry extends Service {
    * @returns the workspace owning the canonical path, when one exists.
    */
   async resolveByPath(path: string): Promise<Workspace | undefined> {
-    const canonical = await realpathNormalize(path)
+    return this.byPrimaryPath(await realpathNormalize(path))
+  }
+
+  private byPrimaryPath(canonical: string): WorkspaceEntity | undefined {
     for (const entity of this.entities.values()) {
       if (entity.path === canonical) return entity
     }
     return undefined
   }
 
-  private async createCanonical(canonical: string, title?: string, firstUse = false): Promise<WorkspaceEntity> {
-    for (const entity of this.entities.values()) {
-      if (entity.path === canonical) return entity
+  private async checkDirectories(
+    primary: string, directories: readonly WorkspaceDirectory[], existing?: Workspace,
+  ): Promise<WorkspaceDirectory[]> {
+    const seen = new Set([primary])
+    const checked: WorkspaceDirectory[] = []
+    for (const directory of directories) {
+      const saved = existing?.directories.find(saved => saved.path === directory.path)
+      const unchangedAccess = saved !== undefined && (saved.access === directory.access || directory.access === 'read-only')
+      const path = unchangedAccess ? directory.path : await checkedDirectory(directory.path)
+      if (seen.has(path)) throw new WorkspaceDirectoryError('workspace/directory-conflict', directory.path)
+      seen.add(path)
+      checked.push({ path, access: directory.access })
     }
+    return checked
+  }
+
+  private async createCanonical(
+    canonical: string, title?: string, firstUse = false, directories: readonly WorkspaceDirectory[] = [],
+  ): Promise<WorkspaceEntity> {
+    const existing = this.byPrimaryPath(canonical)
+    if (existing !== undefined) return existing
 
     const workspaceName = title ?? defaultWorkspaceTitle(canonical)
     const table = this.requireTable()
@@ -551,6 +644,7 @@ export class WorkspaceRegistry extends Service {
     const record: WorkspaceRecord = {
       path: canonical,
       title: workspaceName,
+      ...(directories.length === 0 ? {} : { directories: [...directories] }),
       sessionIds: [],
       createdAt: now,
       updatedAt: now,
@@ -802,6 +896,13 @@ export class WorkspaceRegistry extends Service {
         )
       }
       paths.set(record.path, id)
+      const currentDirectories = [record.path, ...(record.directories ?? []).map(directory => directory.path)]
+      const formerPaths = record.formerPrimaryPaths ?? []
+      if ([...currentDirectories, ...formerPaths].some(path => !fullyQualifiedWorkspacePath(path) || path.includes('\0'))
+        || new Set(currentDirectories).size !== currentDirectories.length
+        || new Set(formerPaths).size !== formerPaths.length || formerPaths.includes(record.path)) {
+        throw new Error(`workspace domain is inconsistent: invalid directory settings for workspace '${id}'`)
+      }
       for (const sessionId of record.sessionIds) {
         const holder = accounted.get(sessionId)
         if (holder !== undefined) {
@@ -876,7 +977,7 @@ export class WorkspaceRegistry extends Service {
     for (const entity of this.entities.values()) {
       const record = this.requireTable().get(entity.id) as WorkspaceRecord
       for (const sessionId of record.sessionIds) {
-        if (this.host.candidateMatches(sessionId, record.path)) continue
+        if (this.host.candidateMatches(sessionId, record)) continue
         const path = this.sessionPaths.get(sessionId)
         const reason = this.invalidSessionPaths.get(sessionId)
           ?? (this.headers.has(sessionId)
@@ -931,6 +1032,22 @@ export class WorkspaceRegistry extends Service {
     })
     this.operationTail = result.then(() => {}, () => {})
     return result
+  }
+}
+
+async function existingDirectory(path: string): Promise<string> {
+  const canonical = await realpathNormalize(path)
+  if (!(await stat(canonical)).isDirectory()) {
+    throw new Error(`cannot create a workspace at '${canonical}': path is not a directory`)
+  }
+  return canonical
+}
+
+async function checkedDirectory(path: string): Promise<string> {
+  try {
+    return await existingDirectory(path)
+  } catch (cause) {
+    throw new WorkspaceDirectoryError('workspace/invalid-path', path, { cause })
   }
 }
 

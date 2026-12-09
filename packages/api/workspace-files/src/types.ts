@@ -128,6 +128,8 @@ export interface WorkspaceDirectoryListing {
 
 /** One workspace-wide search by entry name or workspace-relative path. */
 export interface WorkspaceFileSearchRequest {
+  /** The attached directory to search. Omit for the Session's current directory. */
+  readonly root?: string
   /**
    * Case-insensitive substring to find. Surrounding whitespace is trimmed, and
    * an empty result is refused. Without `/` it matches entry names; with `/` it

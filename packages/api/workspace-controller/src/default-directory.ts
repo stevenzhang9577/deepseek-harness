@@ -1,4 +1,4 @@
-/** Resolve the Host account's Documents directory for first-use Workspace creation. */
+/** Resolve the Host account's folder for managed Workspaces. */
 
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
@@ -28,13 +28,13 @@ export function validateDocumentsDirectory(directory: string, platform: NodeJS.P
 }
 
 /**
- * Resolve the first-use directory on the Host without creating files.
+ * Resolve the managed Workspaces parent directory without creating files.
  * @param documentsDirectory - explicit deployment override for the system Documents directory.
  * @param signal - caller lifetime and lookup deadline.
  * @param internals - platform facts and native command runner.
  * @returns the absolute candidate path.
  */
-export async function defaultWorkspaceDirectory(
+export async function workspaceProjectsDirectory(
   documentsDirectory: string | undefined,
   signal: AbortSignal,
   internals: DocumentsDirectoryInternals = {},
@@ -74,5 +74,21 @@ export async function defaultWorkspaceDirectory(
   }
   directory = validateDocumentsDirectory(directory, platform)
   signal.throwIfAborted()
-  return paths.join(directory, 'deepseek-harness', DEFAULT_WORKSPACE_DIRECTORY)
+  return paths.join(directory, 'deepseek-harness')
+}
+
+/**
+ * Resolve the first-use Workspace directory without creating files.
+ * @param documentsDirectory - explicit deployment override for the system Documents directory.
+ * @param signal - caller lifetime and lookup deadline.
+ * @param internals - platform facts and native command runner.
+ * @returns the absolute candidate path.
+ */
+export async function defaultWorkspaceDirectory(
+  documentsDirectory: string | undefined,
+  signal: AbortSignal,
+  internals: DocumentsDirectoryInternals = {},
+): Promise<string> {
+  const paths = (internals.platform ?? process.platform) === 'win32' ? win32 : posix
+  return paths.join(await workspaceProjectsDirectory(documentsDirectory, signal, internals), DEFAULT_WORKSPACE_DIRECTORY)
 }

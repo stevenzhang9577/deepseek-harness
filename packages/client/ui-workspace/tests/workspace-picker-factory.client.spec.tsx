@@ -131,14 +131,16 @@ describe('workspace.picker Factory', () => {
       runtime.workspaces.stub('create', () => new Promise<WorkspaceView>((settle) => { resolve = settle }))
       openMenu()
       fireEvent.click(screen.getByRole('menuitem', { name: ADD }))
-      // Raising the flow closes the menu; the occupant's pick starts the adoption.
+      // The form opens from the menu and keeps the selected path until confirmation.
       expect(screen.queryByRole('menu')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: '添加文件夹…' }))
       fireEvent.click(screen.getByRole('button', { name: 'probe pick' }))
+      expect(runtime.workspaces.calls.filter(call => call.method === 'create')).toEqual([])
+      fireEvent.click(screen.getByRole('button', { name: '创建工作区' }))
       expect(runtime.workspaces.calls.filter(call => call.method === 'create')).toEqual([
-        { method: 'create', args: [{ path: '/tmp/project' }] },
+        { method: 'create', args: [{ path: '/tmp/project', title: 'project', directories: [] }] },
       ])
-      // The occupant sees the adoption in flight, and the caller hears nothing yet.
-      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'probe pick' }).disabled).toBe(true)
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: '正在保存…' }).disabled).toBe(true)
       expect(screen.getByRole('status').textContent).toBe('none')
       await act(async () => {
         resolve({

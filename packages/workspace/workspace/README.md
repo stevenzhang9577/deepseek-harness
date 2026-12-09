@@ -90,8 +90,8 @@ This section explains the design decisions behind the feature and points at the 
 
 ### Design philosophy
 
-- **One record per canonical path.** `fs.realpath` is the single uniqueness canon: paths are stored canonicalized, so a symlink to an owned directory collides, and uniqueness is string equality of canonical paths.
-- **Membership starts from the recorded account.** The header index validates ordered `sessionIds`; missing-directory candidates retain their account, while other invalid candidates are filtered on read and pruned by the next mutation. `getSessionHeaders()` returns the indexed headers of `sessionIds` in the same order without persistence I/O. The strict canonical-path index used for history bootstrap includes existing directories only.
+- **One registration per canonical primary path.** `fs.realpath` identifies a directory for duplicate checks. A directory can be attached to more than one Workspace. `register()` reuses an equivalent registration. `configure()` saves the title and directories atomically with a revision check.
+- **Membership follows the recorded account.** The header index validates each `sessionId` against the current or a former primary. A missing directory preserves an existing account. `getSessionHeaders()` returns the same ordered members. `forSession()` resolves the recorded owner of one Session.
 - **Header-only reads.** Bootstrap and attach validation read `SessionHeader` fields only; event bodies are never loaded.
 - **Two-write mutations with an explicit marker.** Create and delete persist a `pendingMutation` marker before the record/order pair can diverge, so startup completes exactly the interrupted operation and unmarked divergence fails loud as corruption.
 - **Serialized writes.** Registry operations run on one operation chain; entity mutations go through `table.update` on the domain write chain, stamping `updatedAt` and deciding membership at their chain slot.
@@ -116,7 +116,7 @@ Archive admission is a capability seam over two Host events this package declare
 
 ### Durable shape
 
-The registry opens the `workspace` domain (version 2): a `workspaces` table keyed by `WorkspaceId` plus one global state holding `workspaceIds` (the authoritative display order), `archivedSessionIds`, `pinnedSessionIds`, the optional `defaultWorkspaceId` first-use identity, and the optional `pendingMutation` marker. Archive and pin sets contain Session id strings, default to empty, and carry no per-entry objects or timestamps; the pin array keeps the most recently pinned id first. Archiving clears the pin in the same global-state write without changing Workspace membership. Unarchive runs no session-existence probe, because dropping an id from the set cannot introduce an unknown one, while archive verifies the session before adding it.
+The `workspace` domain writes version 3 and reads version 2. The `workspaces` table stores the primary path, title, ordered Session ids, optional additional directories and access settings, settings revision, and former primary directories. A version 2 record reads as a single-directory Workspace at revision zero. The global record holds registry order, archive and pin sets, first-use identity, and the pending create or delete marker.
 
 ### Lifecycle
 
@@ -150,7 +150,7 @@ Read these pages when this package's view is not enough: the subsystem reference
 
 #### What the model sees
 
-Nothing. `ctx.workspaceRegistry` serves workspace records to host-side consumers only: the package registers no tools, injects no prompts, and writes no session events, so no request field ever carries this package's data.
+The sandbox policy includes additional writable directories in the logged `SANDBOX_POLICY` context for `workspace-write` Sessions.
 
 #### Token effect
 

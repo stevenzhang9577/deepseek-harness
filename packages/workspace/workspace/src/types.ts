@@ -59,23 +59,42 @@ export interface SessionActivity {
   readonly items?: readonly SessionActivityItem[]
 }
 
-/**
- * One workspace: a stable id over an existing directory, a display title, and
- * an ordered candidate account of sessions. Membership validates header cwd
- * against the workspace path, but preserves an existing account when its
- * fully qualified cwd is missing. Consumers only see this interface; the
- * implementation stays private.
- */
+/** An additional Host directory and its requested file access. */
+export interface WorkspaceDirectory {
+  /** Absolute directory path, canonicalized by the registry when saved. */
+  readonly path: string
+  /** A write grant applies only in workspace-write mode. */
+  readonly access: 'read-only' | 'read-write'
+}
+
+/** A Workspace's user-editable fields. */
+export interface WorkspaceConfiguration {
+  /** Display title. */
+  readonly title: string
+  /** Primary directory used by new Sessions. */
+  readonly path: string
+  /** Additional directories in display order. */
+  readonly directories: readonly WorkspaceDirectory[]
+}
+
+/** One Workspace with a stable identity, configurable directories, and ordered Session membership. */
 export interface Workspace {
   /** Stable record id (generated uuid). */
   readonly id: WorkspaceId
 
   /**
-   * Canonical directory path: the `fs.realpath` of the path given at create
-   * time (trailing slashes, `..`, and symlinks all resolved). Never rewritten
-   * afterwards, even when the directory disappears (see {@link status}).
+   * Canonical primary directory, used when creating a new Session.
+   * Reconfiguring it preserves the original cwd of each existing Session.
    */
   readonly path: string
+
+  /** Additional directories in display order. */
+  readonly directories: readonly WorkspaceDirectory[]
+
+  /** Revision of the title and directory settings, independent of Session activity. */
+  readonly configurationRevision: number
+  /** Canonical directories that formerly supplied the cwd for new Sessions, oldest first. */
+  readonly formerPrimaryPaths: readonly string[]
 
   /** Display title. Defaults to the final path segment, or a filesystem root's own spelling; duplicates are allowed. */
   readonly title: string
@@ -91,7 +110,8 @@ export interface Workspace {
    * prepended at attach, explicit reordering goes through
    * `insertSessionBefore`, and activity never reorders. The durable candidate
    * account is filtered synchronously: missing headers, invalid cwd values,
-   * and canonical cwd mismatches are never returned. A fully qualified cwd
+   * and cwd values outside the current and former primary directories are
+   * never returned. A fully qualified cwd
    * whose realpath or directory stat fails with ENOENT preserves an existing
    * candidate, including a dangling symlink; other filesystem failures do not.
    * A subsequent mutation prunes filtered candidates, not missing-directory
@@ -117,9 +137,10 @@ export interface Workspace {
    * accounted id resolves without writing, aside from the durable
    * filtered-candidate prune every accepted mutation performs. A new id's
    * live or persisted
-   * header cwd must resolve to an existing directory equal to {@link path};
-   * unknown ids, missing or invalid cwd values, and mismatches reject without
-   * writing.
+   * header cwd must resolve to the current or a former primary directory.
+   * Former directories admit forks and creations that began before a change.
+   * Unknown ids, invalid paths, and Sessions already owned by another
+   * Workspace reject without writing.
    * @param sessionId - The session to record.
    * @returns resolution after durability.
    */

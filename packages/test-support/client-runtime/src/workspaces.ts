@@ -1,7 +1,7 @@
 /** Test-owned workspaces face: the renderer standard-kit observable plus recorded actions. */
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {
-  IWorkspaces, WorkspaceId, WorkspaceSnapshot, WorkspaceView,
+  IWorkspaces, WorkspaceConfigureRequest, WorkspaceCreateRequest, WorkspaceId, WorkspaceSnapshot, WorkspaceView,
 } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -68,16 +68,34 @@ export class TestWorkspaces implements IWorkspaces {
    * @param input - the Host create payload.
    * @returns the created Workspace view.
    */
-  async create(input: { path: string }): Promise<WorkspaceView> {
+  async create(input: WorkspaceCreateRequest): Promise<WorkspaceView> {
     this.calls.push({ method: 'create', args: [input] })
     const stub = this.stubs.get('create')
     if (stub !== undefined) return await (stub(input) as Promise<WorkspaceView>)
+    const path = input.path ?? `/projects/${input.title}`
     return {
-      workspaceId: `ws-${input.path}` as WorkspaceId,
-      title: input.path,
-      path: input.path,
+      workspaceId: `ws-${path}` as WorkspaceId,
+      title: input.title ?? path,
+      path,
       sessionIds: [],
     } as unknown as WorkspaceView
+  }
+
+  /**
+   * Save Workspace settings and record the command.
+   * @param input - The expected revision and replacement settings.
+   * @returns The stubbed or updated Workspace view.
+   */
+  async configure(input: WorkspaceConfigureRequest): Promise<WorkspaceView> {
+    this.calls.push({ method: 'configure', args: [input] })
+    const stub = this.stubs.get('configure')
+    if (stub !== undefined) return await (stub(input) as Promise<WorkspaceView>)
+    const row = this.list.getSnapshot().items.find(item => item.workspaceId === input.workspaceId)
+    if (row === undefined) throw new Error(`Missing test Workspace ${input.workspaceId}`)
+    return {
+      ...row, title: input.title, path: input.path, directories: input.directories,
+      configurationRevision: input.expectedRevision + 1,
+    }
   }
 
   /**

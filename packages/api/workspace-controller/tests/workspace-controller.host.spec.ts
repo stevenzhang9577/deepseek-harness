@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -117,6 +117,73 @@ async function nextFrame(
 }
 
 describe('WorkspaceController commands', () => {
+  it('creates a same-name folder under Documents and resolves concurrent retries to the same Workspace', async () => {
+    const { controller, ctx, root } = await harness()
+    const title = '中文工作区 Ω'
+    const path = join(root, 'deepseek-harness', title)
+    const [first, retry] = await Promise.all([
+      controller.create({ title: `  ${title}  ` }),
+      controller.create({ title }),
+    ])
+    expect(first).toMatchObject({ created: true, workspace: { path, title, sessionIds: [] } })
+    expect(retry).toEqual({ created: false, workspace: first.workspace })
+    expect(statSync(path).isDirectory()).toBe(true)
+    expect(ctx.workspaceRegistry.list().map(workspace => workspace.id)).toEqual([first.workspace.workspaceId])
+  })
+
+  it('refuses unsafe automatic folder names and existing unregistered filesystem entries', async () => {
+    const { controller, ctx, root } = await harness()
+    const parent = join(root, 'deepseek-harness')
+    await expect(controller.create({ title: '../outside' })).rejects.toMatchObject({ code: 'workspace/folder-name-invalid' })
+    expect(existsSync(parent)).toBe(false)
+
+    const occupied = stageDir(parent, 'occupied')
+    const file = join(occupied, 'note.txt')
+    writeFileSync(file, 'existing content')
+    await expect(controller.create({ title: 'occupied' })).rejects.toMatchObject({
+      code: 'workspace/folder-exists', details: { path: occupied },
+    })
+    expect(readFileSync(file, 'utf8')).toBe('existing content')
+    expect(ctx.workspaceRegistry.list()).toEqual([])
+  })
+
+  it('clears an empty folder created for a rejected Workspace registration', async () => {
+    const { controller, root } = await harness()
+    const title = 'Workspace with unavailable folder'
+    const path = join(root, 'deepseek-harness', title)
+    const directories = [{ path: join(root, 'missing'), access: 'read-only' as const }]
+    await expect(controller.create({ title, directories })).rejects.toMatchObject({ code: 'workspace/invalid-path' })
+    expect(existsSync(path)).toBe(false)
+    await expect(controller.create({ title })).resolves.toMatchObject({ created: true, workspace: { path, title } })
+  })
+
+  it('saves settings atomically and rejects duplicate directories and stale editors', async () => {
+    const { controller, ctx, root } = await harness()
+    const path = stageDir(root, 'source')
+    const docs = stageDir(root, 'docs')
+    const alias = join(root, 'docs-alias')
+    symlinkSync(docs, alias, process.platform === 'win32' ? 'junction' : 'dir')
+    const folders = [{ path: alias, access: 'read-write' as const }]
+    const request = { path, title: '  App  ', directories: folders }
+    const { workspace } = await controller.create(request)
+    expect(workspace).toMatchObject({ path, title: 'App', directories: [{ path: docs, access: 'read-write' }] })
+    await expect(controller.create(request)).resolves.toEqual({ workspace, created: false })
+    await expect(controller.create({ path, title: 'Other' })).rejects.toMatchObject({
+      code: 'workspace/directory-conflict', details: { path },
+    })
+    const duplicate = { path, title: 'Duplicate', directories: [...folders, { path: docs, access: 'read-only' as const }] }
+    await expect(controller.create({ ...duplicate, path: stageDir(root, 'duplicate') }))
+      .rejects.toMatchObject({ code: 'workspace/directory-conflict', details: { path: docs } })
+    const change = { workspaceId: workspace.workspaceId, expectedRevision: 0, title: 'Updated', path: docs, directories: [] }
+    const requests = [controller.configure(change), controller.configure({ ...change, title: 'Stale draft' })]
+    await expect(requests[0]).resolves.toMatchObject({ workspace: { path: docs, title: 'Updated', configurationRevision: 1 } })
+    await expect(requests[1]).rejects.toMatchObject({ code: 'workspace/configuration-conflict' })
+    expect(ctx.workspaceRegistry.get(workspace.workspaceId)).toMatchObject({ title: 'Updated', path: docs, directories: [] })
+    await controller.create({ path })
+    await expect(controller.configure({ ...change, path, expectedRevision: 1 }))
+      .rejects.toMatchObject({ code: 'workspace/directory-conflict', details: { path } })
+  })
+
   it('serializes concurrent path adoption and preserves an existing title', async () => {
     const { controller, root } = await harness()
     const path = stageDir(root, 'alpha')
@@ -160,15 +227,14 @@ describe('WorkspaceController commands', () => {
   it('preserves Remote failures and propagates unexpected registry failures', async () => {
     const { controller, ctx, root } = await harness()
     const remoteFailure = new RemoteError('fixture/failure', 'already mapped', {})
-    const resolveByPath = vi.spyOn(ctx.workspaceRegistry, 'resolveByPath')
+    const register = vi.spyOn(ctx.workspaceRegistry, 'register')
       .mockRejectedValueOnce(remoteFailure)
       .mockRejectedValueOnce('plain failure')
     await expect(controller.create({ path: stageDir(root, 'remote-failure') }))
       .rejects.toBe(remoteFailure)
     const plainFailure = controller.create({ path: stageDir(root, 'plain-failure') })
-    await expect(plainFailure).rejects.toMatchObject({ code: 'workspace/invalid-path' })
-    await expect(plainFailure).rejects.toThrow('plain failure')
-    resolveByPath.mockRestore()
+    await expect(plainFailure).rejects.toBe('plain failure')
+    register.mockRestore()
 
     const created = await controller.create({ path: stageDir(root, 'created') })
     const workspace = ctx.workspaceRegistry.get(created.workspace.workspaceId)

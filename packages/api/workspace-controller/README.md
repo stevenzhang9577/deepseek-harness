@@ -28,6 +28,8 @@ The controller injects `remoteAccess` and registers the `workspace` resource kin
 
 The Client entry provides `ClientWorkspaceModel` and `createWorkspaceStateStream()`. The model owns Workspace rows, registry order, archived and pinned Session identities, unary mutation echoes, and stream/unary race resolution. A newer Host row wins by `updatedAt`; a committed stream order outranks an older unary response; a removed Workspace id cannot be resurrected by delayed data. Pin snapshots change only when their identities or order change. The package exposes framework-neutral snapshots and subscriptions, leaving navigation policy and React hooks to the UI owner. `WorkspaceController.archiveSession(sessionId, { stopActivity })` throws `WorkspaceArchiveError` with the Host's `rpcError`, so a surface can tell the running-work refusal from a missing Session or a carrier fault and offer to stop the work.
 
+`workspace.create` accepts a folder path, an optional name, and optional additional directories. Omit `path` to create a folder named after `title` under the Host account’s `<Documents>/deepseek-harness`. An unregistered entry at that path returns `workspace/folder-exists`. An identical request for an already registered folder resolves to the same Workspace. `workspace.configure` saves all settings for the expected configuration revision. If another editor saved first, it reports `workspace/configuration-conflict`. Canonical path collisions report `workspace/directory-conflict`. Settings and the revision appear in Workspace responses and follow frames.
+
 <a id="first-use-workspace"></a>
 ### First-use Workspace
 
@@ -39,7 +41,7 @@ The [Workspace registry](../../workspace/workspace/README.md#first-use-workspace
 
 | Configuration | Default | Purpose |
 | --- | --- | --- |
-| `documentsDirectory` | System Documents directory | Fully qualified Host directory override |
+| `documentsDirectory` | System Documents directory | Absolute base directory for `deepseek-harness`. Set it to the Host account’s home directory to use `~/deepseek-harness`. |
 | `documentsLookupTimeoutMs` | `10000` | Positive maximum duration of OS directory lookup, in milliseconds |
 
 Documents lookup holds the registry mutation queue, so other Workspace mutations, including registration of a picked directory, can wait up to `documentsLookupTimeoutMs`. Cancellation can stop the lookup; after resolution succeeds, it does not roll back creation or registration.

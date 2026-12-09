@@ -10,6 +10,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -72,6 +73,19 @@ export const inject = ['slots', 'locale', 'sidebarRightTabs', 'sidebarRight', 'r
 export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(NS)
   const handle = createFilesStore()
+  const workspaceSource = createSnapshotStore<WorkspaceSnapshot | undefined>(undefined)
+  ctx.inject(['workspaces'], (scope) => {
+    const list = scope.workspaces.list
+    scope.effect(() => {
+      const refresh = (): void => { workspaceSource.set(list.getSnapshot()) }
+      const unsubscribe = list.subscribe(refresh)
+      refresh()
+      return () => {
+        unsubscribe()
+        workspaceSource.set(undefined)
+      }
+    }, 'ui-sidebar-files: Workspace directories')
+  })
   // One book for the plugin, not per Session: Sessions rooted at the same workspace share its preferences.
   const preferences = createSearchPreferenceBook(createSnapshotStore<unknown>({}, { persist: { name: SEARCH_PREFERENCES_KEY } }))
   const face = filesFace(createList(ctx.remote), createWatch(ctx.remote), canOpenOf(ctx.sidebarRightTabs), (sessionId, tabId) => {
@@ -87,7 +101,7 @@ export function apply(ctx: ClientContext): void {
         return () => { active = false; unsubscribe() }
       }, 'ui-sidebar-files: tab navigation'),
     }
-  }, createSearch(ctx.remote), preferences)
+  }, createSearch(ctx.remote), preferences, workspaceSource)
   // A Factory runs its inject per occurrence, so each store instance gets its
   // one face when it is minted. The shortcut, which acts outside any body, finds
   // the face placed beside the target tab; a tab's loading and loaded drawings

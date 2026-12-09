@@ -500,7 +500,10 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     const summary = saved.sessionId === undefined ? undefined : sessions.byId[saved.sessionId]
     const workspace = summary === undefined ? undefined
       : workspaces.items.find(item => item.sessionIds.includes(summary.id))
-    if (summary !== undefined && (!summary.blank || workspace === undefined)) {
+    const savedInFormerPrimary = summary?.cwd !== undefined
+      && workspace?.formerPrimaryPaths?.includes(summary.cwd) === true
+      && !workspaces.archivedSessionIds.includes(summary.id)
+    if (summary !== undefined && (!summary.blank || workspace === undefined || savedInFormerPrimary)) {
       this.replaceMain(summary.id, this.lifetime.signal, 'preserve')
       return
     }

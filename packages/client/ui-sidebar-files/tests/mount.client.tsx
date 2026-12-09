@@ -248,6 +248,7 @@ const unusedFactoryProps = {
   useSessionRetainInfo: unusedFrameworkProp,
   useSessionAccess: unusedFrameworkProp,
   useWorkspaces: unusedFrameworkProp,
+  useWorkspaceList: <Value,>(select: (snapshot: undefined) => Value) => select(undefined),
   useWorkspaceAccess: unusedFrameworkProp,
   useRemoteAccess: unusedFrameworkProp,
   usePanelInfo: unusedFrameworkProp,

@@ -153,6 +153,8 @@ export interface FilesPaneState {
   width: number
   /** The tree, listed once the navigator is first shown. */
   tree: FilesTreeState | undefined
+  /** Selected additional directory, or the Session's current directory when omitted. */
+  selectedDirectory?: string | undefined
   /** The search field's text, as typed; not persisted. */
   query: string
   /** Whether the files page draws its search bar; hiding it retains the query and results. */
@@ -287,6 +289,7 @@ function tree(state: FilesState, paneId: PaneId): FilesTreeState {
 type FilesActions = {
   autoRefresh: (draft: FilesState, paneId: PaneId, enabled: boolean) => void
   start: (draft: FilesState, paneId: PaneId, root: string) => void
+  selectDirectory: (draft: FilesState, paneId: PaneId, path: string | undefined) => void
   loading: (draft: FilesState, paneId: PaneId, path: string) => void
   loaded: (draft: FilesState, paneId: PaneId, path: string, level: DirLevel) => void
   failed: (draft: FilesState, paneId: PaneId, path: string, failure: RemoteFailure) => void
@@ -322,6 +325,7 @@ export function createFilesStore(): EngineStoreHandle<FilesState, FilesActions> 
       start: (d, paneId: PaneId, root: string) => {
         pane(d, paneId).tree = { root, levels: {}, expanded: [root], autoRefresh: true }
       },
+      selectDirectory: (d, paneId: PaneId, path: string | undefined) => { pane(d, paneId).selectedDirectory = path },
       /**
        * Mark one directory as being listed; a listed level keeps its entries and is marked refreshing.
        * @param d - draft state.

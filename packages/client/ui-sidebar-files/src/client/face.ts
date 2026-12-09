@@ -18,6 +18,7 @@ import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client
 import type { PaneId, TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SidebarRightTabDefinition, SidebarRightTabNavigation } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { childPath, locateFile, relativeFileOf, type DirLevel, type FilesSearchResult, type FilesStoreInstance } from './store.ts'
 import type { WorkspaceFileWatchFrame } from '@deepseek-ai/dsh-api-workspace-files/types'
@@ -147,9 +148,10 @@ export interface FilesInjected {
    * keeps the listing open and lists nothing.
    * @param paneId - the pane being drawn.
    * @param root - absolute path of the workspace root.
+   * @param attached - whether the root is selected from the Workspace's additional folders.
    * @returns the release; the listing closes once no hold remains when the current task ends.
    */
-  readonly hold: (paneId: PaneId, root: string) => () => void
+  readonly hold: (paneId: PaneId, root: string, attached?: boolean) => () => void
   /**
    * Refresh the open directory tree, and run the pane's search again when it
    * has a query, since its results are a snapshot of one search.
@@ -269,6 +271,8 @@ export interface FilesInjected {
    */
   readonly toggleDrawn: (paneId: PaneId, toggle: HTMLElement | null) => void
   readonly hooks: {
+    /** Workspace list when the Workspace Client service is composed. */
+    readonly workspaceList: HostObservable<WorkspaceSnapshot | undefined>
     /** Whether some registered tab type can open an address; a new predicate whenever the tab types change. */
     readonly canOpen: HostObservable<(address: string) => boolean>
   }
@@ -331,6 +335,8 @@ interface PaneRecord {
   searchQuery: string
   /** The preferences the pane's search follows, while its query is not blank. */
   following: { readonly cwd: string; readonly stop: () => void } | undefined
+  /** Whether search must name the current root explicitly. */
+  attached: boolean
   /** The running search, whose answer the pane draws only while it is still this one. */
   searching: AbortController | undefined
   /** The drawn search field. */
@@ -390,6 +396,7 @@ export type PlaceFace = (tabId: TabId, face: FilesInjected) => () => void
  * @param navigationOf - the attached tab's navigation; subscriptions end with this plugin or their disposer.
  * @param search - the workspace search.
  * @param preferences - every workspace's search preferences, shared by every Session.
+ * @param workspaceList - optional Workspace service snapshot.
  * @returns the face factory: session, its store instance, and where to place the face beside tabs in, face out.
  */
 export function filesFace(
@@ -399,6 +406,7 @@ export function filesFace(
   navigationOf: (sessionId: SessionId, tabId: TabId) => HostObservable<SidebarRightTabNavigation>,
   search: SearchWorkspace,
   preferences: WorkspaceSearchPreferenceBook,
+  workspaceList: HostObservable<WorkspaceSnapshot | undefined> = { getSnapshot: () => undefined, subscribe: () => () => {} },
 ): (
   sessionId: SessionId,
   store: Pick<FilesStoreInstance, 'actions' | 'getSnapshot' | 'subscribe'>,
@@ -412,7 +420,7 @@ export function filesFace(
       if (pane === undefined) {
         pane = {
           lifetime: undefined, mounts: 0, tabs: new Set(), holds: 0, root: undefined, scrollTop: 0,
-          searchScrollTop: 0, searchQuery: '', following: undefined, searching: undefined, input: undefined,
+          searchScrollTop: 0, searchQuery: '', following: undefined, attached: false, searching: undefined, input: undefined,
           revealed: undefined, revealing: undefined, drawn: undefined, current: undefined, scrollToCurrent: false,
           focus: undefined, show: false,
           width: createSnapshotStore<number | undefined>(undefined),
@@ -529,7 +537,8 @@ export function filesFace(
         if (pane.drawn !== undefined) pane.drawn.body.scrollTop = 0
         actions.searched(paneId, result)
       }
-      search(sessionId, { query, excludedPaths, includeHidden: showHidden, respectGitignore }, controller.signal).then((answer) => {
+      search(sessionId, { query, excludedPaths, includeHidden: showHidden, respectGitignore,
+        ...(pane.attached ? { root: cwd } : {}) }, controller.signal).then((answer) => {
         settle(answer.ok
           ? {
             kind: 'found', query, tree: buildSearchTree(cwd, answer.value.matches), count: answer.value.matches.length,
@@ -705,10 +714,11 @@ export function filesFace(
         }
       },
       placeBeside: tabId => place(tabId, face),
-      hold(paneId, root) {
+      hold(paneId, root, attached = false) {
         const pane = panes.get(paneId)
         if (pane?.lifetime === undefined) return () => {}
         pane.holds += 1
+        pane.attached = attached
         open(paneId, pane, pane.lifetime.signal, root)
         let held = true
         return () => {
@@ -957,7 +967,7 @@ export function filesFace(
         if (pane !== undefined) pane.toggle = undefined
         drop(paneId)
       },
-      hooks: { canOpen },
+      hooks: { canOpen, workspaceList },
       keyedHooks: { rowWidth: paneId => record(paneId as PaneId).width, searchPreferences: cwd => preferences.source(cwd) },
     }
     return face

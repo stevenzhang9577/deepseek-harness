@@ -8,11 +8,12 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { WorkspaceCommands } from './commands.ts'
 import { DirectoryPickerController } from './directory-picker.ts'
 import { WorkspaceFeed, workspaceView } from './feed.ts'
-import { defaultWorkspaceDirectory, validateDocumentsDirectory } from './default-directory.ts'
+import { defaultWorkspaceDirectory, validateDocumentsDirectory, workspaceProjectsDirectory } from './default-directory.ts'
 import type {
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
   WorkspaceBaseline,
+  WorkspaceConfigureRequest,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
   WorkspaceDeleteRequest,
@@ -33,7 +34,7 @@ import type {
 export type * from './types.ts'
 export { DirectoryPickerController } from './directory-picker.ts'
 
-/** First-use directory policy for the Host account. */
+/** Managed Workspace directory policy for the Host account. */
 export interface Config {
   /** Override the system Documents directory with a fully qualified path. */
   documentsDirectory?: string
@@ -66,14 +67,16 @@ export class WorkspaceController extends TypertRemoteService {
 
   /**
    * @param ctx - Host context containing the Workspace registry.
-   * @param config - first-use directory policy.
+   * @param config - managed Workspace directory policy.
    */
   constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'workspaceController', { namespace: 'workspace' })
     ctx.typert.resources.register('workspace', { field: 'workspaceId' })
     this.config = WorkspaceController.Config(config)
     if (this.config.documentsDirectory !== undefined) validateDocumentsDirectory(this.config.documentsDirectory)
-    this.commands = new WorkspaceCommands(ctx)
+    this.commands = new WorkspaceCommands(ctx, () => workspaceProjectsDirectory(
+      this.config.documentsDirectory, AbortSignal.timeout(this.config.documentsLookupTimeoutMs),
+    ))
     this.feed = new WorkspaceFeed(ctx)
     // This package is the Loader entry for both Remote owners it hosts: the
     // directory-picking seam is abstract and never an entry itself. The child
@@ -83,13 +86,23 @@ export class WorkspaceController extends TypertRemoteService {
   }
 
   /**
-   * Create or idempotently resolve one Workspace over an existing directory.
-   * @param request - directory path to register.
+   * Register a selected directory or create a same-name folder under the Host's Documents directory.
+   * @param request - directory settings, or a title to use as the new folder name.
    * @returns the Workspace and whether this call created it.
    */
   @Remote('create')
   create(request: WorkspaceCreateRequest): Promise<WorkspaceCreateValue> {
     return this.commands.create(request)
+  }
+
+  /**
+   * Update the title, primary directory, and additional directories of a Workspace.
+   * @param request - Workspace identity, editor revision and replacement settings.
+   * @returns The saved Workspace and its revision.
+   */
+  @Remote('configure')
+  configure(request: WorkspaceConfigureRequest): Promise<WorkspaceValue> {
+    return this.commands.configure(request)
   }
 
   /**

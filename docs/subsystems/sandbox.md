@@ -210,9 +210,9 @@ The sandbox-policy service (`ctx.sandboxPolicy`). Owns the deployment default mo
  * deployment default. A session's working directory is its workspace-write
  * boundary, so a Host move of the Session moves the boundary; the configured
  * root is the fallback for agentless calls and, without the working-directory
- * service, sessions without a header directory. Configured extra roots and
- * this Session's active registrations are snapshotted together; existing
- * operations and processes keep their policy.
+ * service, sessions without a header directory. The policy captures configured
+ * extra roots, active Session registrations, and writable attachments from the
+ * Session's Workspace. Operations and processes keep the policy they start with.
  * @param request - optional session and approved mode override.
  * @returns the fully resolved per-call mode and absolute workspace root.
  * @throws `SandboxInvalidRootError` (`SANDBOX_INVALID_ROOT`) when the session's directory is

@@ -11,6 +11,8 @@ import type { SearchMatch } from './search-tree.ts'
 
 /** What one search asks the Host for. */
 export interface WorkspaceSearchRequest {
+  /** Selected additional directory, when searching outside the Session's current directory. */
+  readonly root?: string
   /** The query without surrounding whitespace; never empty. */
   readonly query: string
   /** The paths of the enabled exclusion rules, in list order, as `search-rules.ts` defines them. */

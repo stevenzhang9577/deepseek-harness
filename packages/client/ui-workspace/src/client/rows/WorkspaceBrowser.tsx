@@ -40,6 +40,7 @@ import {
 import { ProjectRowItem, SearchResultItem, SessionNodeItem } from './Rows.tsx'
 import { FLAT_SESSION_ORDER_KEY, type SessionGroupBy } from '../stores.ts'
 import { WorkspacePickFlow } from '../WorkspacePicker.tsx'
+import { WorkspaceForm } from '../WorkspaceForm.tsx'
 import css from './WorkspaceBrowser.module.css'
 
 /**
@@ -919,7 +920,7 @@ export function WorkspaceBrowser({
   open,
   requestSessionRename,
   notifyArchivedNotOpenable,
-  renameWorkspace, useWorkspaceActionRequest, settleWorkspaceAction,
+  renameWorkspace, configureWorkspace, reloadWorkspaceSettings, useWorkspaceActionRequest, settleWorkspaceAction,
   deleteWorkspace,
   insertWorkspaceBefore,
   unarchiveSession,
@@ -931,7 +932,6 @@ export function WorkspaceBrowser({
   useShortcuts,
   useWorkspaceShortcuts,
   requestSearch,
-  requestAddWorkspace,
   closeAddWorkspace,
   setDirectoryBusy,
   renderSlot, renderFactorySlot, useContextMenuOpener, useContextMenu,
@@ -940,7 +940,6 @@ export function WorkspaceBrowser({
   const home = useHostInfo(info => info.home)
   const shortcuts = useShortcuts(rows => rows)
   const searchShortcut = shortcuts.find(row => row.id === 'session.search')
-  const addShortcut = shortcuts.find(row => row.id === 'workspace.add')
   const shortcutState = useWorkspaceShortcuts(state => state)
   // Ordering remains live while the rail or search replaces the list body.
   const list = useSessions(state => state)
@@ -1116,11 +1115,14 @@ export function WorkspaceBrowser({
   const focusSearch = useCallback(() => {
     searchInput.current?.focus({ preventScroll: true })
   }, [])
-  // Section-header ＋ opens the picker menu (same popover in wide and rail
-  // states; the menu anchors on this button).
+  // The shortcut opens the directory directly. The sidebar button opens the form.
   const wsPickerOpen = shortcutState.addRequested
+  const [createWorkspaceOpen, setCreateWorkspaceOpen] = useState(false)
   const wsPlusRef = useRef<HTMLButtonElement>(null)
   const workspaceActionRequest = useWorkspaceActionRequest(value => value)
+  const editWorkspace = workspaceActionRequest?.action === 'configure' ? workspaceActionRequest.workspace : undefined
+  const editDisplayTitle = workspaceActionRequest?.displayTitle
+  const latestSettings = workspaces.find(workspace => workspace.workspaceId === editWorkspace?.workspaceId)
 
   const openSearchResult = (sessionId: SessionId): void => {
     if (archivedSessionIds.includes(sessionId)) {
@@ -1302,19 +1304,17 @@ export function WorkspaceBrowser({
               t={t}
             />
           )}
-          {/* Adding is the button's one action, so a composition with no
-              picking affordance has nothing to offer here: the region hides the
-              button rather than leaving a dead one in the header. */}
           {directoryFlowAvailable && (
-            <Tooltip label={t('workspace.add')} shortcutKeys={addShortcut?.keys} side="bottom" delayMs={500} portal>
+            <Tooltip label={t('workspace.add')} side="bottom" delayMs={500} portal>
               <button
                 ref={wsPlusRef}
                 type="button"
                 className={css.iconButton}
                 aria-label={t('workspace.add')}
-                aria-keyshortcuts={addShortcut?.aria}
+                aria-haspopup="dialog"
+                disabled={shortcutState.directoryBusy}
                 onClick={() => {
-                  requestAddWorkspace()
+                  setCreateWorkspaceOpen(true)
                 }}
               >
                 <IconProjectAddOutlineRegular size={wide ? 16 : 18} />
@@ -1322,8 +1322,34 @@ export function WorkspaceBrowser({
             </Tooltip>
           )}
         </div>
-        {/* Add flow + its error dialog (same package — direct composition). */}
-        <WorkspacePickFlow
+        {editWorkspace !== undefined ? (
+          <WorkspaceForm key={`${editWorkspace.workspaceId}/${editWorkspace.configurationRevision ?? 0}`}
+            mode="edit" t={t} canPick={directoryFlowAvailable}
+            initial={{
+              title: editDisplayTitle ?? editWorkspace.title,
+              path: editWorkspace.path,
+              directories: editWorkspace.directories ?? [],
+            }}
+            renderDirectoryFlow={owner => renderSlot('sidebar.workspaces.directoryFlow', owner)}
+            save={settings => configureWorkspace({
+              ...settings,
+              title: settings.title === editDisplayTitle ? editWorkspace.title : settings.title,
+              workspaceId: editWorkspace.workspaceId,
+              expectedRevision: editWorkspace.configurationRevision ?? 0,
+            })}
+            {...latestSettings !== undefined && latestSettings.configurationRevision !== editWorkspace.configurationRevision
+              ? { reload: () => { reloadWorkspaceSettings(latestSettings.workspaceId, latestSettings.title) } } : {}}
+            onClose={settleWorkspaceAction} onSaved={settleWorkspaceAction} />
+        ) : createWorkspaceOpen ? (
+          <WorkspaceForm mode="create" t={t} canPick={directoryFlowAvailable}
+            renderDirectoryFlow={owner => renderSlot('sidebar.workspaces.directoryFlow', owner)}
+            save={createWorkspace}
+            onClose={() => { setCreateWorkspaceOpen(false) }}
+            onSaved={(workspace, openSession) => {
+              setCreateWorkspaceOpen(false)
+              if (openSession) startSession(workspace.workspaceId, { clearPreviousDraft: false })
+            }} />
+        ) : <WorkspacePickFlow
           t={t}
           open={wsPickerOpen}
           anchorRef={wsPlusRef}
@@ -1339,7 +1365,7 @@ export function WorkspaceBrowser({
             startSession(workspaceId, { clearPreviousDraft: false })
           }}
           onClose={() => { closeAddWorkspace() }}
-        />
+        />}
       </div>
 
       {/* The collapsed rail keeps search as its own 36px control. */}
@@ -1437,7 +1463,7 @@ export function WorkspaceBrowser({
             ))}
       </div>
 
-      {workspaceActionRequest !== null && <WorkspaceDialogs key={`${workspaceActionRequest.action}/${workspaceActionRequest.workspaceId}`}
+      {workspaceActionRequest !== null && workspaceActionRequest.action !== 'configure' && <WorkspaceDialogs key={`${workspaceActionRequest.action}/${workspaceActionRequest.workspaceId}`}
         request={workspaceActionRequest} workspaces={workspaces} renameWorkspace={renameWorkspace} deleteWorkspace={deleteWorkspace}
         settleWorkspaceAction={settleWorkspaceAction} t={t} />}
     </div>

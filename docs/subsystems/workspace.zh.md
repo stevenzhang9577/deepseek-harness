@@ -2,7 +2,7 @@
 
 [English](workspace.md) | 中文
 
-工作区（workspace）是用户工作目录的持久记录：一个建立在规范路径之上的稳定 id、一个显示标题，以及归属于它的会话的有序账本。该子系统是单个包（package）（[dsh-workspace](../../packages/workspace/workspace)，`ctx.workspaceRegistry`）——一项宿主侧可选能力，不属于 agent loop（智能体循环）主干，并且自身不增加模型可见内容（没有工具、没有提示词文本、没有会话事件）；可选的[列表工具](../../packages/session-query/tool-session-list)会把 Workspace ID、标题与路径提供给获准使用它们的模型。它通过[存储领域数据形式](storage.zh.md)存储自己的记录，并对照 [`SessionHeader.cwd`](persistence.zh.md#sessionheader--metadata-beside-the-log) 校验会话成员资格，因此 `storageDomain` 与 `sessionPersistence` 是必需的启动依赖：持久化这一依赖不可用时，插件保持 pending，而不是把这种不可用误当作空历史。设计记录：[领域 KV 存储 Agent Note（agent 决策记录）](../../.agents/notes/proposed/architecture/2026-07-24-domain-kv-storage-and-workspace.zh.md)；引导与 GUI 顺序：[Workspace UI 产品流程 Agent Note](../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md)。
+工作区以稳定的 id 保存主目录、可选附加目录、显示名称和有序会话归属。[工作区注册表](../../packages/workspace/workspace) 通过[存储域](storage.zh.md)保存记录，根据持久化的会话 header 校验归属。它依赖 `storageDomain` 和 `sessionPersistence`。
 
 源码：[`packages/workspace/workspace/src/types.ts`](../../packages/workspace/workspace/src/types.ts)
 
@@ -23,23 +23,24 @@ type WorkspaceId = Branded<'WorkspaceId'>
 消费方只看到 `Workspace` 接口；实现保持包内私有。
 
 ```ts type-equiv
-/**
- * One workspace: a stable id over an existing directory, a display title, and
- * an ordered candidate account of sessions. Membership validates header cwd
- * against the workspace path, but preserves an existing account when its
- * fully qualified cwd is missing. Consumers only see this interface; the
- * implementation stays private.
- */
+/** One Workspace with a stable identity, configurable directories, and ordered Session membership. */
 interface Workspace {
   /** Stable record id (generated uuid). */
   readonly id: WorkspaceId
 
   /**
-   * Canonical directory path: the `fs.realpath` of the path given at create
-   * time (trailing slashes, `..`, and symlinks all resolved). Never rewritten
-   * afterwards, even when the directory disappears (see {@link status}).
+   * Canonical primary directory, used when creating a new Session.
+   * Reconfiguring it preserves the original cwd of each existing Session.
    */
   readonly path: string
+
+  /** Additional directories in display order. */
+  readonly directories: readonly WorkspaceDirectory[]
+
+  /** Revision of the title and directory settings, independent of Session activity. */
+  readonly configurationRevision: number
+  /** Canonical directories that formerly supplied the cwd for new Sessions, oldest first. */
+  readonly formerPrimaryPaths: readonly string[]
 
   /** Display title. Defaults to the final path segment, or a filesystem root's own spelling; duplicates are allowed. */
   readonly title: string
@@ -55,7 +56,8 @@ interface Workspace {
    * prepended at attach, explicit reordering goes through
    * `insertSessionBefore`, and activity never reorders. The durable candidate
    * account is filtered synchronously: missing headers, invalid cwd values,
-   * and canonical cwd mismatches are never returned. A fully qualified cwd
+   * and cwd values outside the current and former primary directories are
+   * never returned. A fully qualified cwd
    * whose realpath or directory stat fails with ENOENT preserves an existing
    * candidate, including a dangling symlink; other filesystem failures do not.
    * A subsequent mutation prunes filtered candidates, not missing-directory
@@ -81,9 +83,10 @@ interface Workspace {
    * accounted id resolves without writing, aside from the durable
    * filtered-candidate prune every accepted mutation performs. A new id's
    * live or persisted
-   * header cwd must resolve to an existing directory equal to {@link path};
-   * unknown ids, missing or invalid cwd values, and mismatches reject without
-   * writing.
+   * header cwd must resolve to the current or a former primary directory.
+   * Former directories admit forks and creations that began before a change.
+   * Unknown ids, invalid paths, and Sessions already owned by another
+   * Workspace reject without writing.
    * @param sessionId - The session to record.
    * @returns resolution after durability.
    */
@@ -123,13 +126,15 @@ interface Workspace {
 }
 ```
 
-所有权的真源是记录中有序的 `sessionIds`，绝不从会话 cwd 派生。成员资格将记录的 header cwd 与工作区路径校验；已有候选的完全限定 cwd 在路径解析或目录 stat 时返回 `ENOENT`，仍保留其归属。这会保留目录缺失或符号链接失效时的记账关系，但不会接纳新会话。失败的写入会拒绝（`insertSessionBefore` 的账本错误以 `WorkspaceMoveInvalidError` 拒绝，存储失败以普通错误拒绝）；每次被接受的变更都盖上 `updatedAt` 时间戳，并持久修剪不再通过成员资格检查的候选项。
+存储的 `sessionIds` 决定会话归属。注册表用当前或曾用主目录校验不可变的 header cwd。完全限定目录解析返回 `ENOENT` 时，保留已有归属。以后的写入会移除未通过归属检查的候选。
 
 ## 注册表：`ctx.workspaceRegistry`
 
 `WorkspaceRegistry`（[签名](#ctxworkspaceregistry--workspaceregistry)）拥有注册与解析。`create(path, title?)` 要求完全限定路径并将其规范化，拒绝不存在的路径（原样传出原始 `ENOENT`）或非目录；当规范路径已被拥有时原样返回既有实体；否则创建一条标题为 `title ?? defaultWorkspaceTitle(path)` 的记录并前插到持久的注册表顺序中（不同规范路径可以共享同一显示标题，没有最终路径段时使用根路径拼写）。`get(id)` 与有序的 `list()` 是同步缓存读取；`resolveByPath(path)` 应用同一套完全限定 realpath 规范但不创建。`delete(id)` 只移除注册记录、顺序条目和会话账本——目录、用户文件、实时会话和已持久化日志一概不动，因此这些会话变为 Ungrouped（[参考](../../packages/workspace/workspace/README.zh.md)）；未知 id 返回 `false`。create 与 delete 会在其两次写入（记录 + 顺序）可能分叉之前先持久写入一个待定变更标记；启动时恰好解决被标记的那次变更——通过删除被标记的表行：这会补完被中断的 delete，并回滚被中断的 create（注册可以重建，因此回滚是安全方向）——而没有标记的顺序/表不一致则作为损坏大声失败。
 
-会话的 cwd 在创建时由创建者赋予，而不是由本注册表赋予——API 网关从所选工作区的 `path` 解析新会话的 cwd（回退到显式或默认 cwd），先创建会话使 cwd 落入其不可变的 [`SessionHeader`](persistence.zh.md#sessionheader--metadata-beside-the-log)，再调用 `attachSession`，后者会把已存储的 header cwd 与工作区路径重新校验一遍。首次成功启动时，注册表仅凭已持久化的 header（`id`、`cwd`、`createdAt`——绝不读事件正文）引导历史：把规范 cwd 有效的会话按目录分组为工作区，最新的排在最前；「已初始化」标记最后写入，因此被中断的引导可以安全续跑。引导只发生这一次：没有 cwd 的历史遗留会话保持 Ungrouped，此后创建的会话只能通过 `attachSession` 加入工作区。
+会话控制器从所选工作区的主目录创建新会话，也可以使用调用方指定的目录或部署默认目录。它先把工作目录写入 [`SessionHeader`](persistence.zh.md#sessionheader--metadata-beside-the-log)，再登记会话。更换主目录后，已有会话保留 header 和归属。首次启动根据持久化 header 中的规范目录为已有会话分组。
+
+注册表的 `register()` 支持创建时附加目录和权限。`configure()` 在一次写入中保存名称、主目录和附加目录。`forSession()` 查询会话登记的工作区。参见[工作区注册表参考](../../packages/workspace/workspace/README.zh.md)。
 
 ## 默认工作区初始化
 
@@ -358,11 +363,18 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 
 ```ts cordis-catalog
 /**
- * Create or idempotently resolve one Workspace over an existing directory.
- * @param request - directory path to register.
+ * Register a selected directory or create a same-name folder under the Host's Documents directory.
+ * @param request - directory settings, or a title to use as the new folder name.
  * @returns the Workspace and whether this call created it.
  */
 @Remote('create') create(request: WorkspaceCreateRequest): Promise<WorkspaceCreateValue>
+
+/**
+ * Update the title, primary directory, and additional directories of a Workspace.
+ * @param request - Workspace identity, editor revision and replacement settings.
+ * @returns The saved Workspace and its revision.
+ */
+@Remote('configure') configure(request: WorkspaceConfigureRequest): Promise<WorkspaceValue>
 
 /**
  * Initialize or reuse the default Workspace during first-use startup. The
@@ -492,12 +504,11 @@ scopeOf(sessionId: SessionId, signal?: AbortSignal): Promise<WorkspaceFileScope 
 @Remote async stat(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): Promise<WorkspaceFileStat>
 
 /**
- * List the direct children of one directory of the Session's workspace: one
- * that resolves inside the workspace root, or one whose path, as the backend
- * spells it before following links, descends from the root by child names
- * through a link that resolves outside it.
+ * List the direct children of a directory. An attached directory's listing
+ * stays inside the registered directory after resolving links. Within the
+ * Session's root, listing also follows links reached by child names.
  * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
- * @param path - workspace path, absolute or relative to the workspace root.
+ * @param path - absolute directory path or a path relative to the Session's root.
  * @param signal - caller cancellation.
  * @returns the directory's children in the backend's stable name order, bounded by the entry cap.
  */
@@ -509,12 +520,13 @@ scopeOf(sessionId: SessionId, signal?: AbortSignal): Promise<WorkspaceFileScope 
  * directories are absent. Within the bounded set of listed files, matches
  * sort by depth, then workspace-relative path.
  * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
- * @param request - the query, literal exclusions, and hidden/ignore switches.
+ * @param request - the query, optional attached root, literal exclusions, and hidden/ignore switches.
  * @param signal - caller cancellation, forwarded to the subprocess; rejection preserves its reason.
  * @returns matches capped by search.maxResults; incomplete marks excess rg files or exit 2.
  * @throws RemoteError `gateway/bad-request`: the query is blank.
- * @throws RemoteError `workspace-file/not-found`: the workspace root does not exist.
- * @throws RemoteError `workspace-file/not-directory`: the workspace root is not a directory.
+ * @throws RemoteError `workspace-file/outside-workspace`: the requested root is unavailable in the Session's Workspace.
+ * @throws RemoteError `workspace-file/not-found`: the search root does not exist.
+ * @throws RemoteError `workspace-file/not-directory`: the search root is not a directory.
  * @throws RemoteError `workspace-file/search-failed`: subprocess is missing, rg cannot launch or execute, or the search times out.
  */
 @Remote async search( workspaceFileScope: WorkspaceFileScope, request: WorkspaceFileSearchRequest, signal: AbortSignal, ): Promise<WorkspaceFileSearchResult>
@@ -526,10 +538,9 @@ scopeOf(sessionId: SessionId, signal?: AbortSignal): Promise<WorkspaceFileScope 
  * @param path - target path; the Host determines its type and applies the workspace check to a directory.
  * @param signal - generation cancellation.
  * @returns `ready` once the target watch is active, then current metadata for queued and live invalidations.
- * @throws RemoteError when watching is unavailable, or a directory neither resolves inside the
- *   workspace root nor has a path that descends from it.
+ * @throws RemoteError when watching is unavailable or the directory fails the workspace check.
  */
-@Remote({ mode: 'stream' }) changes(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): AsyncIterable<WorkspaceFileWatchFrame>
+@Remote({ mode: 'stream' }) async *changes(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): AsyncIterable<WorkspaceFileWatchFrame>
 ```
 
 Types: [SessionId](core.zh.md)
@@ -557,6 +568,25 @@ Durable workspace registry. Startup waits for `sessionPersistence`, builds one c
 async create(path: string, title?: string): Promise<Workspace>
 
 /**
+ * Register settings or resolve the existing Workspace for a quick open.
+ * Identical settings can be submitted again after an interrupted response.
+ * @param path - Primary directory to use.
+ * @param title - Display title for creation, or the directory-derived default.
+ * @param directories - Additional directories to save with the new Workspace.
+ * @returns The durable Workspace and whether it was created.
+ */
+async register(path: string, title?: string, directories?: readonly WorkspaceDirectory[]): Promise<{ workspace: Workspace created: boolean }>
+
+/**
+ * Save an existing Workspace's settings atomically.
+ * @param id - Workspace to edit.
+ * @param configuration - New title, primary directory, and additional directories.
+ * @param checkRevision - Reject an outdated settings edit at the write slot.
+ * @returns The saved entity, or undefined if the registration was removed.
+ */
+configure( id: WorkspaceId, configuration: WorkspaceConfiguration, checkRevision: (revision: number) => void, ): Promise<Workspace | undefined>
+
+/**
  * Initialize the default Workspace only while both the registry and Session
  * history are empty. Repeated requests reuse its durable identity; deleting
  * that registration permanently disables automatic creation.
@@ -576,6 +606,13 @@ initializeDefault(resolveDirectory: () => Promise<string>): Promise<Workspace | 
  * @returns the workspace, or `undefined` when unknown.
  */
 get(id: WorkspaceId): Workspace | undefined
+
+/**
+ * Resolve an existing Session's recorded Workspace.
+ * @param id - Session to locate.
+ * @returns The Workspace that accounts for it, if any.
+ */
+forSession(id: SessionId): Workspace | undefined
 
 /**
  * Synchronous workspace projection in durable registry order. Every

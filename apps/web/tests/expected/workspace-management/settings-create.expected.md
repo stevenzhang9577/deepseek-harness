@@ -1,0 +1,24 @@
+- dialog "New workspace":
+  - heading "New workspace" [level=2]
+  - button "Close"
+  - text: Workspace name
+  - textbox "Workspace name": Shared workspace
+  - group "Folders":
+    - text: Folders
+    - button "Add folder…"
+    - list:
+      - listitem:
+        - text: {{cwd}}/workspace-settings-source
+        - combobox "Access for {{cwd}}/workspace-settings-source":
+          - option "Read only"
+          - option "Read and write" [selected]
+        - button "Remove {{cwd}}/workspace-settings-source": Remove
+      - listitem:
+        - text: {{cwd}}/workspace-settings-docs
+        - combobox "Access for {{cwd}}/workspace-settings-docs":
+          - option "Read only"
+          - option "Read and write" [selected]
+        - button "Remove {{cwd}}/workspace-settings-docs": Remove
+  - button "Cancel"
+  - button "Create and open a new session"
+  - button "Create workspace"

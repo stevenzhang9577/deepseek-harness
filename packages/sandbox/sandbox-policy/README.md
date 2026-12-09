@@ -58,6 +58,8 @@ A plugin calls `ctx.sandboxPolicy.registerWritableRoot(session, directory)` thro
 
 Registration and disposal affect subsequent policy resolutions and the next model request's logged context. Other Sessions, including subagent Sessions, and agentless calls receive no such grant. Grants are not saved or inherited through Session history; a resumed or forked Session needs its own registration. Already-resolved operations and persistent processes keep their original permissions, including directories whose registration has been removed. Start a new process to use the current grants. `read-only` remains read-only. On Windows, `write` and `edit` honor extra directories, while sandboxed processes ignore them and keep workspace and private-temp access; see [sandbox-local](../sandbox-local/README.md#known-limitations-and-deferred-work).
 
+A Workspace attachment marked **Read and write** contributes an extra root for its member Sessions in `workspace-write` mode. The filesystem must map the Host path to its execution world. Missing or redirected folders contribute no grant. Each new operation reads current grants, while an already running process keeps its launch policy. Windows applies extra roots to file tools.
+
 ### Switching a session's mode
 
 A session's mode can be switched at runtime through a UI policy control or an explicit switch; the switch is recorded in the session log and takes effect on the session's next confined call. The switch survives restart through replay, and each session keeps its own mode — two sessions never see each other's state. A switched session keeps its workspace root as the writable boundary.

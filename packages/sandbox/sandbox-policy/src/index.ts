@@ -23,6 +23,7 @@
  */
 
 import { isAbsolute } from 'node:path'
+import { lstatSync, realpathSync } from 'node:fs'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { z as zod } from 'zod'
 import z from '@deepseek-ai/schemastery'
@@ -33,6 +34,8 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-working-directory'
+import type {} from '@deepseek-ai/dsh-fs'
+import type {} from '@deepseek-ai/dsh-workspace'
 
 export { SANDBOX_MODES, setSandboxMode } from './session-mode.ts'
 
@@ -201,9 +204,9 @@ export class SandboxPolicyService extends Service {
    * deployment default. A session's working directory is its workspace-write
    * boundary, so a Host move of the Session moves the boundary; the configured
    * root is the fallback for agentless calls and, without the working-directory
-   * service, sessions without a header directory. Configured extra roots and
-   * this Session's active registrations are snapshotted together; existing
-   * operations and processes keep their policy.
+   * service, sessions without a header directory. The policy captures configured
+   * extra roots, active Session registrations, and writable attachments from the
+   * Session's Workspace. Operations and processes keep the policy they start with.
    * @param request - optional session and approved mode override.
    * @returns the fully resolved per-call mode and absolute workspace root.
    * @throws `SandboxInvalidRootError` (`SANDBOX_INVALID_ROOT`) when the session's directory is
@@ -211,16 +214,39 @@ export class SandboxPolicyService extends Service {
    */
   resolve(request: SandboxPolicyRequest = {}): SandboxExecutionPolicy {
     const { session } = request
+    const mode = request.mode ?? (session === undefined ? undefined : this.overrideOf(session)) ?? this.defaultMode
     const registrations = session === undefined ? undefined : this.writableRootRegistrations.get(session)
-    const additionalWritableRoots = registrations === undefined
+    const directories = mode === 'workspace-write' && session !== undefined
+      ? this.workspaceWriteDirectories(session)
+      : []
+    const additionalWritableRoots = registrations === undefined && directories.length === 0
       ? this.additionalWritableRoots
-      : resolveAdditionalWritableRoots([...(this.additionalWritableRoots ?? []), ...registrations.values()])
+      : resolveAdditionalWritableRoots([...(this.additionalWritableRoots ?? []), ...(registrations?.values() ?? []), ...directories])
     return {
-      mode: request.mode ?? (session === undefined ? undefined : this.overrideOf(session)) ?? this.defaultMode,
+      mode,
       workspaceRoot: this.sessionWorkspaceRoot(session),
       ...additionalWritableRoots === undefined ? {} : { additionalWritableRoots },
       ...session === undefined ? {} : { sessionId: session.id },
     }
+  }
+
+  private workspaceWriteDirectories(session: Session): string[] {
+    const registry = this.ctx.get('workspaceRegistry')
+    const fs = this.ctx.get('fs')
+    if (registry === undefined || fs === undefined) return []
+    const directories = registry.forSession(session.id)?.directories ?? []
+    return directories.flatMap(({ path, access }) => {
+      if (access !== 'read-write') return []
+      const mapped = fs.processPathFromHostPath(path)
+      if (mapped === undefined) return []
+      try {
+        // A removed directory or a new symlink must not grant access to its replacement.
+        return lstatSync(path).isDirectory() && realpathSync.native(path) === path ? [mapped] : []
+      } catch (error) {
+        if (error instanceof Error && 'code' in error) return []
+        throw error
+      }
+    })
   }
 
   /**

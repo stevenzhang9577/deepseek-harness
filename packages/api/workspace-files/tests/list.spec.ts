@@ -1,7 +1,8 @@
 /** The `list` endpoint: file-kind gates, the workspace check for directories, and the entry cap. */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { failureOf, openWorkspace, signal, type Harness } from './harness.ts'
 
 let harness: Harness
@@ -25,6 +26,29 @@ const directoryLink = (target: string, link: string): Promise<void> =>
   symlink(target, link, process.platform === 'win32' ? 'junction' : 'dir')
 
 describe('workspaceFiles.list — the happy path', () => {
+  it('lists a Session’s attached root and denies an escape or a removed attachment', async () => {
+    const attachment = await realpath(outside)
+    const external = join(workspace, 'link-target')
+    await mkdir(external)
+    await directoryLink(external, join(attachment, 'link'))
+    await writeFile(join(attachment, 'notes.md'), 'attached')
+    let attached = true
+    harness.ctx.provide('workspaceRegistry', {
+      forSession: (id: SessionId) => id === harness.scope.sessionId && attached
+        ? { directories: [{ path: attachment, access: 'read-only' }] }
+        : undefined,
+    } as never)
+    const files = endpoint()
+    const listing = await files.list(harness.scope, attachment, signal())
+    expect(listing.path).toBe('')
+    expect(listing.entries).toContainEqual({ name: 'notes.md', type: 'file', size: 8 })
+    await expect(files.list(harness.scope, join(attachment, 'link'), signal()))
+      .rejects.toMatchObject({ code: 'workspace-file/outside-workspace' })
+    attached = false
+    await expect(files.list(harness.scope, attachment, signal()))
+      .rejects.toMatchObject({ code: 'workspace-file/outside-workspace' })
+  })
+
   it('lists the root as the empty workspace path, with types and file sizes', async () => {
     await mkdir(join(workspace, 'src'))
     await writeFile(join(workspace, 'notes.txt'), 'hello', 'utf8')

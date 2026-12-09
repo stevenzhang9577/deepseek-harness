@@ -1,5 +1,7 @@
 /** Workspace command implementation and stable Remote failure mapping. */
 
+import { lstat, mkdir, realpath, rmdir } from 'node:fs/promises'
+import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
@@ -7,15 +9,17 @@ import type { Workspace } from '@deepseek-ai/dsh-workspace'
 import {
   WorkspaceActiveSessionError,
   WorkspaceArchivedSessionPinError,
+  WorkspaceDirectoryError,
   WorkspaceMoveInvalidError,
   WorkspaceOrderInvalidError,
   WorkspaceUnknownSessionError,
 } from '@deepseek-ai/dsh-workspace'
-import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
+import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { workspaceView } from './feed.ts'
 import type {
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
+  WorkspaceConfigureRequest,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
   WorkspaceDeleteRequest,
@@ -35,31 +39,101 @@ import type {
 export class WorkspaceCommands {
   private operationTail = Promise.resolve()
 
-  /** @param ctx - Host context containing the Workspace registry. */
-  constructor(private readonly ctx: Context) {}
+  /**
+   * @param ctx - Host context containing the Workspace registry.
+   * @param projectsDirectory - resolves the parent folder for name-only creation.
+   */
+  constructor(
+    private readonly ctx: Context,
+    private readonly projectsDirectory: () => Promise<string>,
+  ) {}
 
   /**
-   * Create or resolve one Workspace over an existing directory.
-   * @param request - directory path to register.
+   * Register a selected or newly created directory.
+   * @param request - folder and optional settings, or the name of a new folder.
    * @returns the Workspace and whether this call created it.
    */
   create(request: WorkspaceCreateRequest): Promise<WorkspaceCreateValue> {
     return this.enqueue(async () => {
+      let title = request.title
+      let folder: { path: string; created: boolean }
+      if (request.path === undefined) {
+        title = folderTitle(title)
+        folder = await this.prepareFolder(title)
+      } else {
+        title = title === undefined ? undefined : nonBlankTitle(title)
+        folder = { path: request.path, created: false }
+      }
       try {
-        const existing = await this.ctx.workspaceRegistry.resolveByPath(request.path)
-        if (existing !== undefined) {
-          return { workspace: workspaceView(existing), created: false }
-        }
-        const workspace = await this.ctx.workspaceRegistry.create(request.path)
-        return { workspace: workspaceView(workspace), created: true }
+        const { workspace, created } = await this.ctx.workspaceRegistry.register(folder.path, title, request.directories)
+        return { workspace: workspaceView(workspace), created }
       } catch (error) {
-        if (remoteErrorOf(error) !== undefined) throw error
-        throw new RemoteError(
-          'workspace/invalid-path',
-          `cannot create a Workspace at "${request.path}": ${errorMessage(error)}`,
-          { path: request.path },
-          { cause: error },
-        )
+        // The registry reports an unconfirmed rollback as AggregateError.
+        if (folder.created && !(error instanceof AggregateError)) {
+          try {
+            await rmdir(folder.path)
+          } catch (cleanupError) {
+            this.ctx.logger.warn('Could not remove unsaved Workspace folder %s: %o', folder.path, cleanupError)
+          }
+        }
+        throw directoryFailure(error)
+      }
+    })
+  }
+
+  private async prepareFolder(title: string): Promise<{ path: string; created: boolean }> {
+    let parent: string | undefined
+    try {
+      parent = await this.projectsDirectory()
+      await mkdir(parent, { recursive: true })
+      parent = await realpath(parent)
+    } catch (cause) {
+      throw new RemoteError('workspace/folder-create-failed', 'Could not prepare the managed Workspace directory',
+        parent === undefined ? {} : { path: parent }, { cause })
+    }
+
+    const path = join(parent, title)
+    try {
+      await mkdir(path)
+    } catch (cause) {
+      if (!(cause instanceof Error && 'code' in cause && cause.code === 'EEXIST')) {
+        throw new RemoteError('workspace/folder-create-failed', 'Could not create the Workspace folder', { path }, { cause })
+      }
+      // Only a registration for a real directory at this location can be retried.
+      if ((await lstat(path)).isDirectory() && await this.ctx.workspaceRegistry.resolveByPath(path) !== undefined) {
+        return { path, created: false }
+      }
+      throw new RemoteError('workspace/folder-exists', 'A filesystem entry already occupies the Workspace folder', { path }, { cause })
+    }
+    return { path, created: true }
+  }
+
+  /**
+   * Save one Workspace's title and directories in the same registry write.
+   * @param request - Workspace identity, editor revision and replacement settings.
+   * @returns The saved Workspace projection.
+   */
+  configure(request: WorkspaceConfigureRequest): Promise<WorkspaceValue> {
+    return this.enqueue(async () => {
+      const title = nonBlankTitle(request.title)
+      const checkRevision = (revision: number): void => {
+        if (revision !== request.expectedRevision) {
+          throw new RemoteError('workspace/configuration-conflict', 'Workspace settings changed', {
+            workspaceId: request.workspaceId,
+          })
+        }
+      }
+      const current = this.requireWorkspace(request.workspaceId)
+      checkRevision(current.configurationRevision)
+      this.checkTitle(current, title)
+      try {
+        const workspace = await this.ctx.workspaceRegistry.configure(request.workspaceId, {
+          title, path: request.path, directories: request.directories,
+        }, checkRevision)
+        if (workspace === undefined) throw workspaceNotFound(request.workspaceId)
+        return { workspace: workspaceView(workspace) }
+      } catch (error) {
+        throw directoryFailure(error)
       }
     })
   }
@@ -70,21 +144,11 @@ export class WorkspaceCommands {
    * @returns the updated Workspace projection.
    */
   rename(request: WorkspaceRenameRequest): Promise<WorkspaceValue> {
-    const title = request.title.trim()
-    if (title === '') {
-      return Promise.reject(new RemoteError('gateway/bad-request', 'Workspace rename requires a non-blank title', {}))
-    }
     return this.enqueue(async () => {
+      const title = nonBlankTitle(request.title)
       const workspace = this.requireWorkspace(request.workspaceId)
       if (title !== workspace.title) {
-        if (this.ctx.workspaceRegistry.list().some(candidate =>
-          candidate.id !== workspace.id && candidate.title === title)) {
-          throw new RemoteError(
-            'workspace/name-conflict',
-            `Workspace name '${title}' is already in use`,
-            { name: title },
-          )
-        }
+        this.checkTitle(workspace, title)
         await workspace.setTitle(title)
       }
       return { workspace: workspaceView(workspace) }
@@ -233,6 +297,13 @@ export class WorkspaceCommands {
     return workspace
   }
 
+  private checkTitle(workspace: Workspace, title: string): void {
+    if (title !== workspace.title && this.ctx.workspaceRegistry.list().some(candidate =>
+      candidate.id !== workspace.id && candidate.title === title)) {
+      throw new RemoteError('workspace/name-conflict', `Workspace name '${title}' is already in use`, { name: title })
+    }
+  }
+
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.operationTail.then(operation)
     this.operationTail = result.then(() => undefined, () => undefined)
@@ -248,6 +319,23 @@ function workspaceNotFound(workspaceId: WorkspaceId): RemoteError<'workspace/not
   )
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+function nonBlankTitle(title: string): string {
+  const trimmed = title.trim()
+  if (trimmed === '') throw new RemoteError('gateway/bad-request', 'Workspace title must be non-blank', {})
+  return trimmed
+}
+
+function folderTitle(title: string | undefined): string {
+  const name = title?.trim() ?? ''
+  if (name === '' || name === '.' || name === '..' || /[/\\]/u.test(name) || name.includes('\0')
+    || (process.platform === 'win32' && (/[<>:"|?*]/u.test(name) || name.endsWith('.')))) {
+    throw new RemoteError('workspace/folder-name-invalid', 'Workspace name must be one valid folder name', { name })
+  }
+  return name
+}
+
+function directoryFailure(error: unknown): unknown {
+  return error instanceof WorkspaceDirectoryError
+    ? new RemoteError(error.code, error.message, { path: error.path }, { cause: error })
+    : error
 }

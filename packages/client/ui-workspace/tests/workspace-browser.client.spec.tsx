@@ -126,7 +126,6 @@ function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
     useShortcuts: select => select([]),
     useWorkspaceShortcuts: bindSnapshotSelector(controls.state),
     requestSearch: controls.search,
-    requestAddWorkspace: controls.add,
     closeAddWorkspace: controls.closeAdd,
     setDirectoryBusy: controls.directoryBusy,
     requestSessionRename: controls.rename,
@@ -154,6 +153,8 @@ function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
     unarchiveSession: vi.fn(async () => {}),
     insertWorkspaceBefore: vi.fn(async () => {}),
     createWorkspace: vi.fn(async () => workspace('created', [])),
+    configureWorkspace: vi.fn(async () => workspace('saved', [])),
+    reloadWorkspaceSettings: vi.fn(),
     useDirectoryFlow: bindSnapshotSelector({ getSnapshot: () => true, subscribe: () => () => {} }),
     useHostInfo: selector => selector({ home: undefined, isLoopback: true }),
     renderSlot: renderDirectoryFlowOnly,
@@ -331,8 +332,8 @@ describe('WorkspaceBrowser', () => {
     const add = screen.getByRole('button', { name: '添加工作区' })
     add.focus()
     fireEvent.click(add)
-    expect(document.activeElement).toBe(add)
-    expect(screen.getByTestId('directory-flow')).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '工作区名称' }))
+    expect(screen.getByRole('dialog', { name: '新建工作区' })).toBeTruthy()
     expect(panelInfo.activePanelId).toBe('panel-a')
     expect(b.props.open).not.toHaveBeenCalled()
     expect(b.props.startSession).not.toHaveBeenCalled()
@@ -1974,6 +1975,7 @@ describe('WorkspaceBrowser', () => {
     const b = mount({ wide: false })
     const add = screen.getByRole('button', { name: '添加工作区' })
     fireEvent.click(add)
+    fireEvent.click(screen.getByRole('button', { name: '添加文件夹…' }))
     const flow = screen.getByTestId('directory-flow')
     for (const wide of [true, false, true]) {
       rerender(b, { wide })
@@ -2079,7 +2081,7 @@ describe('WorkspaceBrowser', () => {
     }
   })
 
-  it('rail add-workspace raises the directory flow in place, with no menu and no expansion', () => {
+  it('rail add-workspace raises the form without expanding the sidebar', () => {
     const expandSidebar = vi.fn()
     mount({ wide: false, expandSidebar, useWorkspaces: hook(workspaceState([workspace('alpha', [])])) })
     fireEvent.click(screen.getByRole('button', { name: '添加工作区' }))
@@ -2088,7 +2090,7 @@ describe('WorkspaceBrowser', () => {
     // one-row popover, and existing workspaces stay in the tree below.
     expect(screen.queryByRole('menu')).toBeNull()
     expect(screen.queryByRole('menuitem', { name: 'alpha' })).toBeNull()
-    expect(screen.getByTestId('directory-flow')).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: '新建工作区' })).toBeTruthy()
   })
 
   it('hides the add button when no directory-flow occupant is composed', () => {
@@ -2528,6 +2530,25 @@ describe('WorkspaceBrowser', () => {
     expect(renameWorkspace).toHaveBeenCalledWith(wid('alpha'), '默认工作区')
   })
 
+  it('keeps the stored default Workspace name when saving its folders', async () => {
+    const registered = workspace('alpha', [], 'default-workspace')
+    const configureWorkspace = vi.fn(async () => registered)
+    mount({
+      useWorkspaces: hook(workspaceState([registered])),
+      useWorkspaceActionRequest: hook<WorkspaceActionRequest>({
+        action: 'configure', workspaceId: registered.workspaceId, workspace: registered,
+        storedTitle: registered.title, displayTitle: '默认工作区',
+      }),
+      configureWorkspace,
+    })
+    expect(screen.getByLabelText<HTMLInputElement>('工作区名称').value).toBe('默认工作区')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存' })) })
+    expect(configureWorkspace).toHaveBeenCalledWith({
+      workspaceId: registered.workspaceId, expectedRevision: 0,
+      title: 'default-workspace', path: registered.path, directories: [],
+    })
+  })
+
   it('renames a workspace through the row menu dialog', async () => {
     let resolveRename!: () => void
     const renameWorkspace = vi.fn(() => new Promise<void>((resolve) => { resolveRename = resolve }))
@@ -2688,14 +2709,14 @@ describe('Workspace tree grouping', () => {
   const child = { ...workspace('child', ['child-session'], 'Child'), path: '/projects/team/child' }
   const section = (title: string) => screen.getByText(title).closest<HTMLElement>('[class*="groupSection"]')!
 
-  it('adopts a parent directory and preserves its existing draft without confirmation', async () => {
+  it('quick-opens a parent directory and preserves its existing draft', async () => {
     const b = mount({
       useWorkspaces: hook(workspaceState([child])),
       createWorkspace: vi.fn(async () => root),
       renderSlot: ((_name: string, owner: DirectoryFlowOwnerProps) => owner.open
         ? <button onClick={() => { owner.onPicked('/projects') }}>Pick directory</button> : null) as WorkspaceBrowserProps['renderSlot'],
     })
-    fireEvent.click(screen.getByRole('button', { name: '添加工作区' }))
+    act(() => { b.controls.add() })
     fireEvent.click(screen.getByRole('button', { name: 'Pick directory' }))
     await waitFor(() => { expect(b.props.startSession).toHaveBeenCalledWith(wid('root'), { clearPreviousDraft: false }) })
     expect(b.props.createWorkspace).toHaveBeenCalledWith({ path: '/projects' })

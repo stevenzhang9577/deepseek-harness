@@ -1,6 +1,6 @@
 /** The `search` endpoint: matching, filters, ignore files, caps, failures, cancellation, and links. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, realpath, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { mountSearchSubprocess } from './search-harness.ts'
 import type { WorkspaceFileSearchRequest, WorkspaceFileSearchResult } from '../src/index.ts'
@@ -46,11 +46,24 @@ const search = (
     excludedPaths: options.excludedPaths ?? [],
     includeHidden: options.includeHidden ?? false,
     respectGitignore: options.respectGitignore ?? false,
+    ...(options.root === undefined ? {} : { root: options.root }),
   }, abort)
 
 const pathsOf = (result: WorkspaceFileSearchResult): string[] => result.matches.map(match => match.path)
 
 describe('workspaceFiles.search — matching', () => {
+  it('searches the selected attachment and refuses a directory outside the Session’s workspace', async () => {
+    const attachment = await realpath(harness.outside)
+    harness.ctx.provide('workspaceRegistry', {
+      forSession: () => ({ directories: [{ path: attachment, access: 'read-only' }] }),
+    } as never)
+    await writeFile(join(attachment, 'attachment-only.md'), '')
+    expect(pathsOf(await search('attachment-only'))).toEqual([])
+    expect(pathsOf(await search('attachment-only', { root: attachment }))).toEqual(['attachment-only.md'])
+    await expect(search('attachment-only', { root: join(attachment, 'home') }))
+      .rejects.toMatchObject({ code: 'workspace-file/outside-workspace' })
+  })
+
   it('matches entry names case-insensitively, shallower levels first, with each type', async () => {
     await files('src/deep/Button.tsx', 'BUTTON.md', 'notes.txt')
     await files('src/button-group/a', 'src/button-group/b')

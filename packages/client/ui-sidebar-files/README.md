@@ -58,6 +58,8 @@ The tree marks the row of the current file with `aria-current`. While the tree i
 
 The root is the session's working directory, selected with `selectSessionDirectory` from the list snapshot: the projected `workingDirectory`, else the header directory. Filesystem roots such as `/` and Windows drive roots are valid tree roots. Every level is keyed by absolute path; a child's path is its parent's joined with the entry name by `/`. A level is listed when it is first expanded, through `remote.workspaceFiles.list(sessionId, absolutePath)` on the `@deepseek-ai/dsh-api-workspace-files` namespace. The rows are drawn by the [tree Factory](#tree-factory), which orders them; `workspace-tree.ts` passes every listed entry with its listing's name and type as `meta.kind`, the root key without trailing separators, and localized failure lines. The Factory reads its own copy from the files locale. Entries whose name starts with `.` are left out until the reader [shows hidden entries](#search).
 
+When a Workspace has additional folders, the **Browse folder** control switches the tree and search to the selected folder. It initially shows the Session folder and returns to that folder when the selection is removed from the Workspace. The Session continues using its own execution directory.
+
 | Entry type | Row |
 |---|---|
 | `directory` | Toggles; reopening lists again and restores still-present expanded descendants. Displayed entries remain cached while collapsed. |

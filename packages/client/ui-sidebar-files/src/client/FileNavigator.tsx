@@ -167,16 +167,22 @@ function SearchFailure({ failure, onRetry, t }: {
  * @returns the navigator, or nothing while hidden or without a workspace.
  */
 export function FileNavigator({
-  useTabInfo, page, onOpen, sessionId, useSessions, useStore, actions, useRowWidth, useCanOpen, useSearchPreferences,
+  useTabInfo, page, onOpen, sessionId, useSessions, useWorkspaceList, useStore, actions, useRowWidth, useCanOpen, useSearchPreferences,
   attach, placeBeside, hold, toggle, scrolled, bodyDrawn, currentDrawn, navigatorDrawn,
   setQuery, toggleSearch, retrySearch, setSearchPreferences, searchDrawn, t, renderFactorySlot, useContextMenu,
 }: FactoryComponentPropsOf<'sidebar.files.navigator'>): ReactNode {
   const { tab, panel } = useTabInfo()
   const { getTriggerProps } = useContextMenu()
   const paneId = panel.id
-  // The tree is rooted at the directory the Session works in; the face searches again when it changes.
-  const cwd = useSessions(sessions => selectSessionDirectory(sessions, sessionId))
+  const sessionDirectory = useSessions(sessions => selectSessionDirectory(sessions, sessionId))
+  const additionalDirectories = useWorkspaceList(snapshot => snapshot?.items.find(workspace =>
+    workspace.sessionIds.includes(sessionId))?.directories)
+  const workspaceListReady = useWorkspaceList(snapshot => snapshot?.phase === 'ready')
   const state = useStore(store => store.byPane[paneId])
+  const selectedDirectory = state?.selectedDirectory
+  const attachment = additionalDirectories?.find(directory => directory.path === selectedDirectory && directory.path !== sessionDirectory)
+  const attached = attachment !== undefined
+  const cwd = attachment?.path ?? sessionDirectory
   const rowWidth = useRowWidth(paneId)
   const canOpen = useCanOpen(check => check)
   const open = page || state?.open === true
@@ -218,9 +224,12 @@ export function FileNavigator({
   const currentRef = useCallback((row: HTMLElement | null) => { currentDrawn(paneId, row) }, [currentDrawn, paneId])
 
   useEffect(() => attach(paneId, tab.id, tab.signal), [attach, paneId, tab.id, tab.signal])
+  useEffect(() => {
+    if (workspaceListReady && selectedDirectory !== undefined && !attached) actions.selectDirectory(paneId, undefined)
+  }, [actions, attached, paneId, selectedDirectory, workspaceListReady])
   // Only a navigator that can draw a tree keeps the workspace command on its tab.
   useEffect(() => page || cwd === undefined ? undefined : placeBeside(tab.id), [page, cwd, placeBeside, tab.id])
-  useEffect(() => cwd === undefined || !open ? undefined : hold(paneId, cwd), [cwd, open, paneId, hold])
+  useEffect(() => cwd === undefined || !open ? undefined : hold(paneId, cwd, attached), [cwd, attached, open, paneId, hold])
 
   const relativePath = tree === undefined ? undefined : relativeFileOf(tab.contentId, sessionId, tree.root)
   const location = useMemo(
@@ -255,13 +264,13 @@ export function FileNavigator({
       root: treeRootOf(tree.root),
       expanded: tree.expanded,
       onToggle: (entry: TreeEntry) => { toggle(paneId, parentOf(tree, entry.path), entry.path, tree.expanded) },
-      onOpen: (entry: TreeEntry) => { onOpen(fileAddressFor(sessionId, tree.root, entry.path)) },
-      canOpen: (entry: TreeEntry) => canOpen(fileAddressFor(sessionId, tree.root, entry.path)),
+      onOpen: (entry: TreeEntry) => { onOpen(fileAddressFor(sessionId, sessionDirectory, entry.path)) },
+      canOpen: (entry: TreeEntry) => canOpen(fileAddressFor(sessionId, sessionDirectory, entry.path)),
       rowTriggerProps: (entry: TreeEntry, kind: 'file' | 'directory') => getTriggerProps(kind === 'directory'
         ? { kind, value: { sessionId, path: entry.path } }
         : { kind, value: { sessionId, path: entry.path, paneId } }),
     }
-  }, [tree, paneId, sessionId, toggle, canOpen, onOpen, getTriggerProps])
+  }, [tree, paneId, sessionId, sessionDirectory, toggle, canOpen, onOpen, getTriggerProps])
   // The results keep their own expansion; every other gesture acts as on the tree.
   const resultView = useMemo(() => view === undefined || resultTree === undefined ? undefined : {
     ...view,
@@ -345,6 +354,17 @@ export function FileNavigator({
             setDragging(false)
           }}
         />
+      )}
+      {additionalDirectories?.some(directory => directory.path !== sessionDirectory) === true && (
+        <div className={css.directorySelector}>
+          <select aria-label={t('navigator.directory')} value={attachment?.path ?? ''}
+            onChange={(event) => { actions.selectDirectory(paneId, event.target.value || undefined) }}>
+            <option value="">{t('navigator.sessionDirectory')}</option>
+            {additionalDirectories.filter(directory => directory.path !== sessionDirectory).map(directory => (
+              <option key={directory.path} value={directory.path}>{directory.path}</option>
+            ))}
+          </select>
+        </div>
       )}
       {searchBarOpen && <div className={css.searchBar}>
         <div className={css.searchField}>

@@ -17,13 +17,16 @@ const workspaceId = z.string().transform(value => value as WorkspaceId)
 const sessionId = z.string().transform(value => brandString<SessionId>(value))
 
 /**
- * Durable shape of one workspace record. `path` is the `fs.realpath` canon
- * stamped at create; `sessionIds` is the ordered ownership account (array
- * order is display order); timestamps are ISO-8601 strings.
+ * `path` is the canonical primary directory. Former primaries validate
+ * historical Session headers. Array order defines directory and Session
+ * display order. Timestamps are ISO-8601 strings.
  */
 export const workspaceRecord = z.object({
   path: z.string(),
   title: z.string(),
+  directories: z.array(z.object({ path: z.string(), access: z.enum(['read-only', 'read-write']) })).optional(),
+  formerPrimaryPaths: z.array(z.string()).optional(),
+  configurationRevision: z.number().int().nonnegative().optional(),
   sessionIds: z.array(sessionId),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -75,7 +78,8 @@ export type WorkspaceDomainState = z.infer<typeof workspaceDomainState>
  */
 export const workspaceDomainSpec = defineDomain({
   name: 'workspace',
-  version: 2,
+  version: 3,
+  compatibleVersions: [2],
   global: {
     schema: workspaceDomainState,
     initial: { initialized: false, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [] },

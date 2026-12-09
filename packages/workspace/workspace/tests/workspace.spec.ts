@@ -410,6 +410,51 @@ describe('WorkspaceRegistry create and lookup', () => {
     expect(pool.media.get('workspace')!.tables.get('workspaces')!.size).toBe(1)
   })
 
+  it('reads a v2 registration, preserves historical membership through a primary change, and reopens v3', async () => {
+    const original = await makeDir('original')
+    const next = await makeDir('new-primary')
+    const oldSession = header('original-session', original)
+    const newSession = header('new-session', next)
+    const unrelated = header('unrelated-session', await makeDir('unrelated'))
+    const id = brandString<WorkspaceId>('v2-workspace')
+    const pool = storedPool([[id, record(original, [oldSession.id])]], { initialized: true, workspaceIds: [id] })
+    const sessions = [oldSession, newSession, unrelated]
+    const before = await harness({ pool, sessions })
+    const workspace = before.registry.get(id)!
+    expect(workspace.directories).toEqual([])
+    expect(workspace.configurationRevision).toBe(0)
+    expect(before.initChanges).toEqual([])
+    expect(pool.versions.get('workspace')).toBe(2)
+    const configuration = {
+      title: 'Renamed workspace', path: next, directories: [{ path: original, access: 'read-only' as const }],
+    }
+    const checkRevision = (revision: number): void => { expect(revision).toBe(0) }
+    pool.failNextWrites = 1
+    await expect(before.registry.configure(id, configuration, checkRevision)).rejects.toThrow('injected write failure')
+    expect(workspace.path).toBe(original)
+    expect(workspace.configurationRevision).toBe(0)
+    await expect(before.registry.configure(id, configuration, checkRevision)).resolves.toBe(workspace)
+    expect(workspace.sessionIds).toEqual([oldSession.id])
+    expect(before.registry.forSession(oldSession.id)).toBe(workspace)
+    expect(await before.registry.resolveByPath(original)).toBeUndefined()
+    expect(await before.registry.resolveByPath(next)).toBe(workspace)
+    await workspace.attachSession(newSession.id)
+    await expect(workspace.attachSession(unrelated.id)).rejects.toThrow('resolves to')
+    const other = await before.registry.create(original)
+    await expect(other.attachSession(oldSession.id)).rejects.toThrow('already accounts for it')
+    expect(pool.versions.get('workspace')).toBe(3)
+    await before.ctx.fiber.dispose()
+
+    const after = await harness({ pool, sessions })
+    expect(after.registry.get(id)).toMatchObject({ ...configuration, configurationRevision: 1 })
+    expect(after.registry.get(id)?.sessionIds).toEqual([newSession.id, oldSession.id])
+    expect(after.registry.forSession(oldSession.id)?.getSessionHeaders().at(-1)?.cwd).toBe(original)
+    const oldReader = new MemoryStorageBackend(pool)
+    await expect(oldReader.kv.open({ name: 'workspace', version: 2, tables: ['workspaces'], hasGlobal: true }))
+      .rejects.toMatchObject({ code: 'version-mismatch' })
+    await after.ctx.fiber.dispose()
+  })
+
   it('allows a duplicate display name on a different canonical path', async () => {
     const firstDir = await makeDir('named-first')
     const secondDir = await makeDir('named-second')

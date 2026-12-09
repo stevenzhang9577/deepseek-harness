@@ -20,6 +20,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 /** Simplified Chinese dictionary and key-set source of truth. */
 export const zh = {
+  'navigator.directory': '浏览目录',
+  'navigator.sessionDirectory': '会话目录',
   'shortcut.noSession': '请先选择会话',
   'type.label': '文件',
   'guide.title': '工作区文件',
@@ -80,6 +82,8 @@ export type SidebarFilesKey = keyof typeof zh
 
 /** English dictionary, checked against the Chinese key set. */
 export const en = {
+  'navigator.directory': 'Browse folder',
+  'navigator.sessionDirectory': 'Session folder',
   'shortcut.noSession': 'Select a session first',
   'type.label': 'Files',
   'guide.title': 'Workspace files',
@@ -137,6 +141,8 @@ export const en = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
+  'navigator.directory': '表示するフォルダー',
+  'navigator.sessionDirectory': 'セッションのフォルダー',
   'shortcut.noSession': '先にセッションを選択してください',
   'type.label': 'ファイル',
   'guide.title': 'ワークスペースのファイル',
@@ -194,6 +200,8 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
+  'navigator.directory': 'Explorar carpeta',
+  'navigator.sessionDirectory': 'Carpeta de la sesión',
   'shortcut.noSession': 'Seleccione una sesión primero',
   'type.label': 'Archivos',
   'guide.title': 'Archivos de espacio de trabajo',
@@ -251,6 +259,8 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
+  'navigator.directory': 'Parcourir un dossier',
+  'navigator.sessionDirectory': 'Dossier de la session',
   'shortcut.noSession': "Sélectionnez d'abord une session",
   'type.label': 'Fichiers',
   'guide.title': "Fichiers de l'espace de travail",
@@ -308,6 +318,8 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
+  'navigator.directory': 'Ordner durchsuchen',
+  'navigator.sessionDirectory': 'Sitzungsordner',
   'shortcut.noSession': 'Wählen Sie zunächst eine Sitzung aus',
   'type.label': 'Dateien',
   'guide.title': 'Arbeitsbereichsdateien',
@@ -365,6 +377,8 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
+  'navigator.directory': 'Просмотр папки',
+  'navigator.sessionDirectory': 'Папка сеанса',
   'shortcut.noSession': 'Сначала выберите сеанс',
   'type.label': 'Файлы',
   'guide.title': 'Файлы рабочей области',
@@ -422,6 +436,8 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
+  'navigator.directory': 'Explorar pasta',
+  'navigator.sessionDirectory': 'Pasta da sessão',
   'shortcut.noSession': 'Selecione uma sessão primeiro',
   'type.label': 'Arquivos',
   'guide.title': 'Arquivos do espaço de trabalho',

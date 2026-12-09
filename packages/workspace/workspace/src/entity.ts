@@ -12,7 +12,7 @@ import { stat } from 'node:fs/promises'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
 import type { WorkspaceRecord } from './spec.ts'
-import type { Workspace, WorkspaceId } from './types.ts'
+import type { Workspace, WorkspaceConfiguration, WorkspaceDirectory, WorkspaceId } from './types.ts'
 import { realpathNormalize } from './paths.ts'
 
 /** An insertSessionBefore request named a session or anchor not on the account (storage failures stay plain errors). */
@@ -43,10 +43,10 @@ export interface WorkspaceEntityHost {
    * Validate an already-accounted session, preserving ownership when its fully
    * qualified cwd cannot resolve because a path component is missing.
    * @param id - Session already present in this workspace's candidate account.
-   * @param path - Workspace's stored canonical directory.
+   * @param record - Workspace's primary directory and directory history.
    * @returns whether the candidate remains a member.
    */
-  candidateMatches(id: SessionId, path: string): boolean
+  candidateMatches(id: SessionId, record: WorkspaceRecord): boolean
 
   /**
    * Read one stored session header for attach validation.
@@ -99,6 +99,18 @@ export class WorkspaceEntity implements Workspace {
     return this.record.title
   }
 
+  get directories(): readonly WorkspaceDirectory[] {
+    return this.record.directories ?? []
+  }
+
+  get configurationRevision(): number {
+    return this.record.configurationRevision ?? 0
+  }
+
+  get formerPrimaryPaths(): readonly string[] {
+    return this.record.formerPrimaryPaths ?? []
+  }
+
   get createdAt(): string {
     return this.record.createdAt
   }
@@ -108,7 +120,16 @@ export class WorkspaceEntity implements Workspace {
   }
 
   get sessionIds(): readonly SessionId[] {
-    return this.record.sessionIds.filter(id => this.host.candidateMatches(id, this.record.path))
+    return this.record.sessionIds.filter(id => this.host.candidateMatches(id, this.record))
+  }
+
+  /**
+   * Test membership without building the ordered projection.
+   * @param id - Session to locate.
+   * @returns Whether this Workspace accounts for the Session.
+   */
+  hasSession(id: SessionId): boolean {
+    return this.record.sessionIds.includes(id) && this.host.candidateMatches(id, this.record)
   }
 
   /** Reads the registry's startup and attach-time header index without persistence I/O. */
@@ -117,15 +138,44 @@ export class WorkspaceEntity implements Workspace {
   }
 
   async setTitle(title: string): Promise<void> {
-    await this.mutate(record => ({ ...record, title }))
+    await this.mutate(record => title === record.title
+      ? record
+      : { ...record, title, configurationRevision: (record.configurationRevision ?? 0) + 1 })
+  }
+
+  /**
+   * Replace the validated settings in one durable write.
+   * @param configuration - Canonical settings validated by the registry.
+   * @param checkRevision - Throws if another editor has already saved.
+   * @returns Resolution after durability.
+   */
+  async configure(configuration: WorkspaceConfiguration, checkRevision: (revision: number) => void): Promise<void> {
+    await this.mutate((record) => {
+      const revision = record.configurationRevision ?? 0
+      checkRevision(revision)
+      const directories = record.directories ?? []
+      if (configuration.title === record.title && configuration.path === record.path
+        && sameDirectories(configuration.directories, directories)) return record
+      const formerPrimaryPaths = new Set(record.formerPrimaryPaths)
+      if (configuration.path !== record.path) {
+        formerPrimaryPaths.add(record.path)
+        formerPrimaryPaths.delete(configuration.path)
+      }
+      return {
+        ...record,
+        ...configuration,
+        directories: [...configuration.directories],
+        formerPrimaryPaths: [...formerPrimaryPaths],
+        configurationRevision: revision + 1,
+      }
+    })
   }
 
   async attachSession(sessionId: SessionId): Promise<void> {
-    // Validation is skipped when the settled snapshot already accounts the
-    // id: the cwd fact was checked when it first attached and both inputs
-    // (stored header cwd, workspace path) are immutable. Membership itself is
-    // decided on the write chain inside `mutate`, never on this snapshot.
-    if (!this.record.sessionIds.includes(sessionId)) {
+    let cwd: string | undefined
+    const previouslyAccounted = this.record.sessionIds.includes(sessionId)
+      && this.host.candidateMatches(sessionId, this.record)
+    if (!previouslyAccounted) {
       const header = await this.host.readSessionHeader(sessionId)
       if (header.cwd === undefined) {
         throw new Error(
@@ -133,7 +183,6 @@ export class WorkspaceEntity implements Workspace {
           + 'its stored header carries no cwd to validate against',
         )
       }
-      let cwd: string
       try {
         cwd = await realpathNormalize(header.cwd)
       } catch (error) {
@@ -149,17 +198,23 @@ export class WorkspaceEntity implements Workspace {
           + `its cwd '${header.cwd}' is not a directory`,
         )
       }
-      if (cwd !== this.record.path) {
+    }
+    await this.mutate((record) => {
+      if (record.sessionIds.includes(sessionId)) return record
+      if (!previouslyAccounted && (cwd === undefined || !matchesPrimaryPath(record, cwd))) {
         throw new Error(
-          `cannot attach session '${sessionId}' to workspace '${this.record.path}': `
+          `cannot attach session '${sessionId}' to workspace '${record.path}': `
           + `its cwd resolves to '${cwd}'`,
         )
       }
-      this.host.rememberSessionPath(sessionId, cwd)
-    }
-    await this.mutate(record => record.sessionIds.includes(sessionId)
-      ? record
-      : { ...record, sessionIds: [sessionId, ...record.sessionIds] })
+      for (const [id, other] of this.host.table().entries()) {
+        if (id !== this.id && other.sessionIds.includes(sessionId)) {
+          throw new Error(`cannot attach session '${sessionId}': workspace '${id}' already accounts for it`)
+        }
+      }
+      if (cwd !== undefined) this.host.rememberSessionPath(sessionId, cwd)
+      return { ...record, sessionIds: [sessionId, ...record.sessionIds] }
+    })
   }
 
   async insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void> {
@@ -219,7 +274,7 @@ export class WorkspaceEntity implements Workspace {
       next = await this.host.table().update(this.id, (current) => {
         const changed = fn(current)
         const sessionIds = changed.sessionIds.filter(
-          id => this.host.candidateMatches(id, changed.path),
+          id => this.host.candidateMatches(id, changed),
         )
         if (changed === current && sessionIds.length === current.sessionIds.length) {
           throw unchangedSentinel
@@ -232,4 +287,27 @@ export class WorkspaceEntity implements Workspace {
     }
     this.record = next
   }
+}
+
+/**
+ * Compare a canonical Session cwd with the Workspace's primary directory history.
+ * @param record - Stored Workspace record.
+ * @param path - Canonical Session cwd.
+ * @returns Whether the path may account for a Session.
+ */
+export function matchesPrimaryPath(record: WorkspaceRecord, path: string): boolean {
+  return path === record.path || record.formerPrimaryPaths?.includes(path) === true
+}
+
+/**
+ * Compare attached directories in display order.
+ * @param left - Requested directories.
+ * @param right - Saved directories.
+ * @returns Whether paths and access settings match.
+ */
+export function sameDirectories(left: readonly WorkspaceDirectory[], right: readonly WorkspaceDirectory[]): boolean {
+  return left.length === right.length && left.every((directory, index) => {
+    const other = right.at(index)
+    return other !== undefined && directory.path === other.path && directory.access === other.access
+  })
 }
