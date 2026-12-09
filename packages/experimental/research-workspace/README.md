@@ -34,6 +34,8 @@ dsh plugin --profile web add "link:$PWD/packages/experimental/research-workspace
 dsh --profile web
 ```
 
+The Literature and Topics tabs stay visible while you scroll the current view. Returning to a view restores its scroll position.
+
 Open a paper to read its original and inspect source-linked summaries. Use the same page controls for the original PDF and selectable text. Highlight a passage from the text, save an observation to a topic, or discuss the passage in a Session. Source references identify the exact PDF version and physical page. The library can reopen the last viewed paper and page. A stored page remains readable after the original PDF is replaced.
 
 Select a live Session for model-backed work. Summarize up to 50 selected papers per batch by default. Generation runs one item at a time, and pausing stops the next item from starting. Resume work interrupted by a Host restart from the job list with a live Session. Retry failed items from the same job.

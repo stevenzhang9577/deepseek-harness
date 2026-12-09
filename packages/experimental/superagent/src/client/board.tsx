@@ -6,7 +6,7 @@ import { usePoll } from './api.ts'
 import { BoardDetail, progressText } from './board-detail.tsx'
 import { Button, Icon, Input, Modal, SegmentedTabs, type IconName } from './controls.tsx'
 import { useAction, usePanel } from './provider.tsx'
-import { PanelNav, PanelTitle, When } from './widgets.tsx'
+import { When } from './widgets.tsx'
 import { TaskForm, useInstructionDrafts } from './workbench.tsx'
 
 const groups = ['attention', 'working', 'later', 'recent'] as const
@@ -57,14 +57,11 @@ function RowGroup({ group, rows, selected, choose }: {
   </section>
 }
 
-interface BoardLinks { openChat: () => void; openAnalysis: () => void; openAutomation: () => void }
-
 /**
  * Default Superagent panel with project filtering and the selected conversation's next action.
- * @param links - Navigation to the conversation and existing tools.
  * @returns The workbench or its archive.
  */
-export function BoardPage({ openChat, openAnalysis, openAutomation }: BoardLinks) {
+export function BoardPage() {
   const { call, t } = usePanel()
   const board = usePoll(() => call('GET local/board'), [call], 2000)
   const rows = board.data?.rows ?? emptyRows
@@ -98,12 +95,11 @@ export function BoardPage({ openChat, openAnalysis, openAutomation }: BoardLinks
   const changeTab = (next: typeof tab) => { setTab(next); setProject(''); setQuery(''); setChoice(undefined); setDetail(false) }
   const restore = (key: string) => { changeTab('home'); setChoice({ key }); setDetail(true) }
   return <div className="dt-page dt-board" ref={root}><div className="dt-column">
-    <header className="dt-head dt-board-head"><PanelTitle title={t('title')} />
-      <PanelNav current="board" links={{ chat: openChat, analysis: openAnalysis, automation: openAutomation }} />
-      <Button variant="outline" icon={<Icon name="plus" />} onClick={() => setModal('new')}>{t('local.newTask')}</Button>
-    </header>
-    <SegmentedTabs className="dt-board-tabs" label={t('board.home')} value={tab} onChange={changeTab}
-      items={(['home', 'archive'] as const).map(value => ({ value, label: t(value === 'home' ? 'board.current' : 'board.archive'), id: `dt-board-tab-${value}`, panelId: 'dt-board-content' }))} />
+    <div className="dt-board-controls">
+      <SegmentedTabs className="dt-board-tabs" label={t('board.home')} value={tab} onChange={changeTab}
+        items={(['home', 'archive'] as const).map(value => ({ value, label: t(value === 'home' ? 'board.current' : 'board.archive'), id: `dt-board-tab-${value}`, panelId: 'dt-board-content' }))} />
+      <Button variant="outline" icon={<Icon name="plus" />} onClick={() => { setModal('new') }}>{t('local.newTask')}</Button>
+    </div>
     {board.error && <div className="dt-actions"><p className="dt-error" role="alert">{board.error.message}</p>
       <Button size="sm" onClick={() => { void board.reload() }}>{t('analysis.retry')}</Button></div>}
     {!!board.data?.unavailableSources?.length && <p role="status" className="dt-banner">{t('board.catalogUnavailable', {

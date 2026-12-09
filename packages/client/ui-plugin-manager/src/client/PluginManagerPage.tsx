@@ -1607,7 +1607,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   useEffect(() => { if (tab !== selectedTab) setTab(tab) }, [tab, selectedTab, setTab])
   const tabsId = useId()
   const [activation, setActivation] = useState<string | null>(null)
-  const [headerRef] = useState(props.createHeaderRef)
+  const [headerLayout] = useState(props.createHeaderLayout)
   useEffect(() => { ensure() }, [ensure])
   // Installation highlights visible cards without changing the user's current page.
   const { highlight, clearHighlight } = { highlight: state.highlight, clearHighlight: props.clearHighlight }
@@ -1737,7 +1737,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
             <div
               className={`${css.pageBar}${tabs.length > 0 ? ` ${css.pageBarWithTabs}` : ''}`}
               data-plugin-bar
-              ref={headerRef}
+              ref={headerLayout.ref}
             >
               <header className={css.pageHead} data-window-drag>
                 <div className={css.pageHeading}>
@@ -1781,7 +1781,10 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
                         className={css.pageTabList}
                         label={t('tabsLabel')}
                         value={tab}
-                        onChange={(next) => { setTab(next) }}
+                        onChange={(next) => {
+                          if (next !== tab) headerLayout.preserveTabPosition()
+                          setTab(next)
+                        }}
                         items={[
                           { value: INSTALLED_TAB, label: t('installedTab'), id: `${tabsId}-${INSTALLED_TAB}`, panelId: `${tabsId}-${INSTALLED_TAB}-panel` },
                           ...tabs.map(item => ({ value: item.id, label: item.label, id: `${tabsId}-${item.id}`, panelId: `${tabsId}-${item.id}-panel` })),

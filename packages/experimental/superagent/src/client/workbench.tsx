@@ -6,7 +6,7 @@ import { handoffSchema, LOCAL_PROMPT_LIMIT, LOCAL_TITLE_LIMIT, type LocalDraft, 
 import { usePoll } from './api.ts'
 import { Button, Input, Modal } from './controls.tsx'
 import { useAction, usePanel } from './provider.tsx'
-import { MarkdownLite, PanelNav, PanelTitle } from './widgets.tsx'
+import { MarkdownLite } from './widgets.tsx'
 import { ReadSession } from './analysis.tsx'
 type Provider = typeof providers[number]
 
@@ -339,15 +339,10 @@ export function Approvals({ view, reload, taskId }: { view: LocalTaskView; reloa
 }
 
 /**
- * Default Superagent panel, independent of the GitHub deployment.
- * @param props - Navigation to analysis and repository automation.
- * @returns Owner workbench.
+ * Show local chat and tasks without requiring a GitHub deployment.
+ * @returns The chat, task list, and their actions.
  */
-export function WorkbenchPage({ openAnalysis, openAutomation, openBoard }: {
-  openAnalysis: () => void
-  openAutomation: () => void
-  openBoard: () => void
-}): ReactElement {
+export function WorkbenchPage(): ReactElement {
   const { call, t, openSession } = usePanel()
   const { data, error, reload } = usePoll(() => call('GET local'), [call], 1000)
   const [recipient, setRecipient] = useState('')
@@ -403,10 +398,6 @@ export function WorkbenchPage({ openAnalysis, openAutomation, openBoard }: {
     data?.approvals.some(item => item.taskId === task.id) ? 'attention' : task.status === 'running' ? 'working' : 'finished'
   return <div className="dt-page">
     <div className="dt-column">
-      <header className="dt-head">
-        <PanelTitle title={t('title')} />
-        <PanelNav current="chat" links={{ board: openBoard, analysis: openAnalysis, automation: openAutomation }} />
-      </header>
       {error && <div className="dt-actions"><p className="dt-error" role="alert">{error.message}</p>
         <Button size="sm" onClick={() => { void reload() }}>{t('analysis.retry')}</Button></div>}
       <main className="dt-local-layout">

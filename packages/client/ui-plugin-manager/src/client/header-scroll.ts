@@ -2,8 +2,13 @@
 
 /** Entry-owned measurement callbacks for the plugin page. */
 export interface PluginHeaderLayoutFace {
-  /** Create one element-ref lifecycle for each mounted page header. */
-  createHeaderRef: () => (element: HTMLDivElement | null) => void
+  /** Create the layout for one Plugins page. */
+  createHeaderLayout: () => PluginHeaderLayout
+}
+
+interface PluginHeaderLayout {
+  ref: (element: HTMLDivElement | null) => void
+  preserveTabPosition: () => void
 }
 
 interface Box {
@@ -28,26 +33,44 @@ const PARTS = ['title', 'intro', 'toolbar', 'tabs'] as const
  * Measure the existing resting and compact CSS layouts in an inert, out-of-flow copy.
  * Their independent flex wrapping requires pixel measurements; interpolating only positioned
  * contents leaves the header bar's resting footprint and the scroll range unchanged.
- * @returns A ref callback that disposes its element observers and scroll listener on detachment.
+ * @returns The element ref and a callback to preserve the visible header during a tab change.
  */
-export function createPluginHeaderRef(): (element: HTMLDivElement | null) => void {
-  let dispose: (() => void) | undefined
-  return (element) => {
-    dispose?.()
-    dispose = element === null ? undefined : attach(element)
+export function createPluginHeaderLayout(): PluginHeaderLayout {
+  let attachment: ReturnType<typeof attach> | undefined
+  return {
+    ref: (element) => {
+      attachment?.dispose()
+      attachment = element === null ? undefined : attach(element)
+    },
+    preserveTabPosition: () => { attachment?.preserveTabPosition() },
   }
 }
 
-function attach(bar: HTMLDivElement): () => void {
+function attach(bar: HTMLDivElement) {
   const body = bar.parentElement as HTMLElement
   const parts: Part[] = []
   let distance = 1
   let restHeight = 0
   let compactHeight = 0
+  let retainedOffset = 0
   let disposed = false
+  const retainedEnd = '--plugin-retained-scroll-end'
+
+  const reserveScrollRange = (): void => {
+    // The scroll range belongs to the body because the outgoing panel can disappear before the new one mounts.
+    const end = body.clientHeight + Math.ceil(Math.min(retainedOffset, distance))
+    body.style.setProperty(retainedEnd, `${end}px`)
+    body.setAttribute('data-plugin-retained-scroll', '')
+  }
+  const releaseScrollRange = (): void => {
+    retainedOffset = 0
+    body.removeAttribute('data-plugin-retained-scroll')
+    body.style.removeProperty(retainedEnd)
+  }
 
   const scroll = (): void => {
     const offset = Math.max(0, body.scrollTop)
+    if (offset === 0 && retainedOffset > 0) releaseScrollRange()
     bar.toggleAttribute('data-compact', offset >= distance)
     bar.toggleAttribute('data-scrolled', offset > 0)
     for (const part of parts) {
@@ -139,6 +162,7 @@ function attach(bar: HTMLDivElement): () => void {
     bar.style.setProperty('--plugin-header-travel', `${distance}px`)
     body.style.setProperty('--plugin-header-scroll-padding', `${compactHeight + 8}px`)
     bar.setAttribute('data-natural', '')
+    if (retainedOffset > 0) reserveScrollRange()
     scroll()
   }
 
@@ -151,13 +175,21 @@ function attach(bar: HTMLDivElement): () => void {
   })
   body.addEventListener('scroll', scroll, { passive: true })
   document.fonts.addEventListener('loadingdone', measure)
-  return () => {
-    disposed = true
-    resize.disconnect()
-    mutation.disconnect()
-    body.removeEventListener('scroll', scroll)
-    document.fonts.removeEventListener('loadingdone', measure)
-    body.style.removeProperty('--plugin-header-scroll-padding')
-    body.style.removeProperty('--plugin-page-scrollbar-width')
+  return {
+    preserveTabPosition: () => {
+      retainedOffset = Math.min(Math.max(0, body.scrollTop), distance)
+      if (retainedOffset === 0) releaseScrollRange()
+      else reserveScrollRange()
+    },
+    dispose: () => {
+      disposed = true
+      resize.disconnect()
+      mutation.disconnect()
+      body.removeEventListener('scroll', scroll)
+      document.fonts.removeEventListener('loadingdone', measure)
+      body.style.removeProperty('--plugin-header-scroll-padding')
+      body.style.removeProperty('--plugin-page-scrollbar-width')
+      releaseScrollRange()
+    },
   }
 }

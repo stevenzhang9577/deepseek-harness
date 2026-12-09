@@ -42,6 +42,7 @@
     "tests/superagent-analysis.e2e.ts",
     "tests/superagent-board.e2e.ts",
     "tests/superagent-local.e2e.ts",
+    "tests/superagent-navigation.e2e.ts",
     "tests/superagent-task-receipts.e2e.ts",
     "tests/superagent-workbench.e2e.ts",
     "tests/japanese-plugin-metadata.e2e.ts",

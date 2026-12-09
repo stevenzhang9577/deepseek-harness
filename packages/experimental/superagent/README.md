@@ -33,6 +33,8 @@ Choose **Session analysis** to review recorded evidence, or choose **Analyze wit
 
 Choose **Repository automation** to manage tickets. Set up the repository and agent account in **Sources**, supply the allowed requesters in **Policy**, and choose the worker directory and model under **Execution**. **Overview** shows tickets that need you, setup and service issues, current executor capacity, and activity from the past 24 hours.
 
+The Superagent navigation stays in place as you switch between **Workbench**, **Local chat**, **Session analysis**, and **Repository automation** or scroll their content.
+
 The panel follows tickets through work, review, and delivery. Merges remain manual by default. To enable the governed merge path, configure independent reviewers and use [Governed execution](docs/governed-execution.md) to follow a proposal through review, completion, or read-only reconciliation.
 
 -----

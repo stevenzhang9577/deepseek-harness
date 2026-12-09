@@ -81,6 +81,8 @@
 .timeline-tabs>button[aria-selected=true]{color:var(--dsw-alias-link)}
 .timeline-tabs>button[aria-selected=true]:after{content:'';position:absolute;height:2px;inset-inline:0;bottom:-1px;background:currentColor;border-radius:2px}
 .timeline-tab-count{font-size:.75em;line-height:1;padding:3px 5px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);border-radius:5px;font-variant-numeric:tabular-nums}
+.timeline-report-count{display:flex;flex:none;inline-size:calc(5ch + 10px);font-size:.75em}
+.timeline-report-count>.timeline-tab-count{font-size:inherit;white-space:nowrap}
 .timeline-heading{margin:20px 0 12px}
 .timeline-task-tree>.timeline-heading{margin-top:0}
 .timeline-overview{border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);padding:14px 16px;background:color-mix(in srgb,var(--timeline-status) 3%,var(--dsw-alias-bg-base))}

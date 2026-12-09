@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 /** Sheet navigation stays separate from document input and follows available panel width. */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createElement, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -7,6 +9,14 @@ import { SheetTabs } from '../src/client/SheetTabs.tsx'
 import { en } from '../src/client/locales.ts'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+test('selected sheet styles keep intrinsic tab widths independent of selection', () => {
+  const styles = readFileSync(resolve(import.meta.dirname, '../src/client/SheetTabs.module.css'), 'utf8')
+  const selected = styles.match(/button\.tab\[aria-selected=['"]?true['"]?\]\s*\{([^}]+)\}/u)?.[1]
+  expect(selected).toBeDefined()
+  const sizing = /(?:^|;)\s*(?:font[\w-]*|letter-spacing|padding[\w-]*|border[\w-]*|margin[\w-]*|(?:min-|max-)?(?:width|inline-size))\s*:/u
+  expect(selected).not.toMatch(sizing)
+})
 
 function fixture(initial = 2) {
   const observers = new Set<() => void>()

@@ -307,6 +307,14 @@ useEffect(() => { setDraftState(initialDraft) }, [])
 
 The first frame renders an empty draft, and every session switch drops focus, selection, and whatever the user had typed.
 
+## Navigation keeps its click targets stable
+
+At a fixed viewport and locale, switching among the same destinations preserves their order, visible positions, hit boxes, and keyboard focus. The shared parent owns the navigation and its responsive layout. Views own their body, scrolling, and actions. Selection, hover, loading, errors, and counters use paint or reserved space so they leave the navigation geometry intact.
+
+- Judged by: compare the rendered bounds of every destination before and after activation, including the inactive items. Exercise long labels, a constrained viewport, and views with different scroll lengths. Check that the keyboard-activated control retains focus after its content changes.
+- Scope: primary navigation and tab strips in Web and Desktop. Deliberate changes in viewport, locale, or the set of destinations can relayout the strip. A scrollable strip can reveal an offscreen tab as part of keyboard navigation.
+- Fix: mount the shared navigation above interchangeable content. Keep label metrics and control insets independent of selection, reserve space for changing badges, and let the body own its scrollbar. Move focus within a fully visible strip without scrolling its ancestors. [Superagent's browser regression](../../apps/web/tests/superagent-navigation.e2e.ts) exercises these conditions through the assembled client.
+
 ## `useLayoutEffect` is not a default
 
 `useLayoutEffect` is not used by default, and replacing it with `useEffect` is not a fix, because the two differ in timing rather than in what the code is doing. A layout measurement first answers why it happens here, why CSS cannot express it, and why it must be a pixel measurement; only then does it move into an injected measurement hook with the owning domain expert's sign-off. An effect of either kind never records state or binds logic, because that belongs in Injection.

@@ -96,6 +96,57 @@ async function checkSourceForm(page: Page, toolbar: Locator): Promise<void> {
   await dialog.waitFor({ state: 'hidden' })
 }
 
+async function checkTabPositions(page: Page, toolbar: Locator, search: Locator): Promise<void> {
+  const tablist = page.getByRole('tablist', { name: '插件视图', exact: true })
+  const installed = tablist.getByRole('tab', { name: '已安装', exact: true })
+  const discover = tablist.getByRole('tab', { name: '发现', exact: true })
+  const tabPositions = () => tablist.getByRole('tab').evaluateAll(elements => elements.map((element) => {
+    const { x, y, width, height } = element.getBoundingClientRect()
+    return { x, y, width, height }
+  }))
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await search.focus()
+    await expect.poll(async () => validLayout(await measure(toolbar))).toBe(true)
+    const positions = await tabPositions()
+    await installed.click()
+    await page.getByRole('tabpanel', { name: '已安装', exact: true }).waitFor()
+    expect(await tabPositions(), `Installed tab geometry at ${width}px`).toEqual(positions)
+    await discover.click()
+    await toolbar.waitFor()
+    expect(await tabPositions(), `Discover tab geometry at ${width}px`).toEqual(positions)
+  }
+  await page.setViewportSize({ width: 1280, height: 844 })
+  const body = page.locator('[data-plugin-body]')
+  const scrollRange = () => body.evaluate(element => element.scrollHeight - element.clientHeight)
+  const scrollTo = (top: number) => body.evaluate((element, top) => { element.scrollTo({ top, behavior: 'instant' }) }, top)
+  await search.focus()
+  await expect.poll(async () => validLayout(await measure(toolbar))).toBe(true)
+  const resting = await tabPositions()
+  const discoverRange = await scrollRange()
+  for (const input of ['mouse', 'keyboard']) {
+    await installed.click()
+    await scrollTo(await scrollRange())
+    await page.locator('[data-plugin-bar][data-compact]').waitFor()
+    const compact = await tabPositions()
+    expect(compact).not.toEqual(resting)
+    if (input === 'mouse') {
+      const target = await discover.boundingBox()
+      if (target === null) throw new Error('Discover tab has no visible hit box')
+      // Locator clicks can scroll the sticky bar before dispatching the click.
+      await page.mouse.click(target.x + target.width / 2, target.y + target.height / 2)
+    } else {
+      await page.keyboard.press('ArrowRight')
+      expect(await discover.evaluate(element => element === document.activeElement)).toBe(true)
+    }
+    await toolbar.waitFor()
+    await expect.poll(tabPositions, { message: `Compact tab geometry after ${input} activation` }).toEqual(compact)
+    await scrollTo(0)
+    await expect.poll(tabPositions).toEqual(resting)
+    expect(await scrollRange()).toBe(discoverRange)
+  }
+}
+
 it('keeps Discover controls reachable when the toolbar wraps and retains search focus across widths', async () => {
   const body = await readFile(INDEX)
   const source = createServer((request, response) => {
@@ -157,8 +208,10 @@ it('keeps Discover controls reachable when the toolbar wraps and retains search 
         }
         await expect.poll(async () => validLayout(await measure(toolbar))).toBe(true)
         await checkSourceForm(page, toolbar)
+        await checkTabPositions(page, toolbar, search)
         expect(consoleWatch.pageErrors).toEqual([])
         facts.push('', 'The source dialog treats a Raw URL and an unmarked custom URL as JSON. It shows Git fields for an SSH clone address or a git+https URL. The fields fit and stay reachable at 390px and 1280px. Editing the address preserves the Git draft, and Escape closes the dialog.')
+        facts.push('', 'Switching views preserves the tab positions at 390px and 1280px. Mouse and keyboard activation of the shorter Discover view keep the compact header in place. Returning to the top restores the original scroll range.')
         await compareOrRefreshGolden(EXPECTED,
           `# Discover toolbar responsive layout\n\n${facts.join('\n')}\n\nAt 390px, restoring the previous no-wrap layout causes horizontal overflow and fails the same layout check. Removing that override restores the controls and preserves search focus.`,
           webSnapshotMode())

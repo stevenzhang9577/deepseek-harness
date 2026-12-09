@@ -169,11 +169,9 @@ for await (const line of createInterface({ input: process.stdin })) {
     expect(action && progress && action.y + action.height <= progress.y).toBe(true)
   }
   const shots = process.env.DSH_SUPERAGENT_SCREENSHOT_DIR
-  const nav = board.getByRole('navigation', { name: 'dsh-superagent 页面' })
+  const nav = page.getByRole('navigation', { name: 'dsh-superagent 页面' })
   await nav.waitFor()
   expect(await nav.getByRole('button').allTextContents()).toEqual(['工作台', '本地对话', '会话分析', '仓库自动化'])
-  expect(await nav.evaluate(element => element.getBoundingClientRect().bottom <=
-    element.closest('.dt-board')!.querySelector('[role=tablist]')!.getBoundingClientRect().top + 1)).toBe(true)
   await choose('检查本轮导出的任务清单')
   const title = detail.getByRole('heading', { name: currentGoal, exact: true })
   await title.waitFor()

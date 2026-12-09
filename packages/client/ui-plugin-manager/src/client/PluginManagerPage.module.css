@@ -90,6 +90,16 @@
   max-width: 960px;
 }
 
+/* Preserve the header's visible position while a shorter tab replaces the current content. */
+.pageBody[data-plugin-retained-scroll]::after {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 1px;
+  height: var(--plugin-retained-scroll-end);
+  content: '';
+  pointer-events: none;
+}
+
 /* Endpoint copies never enter the scroll layout or the accessibility tree. */
 .pageBody > .pageBar[data-measuring] {
   position: absolute;

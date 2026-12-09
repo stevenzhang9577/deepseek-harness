@@ -44,7 +44,7 @@ If the agent goes 24 iterations in a turn without a successful task update, Time
 
 During active work, Timeline generates timed reports in the background. The default minimum intervals are 15 minutes, 1 hour, and 4 hours. Each higher level combines saved reports from the level below it. If a report becomes due while the session is idle, Timeline checks for it when work resumes. The first report without tool calls starts with an active turn and waits for a full interval.
 
-In the sidebar, open **Timeline** and select the **Reports** tab to browse the reports. Select a column heading to focus its interval, or select it again to compare all columns at equal widths. Open a report to read its details and the intervals it includes. If the current window is empty, select **Jump to last report** to open the latest saved period. Set the intervals in the plugin detail page. Each level must be longer than the previous one and at most seven days. Turn off **Generate timed reports** to pause new reports and keep the saved reports available.
+In the sidebar, open **Timeline** and select the **Reports** tab to browse the reports. The tab's click target stays in place as its report count updates. Select a column heading to focus its interval, or select it again to compare all columns at equal widths. Open a report to read its details and the intervals it includes. If the current window is empty, select **Jump to last report** to open the latest saved period. Set the intervals in the plugin detail page. Each level must be longer than the previous one and at most seven days. Turn off **Generate timed reports** to pause new reports and keep the saved reports available.
 
 ### Discuss and direct work
 

@@ -994,7 +994,7 @@ describe('web e2e: plugin manager', () => {
     }
   })
 
-  it('opens the saved Timeline tree after forking a cold session from its sidebar row', async () => {
+  it('opens the saved Timeline tree after forking a cold session and keeps report counts within their tab', async () => {
     const fixture = await readFile(
       new URL('../../../snapshots/session/timeline-plan/session.v4.jsonl', import.meta.url),
       'utf8',
@@ -1006,6 +1006,7 @@ describe('web e2e: plugin manager', () => {
       const source = await seedSession(timeline, fixture, 'timeline-fork-source')
       const forkPage = await newEnglishPage(browser)
       try {
+        await forkPage.emulateMedia({ reducedMotion: 'reduce' })
         await forkPage.goto(timeline.authenticatedUrl)
         const row = forkPage.locator(`[data-row-key="session:${source}"]`)
         const workspace = forkPage.getByRole('treeitem').first()
@@ -1026,6 +1027,22 @@ describe('web e2e: plugin manager', () => {
         const tree = forkPage.getByRole('tabpanel', { name: 'Task Tree' })
         await tree.getByRole('button', { name: /Verify examples/ }).waitFor()
         await tree.getByRole('button', { name: /Confirm release approval/ }).waitFor()
+        const reports = forkPage.getByRole('tab', { name: 'Reports', exact: true })
+        const widths = await reports.locator('.timeline-tab-count').evaluate((badge) => {
+          const tab = badge.closest('[role="tab"]')!
+          const originalCount = badge.textContent
+          const before = tab.getBoundingClientRect().width
+          badge.textContent = '50400'
+          const after = tab.getBoundingClientRect().width
+          badge.textContent = originalCount
+          return { before, after }
+        })
+        expect(widths.after).toBe(widths.before)
+        const bounds = await reports.boundingBox()
+        await reports.press('Enter')
+        await forkPage.getByRole('tabpanel', { name: 'Reports', exact: true }).waitFor()
+        expect(await reports.evaluate(element => element === document.activeElement)).toBe(true)
+        expect(await reports.boundingBox()).toEqual(bounds)
       } finally {
         await forkPage.close()
       }

@@ -3,8 +3,9 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { chromium } from 'playwright'
 import { z } from 'zod'
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { SESSION_FORMAT_VERSION, SessionId, pluginRecordOf } from '@deepseek-ai/dsh-session'
 import { createZoteroFixture, pdfDocument } from '../../../packages/experimental/research-workspace/tests/fixtures/zotero.ts'
 import {
@@ -52,6 +53,50 @@ async function remote<T>(scaffold: WebScaffold, method: string, args: object, va
   if (!result.ok) throw new Error(`${method}: ${result.error.message}`)
   return result.value
 }
+
+it.skipIf(webSnapshotMode() === 'record')('keeps Research navigation fixed while restoring a scrolled topic', async () => {
+  const web = await launchWebScaffold({ profile: { packages: [{ dir: bundle, enabled: true }], hmr: false } })
+  onTestFinished(() => web.close())
+  const question = 'How does the navigation behave in a long topic?'
+  const topic = await remote(web, 'researchWorkspace/createTopic', { question }, id)
+  await remote(web, 'researchWorkspace/addNote', {
+    input: { topicId: topic.id, text: 'The note remains available after switching between literature and topics. '.repeat(45) },
+  }, id)
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1100, height: 600 } })
+  await page.goto(web.authenticatedUrl)
+  await page.getByRole('button', { name: 'Research', exact: true }).click()
+  const tabs = page.getByRole('tablist', { name: 'Research', exact: true })
+  const literature = tabs.getByRole('tab', { name: 'Literature', exact: true })
+  const topics = tabs.getByRole('tab', { name: 'Topics', exact: true })
+  await page.getByRole('tabpanel', { name: 'Literature', exact: true }).waitFor()
+  await page.evaluate(() => document.fonts.ready.then(() => undefined))
+  const positions = () => tabs.getByRole('tab').evaluateAll(elements => elements.map((element) => {
+    const { x, y, width, height } = element.getBoundingClientRect()
+    return { x, y, width, height, weight: getComputedStyle(element).fontWeight }
+  }))
+  const initial = await positions()
+  await topics.click()
+  const content = page.getByRole('tabpanel', { name: 'Topics', exact: true })
+  await content.getByRole('heading', { name: question, exact: true }).waitFor()
+  expect(await positions()).toEqual(initial)
+
+  const scroll = (top?: number) => content.evaluate((panel, top) => {
+    let scroller = panel.parentElement
+    while (scroller !== null && getComputedStyle(scroller).overflowY !== 'auto') scroller = scroller.parentElement
+    if (scroller === null) throw new Error('Research topics have no scroll region')
+    if (top !== undefined) scroller.scrollTo({ top, behavior: 'instant' })
+    return scroller.scrollTop
+  }, top)
+  const offset = await scroll(180)
+  expect(offset).toBeGreaterThan(0)
+  expect(await positions()).toEqual(initial)
+  await literature.click()
+  await topics.click()
+  expect(await scroll()).toBe(offset)
+  expect(await positions()).toEqual(initial)
+})
 
 it.skipIf(webSnapshotMode() === 'record')('replays a research summary without adding an assistant turn', async () => {
   const zotero = createZoteroFixture()

@@ -62,7 +62,7 @@ export function ResearchPanel({ useStore, actions, api, t }: PanelProps): ReactN
   const topicId = useStore(value => value.topicId)
   const paperIds = useStore(value => value.paperIds)
   const tabsId = useId()
-  const scroller = useRef<HTMLElement>(null)
+  const scroller = useRef<HTMLDivElement>(null)
   const offsets = useRef<Record<ResearchSection, number>>({ library: 0, topic: 0, reader: 0 })
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot>()
   const [attempt, setAttempt] = useState(0)
@@ -193,7 +193,7 @@ export function ResearchPanel({ useStore, actions, api, t }: PanelProps): ReactN
     }).catch(() => { setFeedback({ message: 'failure.load', error: true }) })
   }
 
-  return <main className={css.workspace} ref={scroller}>
+  return <main className={css.workspace}>
     <header className={css.workspaceHeader}>
       <p className={css.wordmark}>{t('nav.research')}</p>
       <SegmentedTabs items={[
@@ -201,7 +201,7 @@ export function ResearchPanel({ useStore, actions, api, t }: PanelProps): ReactN
         { value: 'topic', label: t('nav.topics'), id: tabsId + '-topic', panelId: tabsId + (section === 'reader' && readerOrigin === 'topic' ? '-reader' : '-topic-panel') },
       ]} size="sm" value={selectedSection} label={t('nav.research')} onChange={changeSection} />
     </header>
-    <div className={css.workspaceBody}>
+    <div className={css.workspaceBody} ref={scroller}>
       {feedback !== undefined && <p role={feedback.error ? 'alert' : 'status'} className={feedback.error ? css.error : css.notice}>
         {t(feedback.message)}
       </p>}

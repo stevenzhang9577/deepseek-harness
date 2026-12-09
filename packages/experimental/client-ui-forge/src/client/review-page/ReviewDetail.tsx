@@ -404,9 +404,9 @@ export function ReviewDetail({
     ? <>{t('reviewPage.tab.changes')}<span className={css.added}>{`+${snapshot.additions.toLocaleString(locale)}`}</span>
       <span className={css.deleted}>{`−${snapshot.deletions.toLocaleString(locale)}`}</span></>
     : value === 'summary' ? t('reviewPage.tab.summary')
-      : <>{t('reviewPage.tab.chat')}{unseenQuotes > 0 && (
-        <span className={css.tabBadge} aria-label={t('reviewPage.chatQuotes', { count: unseenQuotes })}>{unseenQuotes}</span>
-      )}</>
+      : <>{t('reviewPage.tab.chat')}<span className={css.tabBadgeSlot}>
+        {unseenQuotes > 0 && <span className={css.tabBadge} aria-label={t('reviewPage.chatQuotes', { count: unseenQuotes })}>{unseenQuotes}</span>}
+      </span></>
   return (
     <div className={css.detail} data-forge-review-detail={url}>
       <header className={css.detailHeader}>

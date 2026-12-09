@@ -6,37 +6,34 @@ import { Button, Icon, InfoTip, Modal, StateDot, type DotState, type IconName } 
 import { inlines, linkify, markdownBlocks, type Inline } from './markdown.ts'
 import { useAction, usePanel, usePanelData } from './provider.tsx'
 import { settingsRoute, type SettingsGroup } from './route.ts'
-import { errorText, fullTime, readableMarkers, setupText, when } from './text.ts'
+import { errorText, fullTime, readableMarkers, setupText, when, type T } from './text.ts'
 
 const external = { target: '_blank', rel: 'noopener noreferrer' } as const
 
-/**
- * Render the workbench title.
- * @param title - Localized panel name.
- * @returns The labeled page heading.
- */
-export function PanelTitle({ title }: { title: string }): ReactElement {
-  return <h1 className="dt-title">
-    <span className="dt-title-icon" aria-hidden="true"><IconBranchOutlineRegular size={22} /></span>
-    {title}
-  </h1>
-}
-
-const destinations = { board: 'board.home', chat: 'local.chat', analysis: 'analysis.title', automation: 'analysis.automation' } as const
+const destinations = [
+  ['board', 'board.home'], ['chat', 'local.chat'], ['analysis', 'analysis.title'], ['automation', 'analysis.automation'],
+] as const
 /** Main destinations within the Superagent panel. */
-export type PanelPage = keyof typeof destinations
+export type PanelPage = typeof destinations[number][0]
 
 /**
- * Keep the same navigation order on every Superagent page.
- * @param props - Current destination and the available navigation callbacks.
- * @returns A labeled navigation region.
+ * Keep the title and primary navigation mounted above every destination's scroll region.
+ * @param props - Localized copy, current destination, and page selection callback.
+ * @returns The shared panel header.
  */
-export function PanelNav({ current, links }: { current: PanelPage; links: Partial<Record<PanelPage, (() => void) | undefined>> }) {
-  const { t } = usePanel()
-  return <nav className="dt-panel-nav" aria-label={t('pagesLabel')}>
-    {(Object.keys(destinations) as PanelPage[]).map(page => (page === current || links[page]) &&
-      <Button key={page} size="sm" aria-current={page === current ? 'page' : undefined} onClick={links[page]}>{t(destinations[page])}</Button>)}
-  </nav>
+export function PanelHeader({ t, current, onChange }: { t: T; current: PanelPage; onChange: (page: PanelPage) => void }): ReactElement {
+  return <header className="dt-panel-header">
+    <div className="dt-panel-header-content">
+      <h1 className="dt-title">
+        <span className="dt-title-icon" aria-hidden="true"><IconBranchOutlineRegular size={22} /></span>
+        {t('title')}
+      </h1>
+      <nav className="dt-panel-nav" aria-label={t('pagesLabel')}>
+        {destinations.map(([page, label]) => <Button key={page} size="sm" aria-current={page === current ? 'page' : undefined}
+          onClick={() => { onChange(page) }}>{t(label)}</Button>)}
+      </nav>
+    </div>
+  </header>
 }
 
 export function When({ at }: { at: string | undefined }) {

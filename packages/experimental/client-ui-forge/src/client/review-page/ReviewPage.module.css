@@ -415,8 +415,15 @@
   color: var(--dsw-alias-hovercard-state-done);
 }
 
+.tabBadgeSlot {
+  display: flex;
+  flex: 0 0 28px;
+  min-width: 0;
+}
+
 .tabBadge {
   min-width: 16px;
+  max-width: 100%;
   height: 16px;
   padding: 0 4px;
   box-sizing: border-box;
@@ -424,9 +431,12 @@
   background: var(--dsw-alias-state-business-primary);
   color: var(--dsw-alias-label-primary-foreground);
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 16px;
   text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ellipsis {
@@ -874,13 +884,13 @@
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
+  font-weight: 500;
   cursor: pointer;
 }
 
 .tab[aria-selected='true'] {
   border-bottom-color: var(--dsw-alias-label-primary);
   color: var(--dsw-alias-label-primary);
-  font-weight: 600;
 }
 
 .added {

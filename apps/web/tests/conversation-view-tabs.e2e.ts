@@ -98,10 +98,15 @@ describe('web e2e: conversation view tabs', () => {
 
   it('keeps the selected bar above the Trajectory toolbar', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-conversation-view-tabs-trajectory'))
+    await page.evaluate(() => document.fonts.ready.then(() => undefined))
+    const chat = await probeTab(page, 'Chat')
+    const before = await probeTab(page, 'Trajectory')
     await page.getByRole('tab', { name: 'Trajectory', exact: true }).click()
     const toolbar = page.getByRole('toolbar', { name: 'Trajectory toolbar' })
     await toolbar.waitFor({ timeout: 30_000 })
     const trajectory = await probeTab(page, 'Trajectory')
+    expect(trajectory.button).toEqual(before.button)
+    expect((await probeTab(page, 'Chat')).button).toEqual(chat.button)
     // The toolbar must start within the bar's overhang, or the probe cannot fail.
     expect((await toolbar.boundingBox())!.y).toBeLessThanOrEqual(trajectory.button.bottom + 1)
     expect(trajectory.ownsBarOverhang).toBe(true)

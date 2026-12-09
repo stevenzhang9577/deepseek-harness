@@ -958,12 +958,24 @@ it.skipIf(MODE === 'record')('shows the activity of a pull request on the Code r
   expect(calls.filter(call => call[4] === 'POST'))
     .toEqual([['api', '--hostname', 'github.com', '--method', 'POST', 'repos/octo/demo/issues/7/comments', '--input', '-']])
 
+  await page.evaluate(() => document.fonts.ready.then(() => undefined))
+  const tabs = detail.getByRole('tab')
+  const tabPositions = () => tabs.evaluateAll(elements => elements.map((element) => {
+    const { x, y, width, height } = element.getBoundingClientRect()
+    return { x, y, width, height, weight: getComputedStyle(element).fontWeight }
+  }))
+  const initialTabs = await tabPositions()
   // A commit's line opens the changes tab with that commit chosen, which shows the commit's files alone.
   await activity.getByRole('button', { name: 'Fix the build, 在变更中查看', exact: true }).click()
   await expect.poll(async () => await detail.getByRole('tab', { name: /^变更/ }).getAttribute('aria-selected')).toBe('true')
+  expect(await tabPositions()).toEqual(initialTabs)
   const view = detail.locator('[data-forge-changes="change"]')
   await view.getByRole('button', { name: '查看的提交：2222222', exact: true }).waitFor()
   await expect.poll(() => shownPaths(view), { timeout: 20_000 }).toEqual(['locale/zh.json', 'src/panel.spec.ts'])
+  const chat = detail.getByRole('tab', { name: '对话', exact: true })
+  await chat.click()
+  await expect.poll(() => chat.getAttribute('aria-selected')).toBe('true')
+  expect(await tabPositions()).toEqual(initialTabs)
   expect(tripwire.pageErrors).toEqual([])
   expect(tripwire.warnings).toEqual([])
 })

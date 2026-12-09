@@ -1,4 +1,4 @@
-/* Research uses the main column's scroll area and native controls. */
+/* The workspace keeps its navigation above the independently scrolling views. */
 .workspace {
   --research-inset: clamp(16px, 4vw, 48px);
   --research-rule: 0.5px solid var(--dsw-alias-border-l3);
@@ -7,7 +7,7 @@
   flex-direction: column;
   min-height: 0;
   height: 100%;
-  overflow: auto;
+  overflow: hidden;
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
   line-height: 1.55;
@@ -15,6 +15,7 @@
 
 .workspaceHeader {
   display: flex;
+  flex: none;
   align-items: center;
   flex-wrap: wrap;
   gap: 12px 24px;
@@ -31,11 +32,11 @@
 }
 
 .workspaceBody {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 1360px;
-  margin-inline: auto;
-  padding: 20px var(--research-inset) 44px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding: 20px max(var(--research-inset), calc((100cqw - 1360px) / 2 + var(--research-inset))) 44px;
 }
 
 .content {

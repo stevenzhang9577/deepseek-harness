@@ -7,4 +7,6 @@
 
 The source dialog treats a Raw URL and an unmarked custom URL as JSON. It shows Git fields for an SSH clone address or a git+https URL. The fields fit and stay reachable at 390px and 1280px. Editing the address preserves the Git draft, and Escape closes the dialog.
 
+Switching views preserves the tab positions at 390px and 1280px. Mouse and keyboard activation of the shorter Discover view keep the compact header in place. Returning to the top restores the original scroll range.
+
 At 390px, restoring the previous no-wrap layout causes horizontal overflow and fails the same layout check. Removing that override restores the controls and preserves search focus.

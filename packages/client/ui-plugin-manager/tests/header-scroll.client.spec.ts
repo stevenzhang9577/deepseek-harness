@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Deterministic layout endpoints exercise scroll geometry without jsdom's absent layout engine. */
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { createPluginHeaderRef } from '../src/client/header-scroll.ts'
+import { createPluginHeaderLayout } from '../src/client/header-scroll.ts'
 
 type PartName = 'title' | 'intro' | 'toolbar' | 'tabs'
 interface Box { x: number; y: number; width: number; height: number }
@@ -87,7 +87,8 @@ function harness() {
   vi.stubGlobal('ResizeObserver', ControlledResize)
   vi.stubGlobal('MutationObserver', ControlledMutation)
 
-  function fixture(initial: Layout = wide(), ref = createPluginHeaderRef()) {
+  function fixture(initial: Layout = wide(), layout = createPluginHeaderLayout()) {
+    const { ref, preserveTabPosition } = layout
     const body = document.createElement('div')
     const bar = document.createElement('div')
     const header = document.createElement('header')
@@ -163,7 +164,7 @@ function harness() {
       body.scrollTop = top
       body.dispatchEvent(new Event('scroll'))
     }
-    return { body, bar, header, content, state, clones, measurements, part, scroll, ref, attach: () => { ref(bar) } }
+    return { body, bar, header, content, state, clones, measurements, part, scroll, ref, preserveTabPosition, attach: () => { ref(bar) } }
   }
   return { fonts, resizes, mutations, fixture }
 }
@@ -347,7 +348,7 @@ describe('plugin header scroll geometry', () => {
   })
 
   it('rebinds one ref without allowing the old element or its callbacks to change the replacement', () => {
-    const h = harness(), ref = createPluginHeaderRef(), first = h.fixture(wide(), ref), second = h.fixture(narrow(), ref)
+    const h = harness(), layout = createPluginHeaderLayout(), first = h.fixture(wide(), layout), second = h.fixture(narrow(), layout)
     first.attach()
     first.scroll(20)
     const oldMarkup = first.bar.outerHTML
@@ -386,5 +387,33 @@ describe('plugin header scroll geometry', () => {
     expect(h.resizes[1]!.disconnect).not.toHaveBeenCalled()
     second.scroll(0)
     expect(second.part('toolbar').style.translate).toBe('0px 0px')
+  })
+
+  it('reserves the scrolled header position for a tab switch until the scroll returns to the top or detaches', () => {
+    const h = harness(), f = h.fixture()
+    const viewportHeight = vi.spyOn(f.body, 'clientHeight', 'get').mockReturnValue(600)
+    const scrollEnd = () => f.body.style.getPropertyValue('--plugin-retained-scroll-end')
+    f.preserveTabPosition()
+    f.attach()
+    f.preserveTabPosition()
+    expect(scrollEnd()).toBe('')
+    f.scroll(200)
+    expect(scrollEnd()).toBe('')
+    f.preserveTabPosition()
+    expect(scrollEnd()).toBe('684px')
+    expect(f.body.hasAttribute('data-plugin-retained-scroll')).toBe(true)
+    viewportHeight.mockReturnValue(700)
+    h.resizes[0]!.deliver()
+    expect(scrollEnd()).toBe('784px')
+    f.scroll(0)
+    expect(scrollEnd()).toBe('')
+    expect(f.body.hasAttribute('data-plugin-retained-scroll')).toBe(false)
+
+    f.scroll(20)
+    f.preserveTabPosition()
+    expect(scrollEnd()).toBe('720px')
+    f.ref(null)
+    expect(scrollEnd()).toBe('')
+    expect(f.body.hasAttribute('data-plugin-retained-scroll')).toBe(false)
   })
 })

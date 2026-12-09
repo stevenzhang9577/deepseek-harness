@@ -173,8 +173,9 @@ function renderTab(
     ...responsiveHooks({ portal: Portal }), ...themeHooks(),
   }
   const navigation = createNavigationStore().create()
+  const preserveTabPosition = vi.fn()
   const props: PluginManagerPageProps = {
-    createHeaderRef: vi.fn(() => vi.fn()),
+    createHeaderLayout: vi.fn(() => ({ ref: vi.fn(), preserveTabPosition })),
     useStore: bindSnapshotSelector(navigation), actions: navigation.actions,
     ...standard,
     t,
@@ -229,6 +230,7 @@ function renderTab(
     setTabs: (next: readonly PluginTab[]) => { act(() => { tabLedger.set(next) }) },
     hidePage: () => { showPage = false; rerender(contents()) },
     showPage: () => { showPage = true; rerender(contents()) },
+    preserveTabPosition,
     props,
     unmount,
     store,
@@ -323,17 +325,21 @@ describe('PluginManagerPage', () => {
   })
 
   it('keeps the header controls in the scrolling page without remounting them', () => {
-    const { setTabs, props, hidePage } = renderTab({ packages: [pkg()] })
+    const { setTabs, props, hidePage, preserveTabPosition } = renderTab({ packages: [pkg()] })
     const bar = document.querySelector('[data-plugin-bar]')
     const body = document.querySelector('[data-plugin-body]')!
     const refresh = screen.getByRole('button', { name: en.refresh })
     expect(bar?.parentElement).toBe(body)
-    expect(props.createHeaderRef).toHaveBeenCalledTimes(1)
+    expect(props.createHeaderLayout).toHaveBeenCalledTimes(1)
     setTabs([{ id: 'discover', label: 'Discover' }])
     expect(screen.getByRole('tablist').closest('header')?.closest('[data-plugin-bar]')).toBe(bar)
+    fireEvent.click(screen.getByRole('tab', { name: en.installedTab }))
+    expect(preserveTabPosition).toHaveBeenCalledTimes(0)
     act(() => { body.scrollTop = 160; fireEvent.scroll(body) })
     expect(screen.getByRole('button', { name: en.refresh })).toBe(refresh)
-    expect(props.createHeaderRef).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('tab', { name: 'Discover' }))
+    expect(preserveTabPosition).toHaveBeenCalledTimes(1)
+    expect(props.createHeaderLayout).toHaveBeenCalledTimes(1)
     hidePage()
     expect(document.querySelector('[data-plugin-bar]')).toBeNull()
   })

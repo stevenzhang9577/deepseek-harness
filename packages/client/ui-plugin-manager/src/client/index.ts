@@ -27,7 +27,7 @@ import { installPluginReference } from './plugin-reference.ts'
 // through the owning package's client-safe types subpath).
 import type {} from '@deepseek-ai/dsh-plugin-manager/types'
 import { PluginManagerPage } from './PluginManagerPage.tsx'
-import { createPluginHeaderRef } from './header-scroll.ts'
+import { createPluginHeaderLayout } from './header-scroll.ts'
 import { PluginRefreshToast, type PluginRefreshToastFace } from './PluginRefreshToast.tsx'
 import { PluginsPanelIcon } from './PluginsPanelIcon.tsx'
 import { PluginsSettingsLink, type PluginsSettingsLinkInjected } from './PluginsSettingsLink.tsx'
@@ -141,7 +141,7 @@ export function apply(ctx: ClientContext): void {
         store,
         inject: () => ({
           ...face,
-          createHeaderRef: createPluginHeaderRef,
+          createHeaderLayout: createPluginHeaderLayout,
           hooks: { ...face.hooks, clientSync: ctx.modules.entries.state },
           retryClient: () => { void ctx.modules.entries.retry().catch((error: unknown) => { ctx.logger.error(error) }) },
         }),

@@ -9,16 +9,13 @@ import {
 import { Button, Icon, Input, Modal, SegmentedControl, Tag } from './controls.tsx'
 import { usePanel } from './provider.tsx'
 import { errorText, type T } from './text.ts'
-import { PanelNav, PanelTitle, When } from './widgets.tsx'
+import { When } from './widgets.tsx'
 import { TransferEditor } from './transfer.tsx'
 import type { LocalTask } from '../local/contracts.ts'
 
 interface AnalysisPageProps {
   readonly firstSessionId?: string
   readonly history: SessionListState
-  readonly openAutomation: () => void
-  readonly openChat?: () => void
-  readonly openBoard?: () => void
   readonly openDraft: (prompt: string) => void
 }
 
@@ -259,9 +256,9 @@ function Report({ report, openDraft, close }: { report: AnalysisReport; openDraf
 
 /**
  * Show the primary Superagent panel for local history.
- * @param props - DSH catalog, optional selected session, and same-window navigation callbacks.
+ * @param props - DSH catalog, optional selected session, and callback to open a draft.
  */
-export function AnalysisPage({ firstSessionId, history, openAutomation, openDraft, openChat, openBoard }: AnalysisPageProps) {
+export function AnalysisPage({ firstSessionId, history, openDraft }: AnalysisPageProps) {
   const { t, call } = usePanel()
   const studySessions = useMemo(() => history.ids.flatMap((id): AnalysisSession[] => {
     const item = history.byId[id]
@@ -323,10 +320,6 @@ export function AnalysisPage({ firstSessionId, history, openAutomation, openDraf
 
   return <div className="dt-page">
     <div className="dt-column">
-      <header className="dt-head">
-        <PanelTitle title={t('title')} />
-        <PanelNav current="analysis" links={{ board: openBoard, chat: openChat, automation: openAutomation }} />
-      </header>
       <main className="dt-main">
         <div className="dt-analysis-title"><h2>{t('analysis.title')}</h2></div>
         {failure && <p className="dt-error" role="alert">{failure}</p>}

@@ -1,5 +1,5 @@
-/** Root panel shell: header with global search and glossary, top-level navigation tabs, and active route view. */
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+/** Repository automation search, glossary, and route views. */
+import { useCallback, useEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'react'
 import type { SearchView } from './api.ts'
 import { Button, Dot, Icon, Input, Modal, SegmentedTabs } from './controls.tsx'
 import type { DeploymentForm } from './deployment.tsx'
@@ -17,15 +17,12 @@ import { actorName, errorText, reasonLabel, valueLabel, type T, readableMarkers 
 import { ThreadPage } from './thread.tsx'
 import { TicketPage } from './ticket.tsx'
 import { TriggerStatus } from './trigger.tsx'
-import { PanelNav, PanelTitle, When } from './widgets.tsx'
+import { When } from './widgets.tsx'
 
 export interface AppProps {
   t: T
   openSession: (sessionId: string) => Promise<void>
   deploymentForm: DeploymentForm
-  onAnalysis?: () => void
-  onChat?: () => void
-  onBoard?: () => void
 }
 
 function Glossary({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -106,12 +103,7 @@ function SearchResults({ result, query, onClose }: { result: SearchView; query: 
   </div>
 }
 
-function Header({ masterId, onAnalysis, onChat, onBoard }: {
-  masterId: string | undefined
-  onAnalysis?: (() => void) | undefined
-  onChat?: (() => void) | undefined
-  onBoard?: (() => void) | undefined
-}) {
+function AutomationToolbar({ masterId }: { masterId: string | undefined }) {
   const { t, call, openSession, notify } = usePanel()
   const [glossary, setGlossary] = useState(false)
   const [query, setQuery] = useState('')
@@ -126,39 +118,34 @@ function Header({ masterId, onAnalysis, onChat, onBoard }: {
     document.addEventListener('pointerdown', close)
     return () => { document.removeEventListener('pointerdown', close) }
   }, [result])
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     const text = query.trim()
     if (!text) { show(); return }
     const request = ++latest.current
-    call('GET search', { query: { q: text } }).then((value) => { if (request === latest.current) setResult({ query: text, value }) },
-      (failure) => { if (request === latest.current) notify(errorText(failure)) })
+    void call('GET search', { query: { q: text } }).then((value) => { if (request === latest.current) setResult({ query: text, value }) },
+      (failure: unknown) => { if (request === latest.current) notify(errorText(failure)) })
   }
-  return <header className="dt-head">
-    <PanelTitle title={t('title')} />
-    <PanelNav current="automation" links={{ board: onBoard, chat: onChat, analysis: onAnalysis }} />
-    <div className="dt-toolbar">
-      <form ref={search} className="dt-search" role="search" onSubmit={submit} onKeyDown={(event) => { if (event.key === 'Escape') show() }}>
-        <Input type="search" icon={<Icon name="search" />} value={query} placeholder={t('searchPlaceholder')} aria-label={t('searchLabel')}
-          onChange={(event) => { setQuery(event.target.value); if (!event.target.value) show() }} />
-        {result && <SearchResults result={result.value} query={result.query} onClose={() => { show() }} />}
-      </form>
-      <Button variant="ghost" size="sm" icon={<Icon name="question" />} aria-label={t('glossary')} title={t('glossary')} aria-haspopup="dialog"
-        onClick={() => setGlossary(true)} />
-      <Button variant="outline" size="sm" icon={<Icon name="session" size={14} />} disabled={!masterId}
-        onClick={() => { if (masterId) openSession(masterId).catch(failure => notify(errorText(failure))) }}>{t('openMaster')}</Button>
-    </div>
-    <Glossary open={glossary} onClose={() => setGlossary(false)} />
-  </header>
+  return <div className="dt-toolbar">
+    <form ref={search} className="dt-search" role="search" onSubmit={submit} onKeyDown={(event) => { if (event.key === 'Escape') show() }}>
+      <Input type="search" icon={<Icon name="search" />} value={query} placeholder={t('searchPlaceholder')} aria-label={t('searchLabel')}
+        onChange={(event) => { setQuery(event.target.value); if (!event.target.value) show() }} />
+      {result && <SearchResults result={result.value} query={result.query} onClose={() => { show() }} />}
+    </form>
+    <Button variant="ghost" size="sm" icon={<Icon name="question" />} aria-label={t('glossary')} title={t('glossary')} aria-haspopup="dialog"
+      onClick={() => { setGlossary(true) }} />
+    <Button variant="outline" size="sm" icon={<Icon name="session" size={14} />} disabled={!masterId}
+      onClick={() => {
+        if (masterId) void openSession(masterId).catch((failure: unknown) => { notify(errorText(failure)) })
+      }}>{t('openMaster')}</Button>
+    <Glossary open={glossary} onClose={() => { setGlossary(false) }} />
+  </div>
 }
 
-function Pages({ route, openTab, deploymentForm, onAnalysis, onChat, onBoard }: {
+function Pages({ route, openTab, deploymentForm }: {
   route: Route
   openTab: (tab: Tab) => void
   deploymentForm: DeploymentForm
-  onAnalysis?: (() => void) | undefined
-  onChat?: (() => void) | undefined
-  onBoard?: (() => void) | undefined
 }) {
   const { t } = usePanel()
   const { state, error, reload } = usePanelData()
@@ -181,17 +168,23 @@ function Pages({ route, openTab, deploymentForm, onAnalysis, onChat, onBoard }: 
   })()
   return <div className="dt-page">
     <div className="dt-column">
-      <Header masterId={state?.masterId} onAnalysis={onAnalysis} onChat={onChat} onBoard={onBoard} />
+      <div className="dt-automation-controls">
+        <SegmentedTabs className="dt-tabs" label={t('pagesLabel')} value={route.page} onChange={openTab}
+          items={PANEL_PAGES.map(value => ({ value, label: t(`tab.${value}`), id: `dt-tab-${value}`, panelId: 'dt-page' }))} />
+        <AutomationToolbar masterId={state?.masterId} />
+      </div>
       {error && state && <p className="dt-error" role="status">{error.message}</p>}
-      <SegmentedTabs className="dt-tabs" label={t('pagesLabel')} value={route.page} onChange={openTab}
-        items={PANEL_PAGES.map(value => ({ value, label: t(`tab.${value}`), id: `dt-tab-${value}`, panelId: 'dt-page' }))} />
       <main id="dt-page" role="tabpanel" aria-labelledby={`dt-tab-${route.page}`} className="dt-main">{page}</main>
     </div>
   </div>
 }
 
-/** Root panel component managing route history and shared panel state. */
-export function App({ t, openSession, deploymentForm, onAnalysis, onChat, onBoard }: AppProps) {
+/**
+ * Manage route history and shared state within repository automation.
+ * @param props - Localized copy, Session navigation, and the deployment form.
+ * @returns The current automation page.
+ */
+export function App({ t, openSession, deploymentForm }: AppProps) {
   const [location, setLocation] = useState(initialLocation)
   useEffect(() => { remember(location) }, [location])
   // Preserve the last opened settings group across navigation so the Settings tab reopens at it.
@@ -205,7 +198,6 @@ export function App({ t, openSession, deploymentForm, onAnalysis, onChat, onBoar
     ? settingsRoute(lastSettingsGroup(current)) : { page: tab, id: undefined } })), [move])
   const backLabel = routeLabel(t, location.stack.at(-1) ?? HOME)
   return <PanelProvider t={t} openSession={openSession} navigate={navigate} back={back} backLabel={backLabel}>
-    <Pages route={location.route} openTab={openTab} deploymentForm={deploymentForm}
-      onAnalysis={onAnalysis} onChat={onChat} onBoard={onBoard} />
+    <Pages route={location.route} openTab={openTab} deploymentForm={deploymentForm} />
   </PanelProvider>
 }

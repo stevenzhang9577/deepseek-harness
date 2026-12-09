@@ -29,6 +29,9 @@
 /client-component-rules/identity-and-initial-state-are-deliberate:
   en: a34c30b8f7c415d4
   zh: cbd0c0cf0c0db57c
+/client-component-rules/navigation-keeps-its-click-targets-stable:
+  en: ff10f05224161b66
+  zh: 28e2ac831b9869ae
 /client-component-rules/uselayouteffect-is-not-a-default:
   en: f53f17846a8a89b2
   zh: 94d205c4d85f1de9

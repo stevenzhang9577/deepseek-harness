@@ -21,7 +21,7 @@ import { App } from './app.tsx'
 import { AnalysisPage } from './analysis.tsx'
 import { WorkbenchPage } from './workbench.tsx'
 import { BoardPage } from './board.tsx'
-import type { PanelPage } from './widgets.tsx'
+import { PanelHeader, type PanelPage } from './widgets.tsx'
 import { PanelProvider } from './provider.tsx'
 import { PluginConfig } from './deployment.tsx'
 import { en, zh, type DshSuperagentKey } from './locales.ts'
@@ -80,17 +80,13 @@ function Panel({ t, openKnown, openDraft, mutate, useDeployment, useAnalysisTarg
   const [selection, setSelection] = useState<{ page: PanelPage; revision: number }>({ page: 'board', revision: 0 })
   const page = selection.revision === target.revision ? selection.page : 'analysis'
   const show = (next: PanelPage) => { setSelection({ page: next, revision: target.revision }) }
-  const links = { openBoard: () => show('board'), openAnalysis: () => show('analysis'), openAutomation: () => show('automation'),
-    openChat: () => show('chat') }
-  if (page === 'automation')
-    return createElement(App, { t, openSession, deploymentForm: { state, mutate },
-      onAnalysis: links.openAnalysis, onChat: links.openChat, onBoard: links.openBoard })
-  return createElement(PanelProvider, { t, openSession, pollState: false,
-    children: page === 'board' ? createElement(BoardPage, links) : page === 'chat' ? createElement(WorkbenchPage, links)
-      : createElement(AnalysisPage, { key: target.revision, openDraft, history,
-        ...(target.id && { firstSessionId: target.id }),
-        openAutomation: links.openAutomation, openChat: links.openChat, openBoard: links.openBoard }),
-  })
+  const view = page === 'automation'
+    ? createElement(App, { t, openSession, deploymentForm: { state, mutate } })
+    : createElement(PanelProvider, { t, openSession, pollState: false,
+      children: page === 'board' ? createElement(BoardPage) : page === 'chat' ? createElement(WorkbenchPage)
+        : createElement(AnalysisPage, { key: target.revision, openDraft, history, ...(target.id && { firstSessionId: target.id }) }),
+    })
+  return createElement('div', { className: 'dt-panel' }, createElement(PanelHeader, { t, current: page, onChange: show }), view)
 }
 
 function Configuration({ t, view, form }: PropsRuntime<'plugins.row.config'> & PropsLocale<typeof NS>) {

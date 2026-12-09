@@ -12,11 +12,11 @@ export interface SegmentedTab<Value extends string = string> {
 }
 
 /**
- * Render equal-width, controlled tabs with a sliding selection indicator.
+ * Render equal-width, controlled tabs with a sliding selection indicator and selection-independent label metrics.
  * @param props.items - non-empty ordered tabs with unique values and DOM ids.
  * @param props.value - selected value, which must belong to items.
  * @param props.onChange - selection requested by click, Left/Right, or Home/End.
- * Keyboard selection also moves focus; only the selected tab is a tab stop.
+ * Keyboard selection moves focus within the current scroll position. Only the selected tab is a tab stop.
  * @param props.label - localized accessible name for the tab list.
  * @param props.className - layout placement; panels remain caller-owned.
  * @param props.size - `sm` draws 30px tabs with a 2px inset (34px tall); the default `md` draws 34px tabs with a 4px inset (42px tall).
@@ -47,7 +47,7 @@ export function SegmentedTabs<Value extends string>({ items, value, onChange, la
     const nextItem = items[next]
     /* v8 ignore next -- the event comes from a mounted direct child and next is bounded by non-empty items. */
     if (tablist === null || nextItem === undefined) return
-    tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]').item(next).focus()
+    tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]').item(next).focus({ preventScroll: true })
     onChange(nextItem.value)
   }
 

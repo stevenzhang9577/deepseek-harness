@@ -161,9 +161,11 @@ export function Panel({
             }}
           >
             {t(tab === 'tasks' ? 'tasks' : 'reports')}
-            {tab === 'timeline' && view !== undefined ? (
-              <span className="timeline-tab-count" aria-hidden="true">
-                {view.reports.filter(report => report.source !== 'no-activity').length}
+            {tab === 'timeline' ? (
+              <span className="timeline-report-count" aria-hidden="true">
+                {view !== undefined && (
+                  <span className="timeline-tab-count">{view.reports.filter(report => report.source !== 'no-activity').length}</span>
+                )}
               </span>
             ) : null}
           </button>
