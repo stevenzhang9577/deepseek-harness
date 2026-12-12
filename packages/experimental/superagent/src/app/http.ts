@@ -13,7 +13,7 @@ import {
   type RouteParams,
 } from './api.ts'
 import { sourceSkills } from './context.ts'
-import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import {
   PromptConflict,
   SKILL_NAME,

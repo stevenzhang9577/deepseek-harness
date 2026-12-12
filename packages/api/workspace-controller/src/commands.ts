@@ -4,10 +4,12 @@ import { lstat, mkdir, realpath, rmdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { Workspace } from '@deepseek-ai/dsh-workspace'
 import {
   WorkspaceActiveSessionError,
+  WorkspaceActiveSessionsError,
   WorkspaceArchivedSessionPinError,
   WorkspaceDirectoryError,
   WorkspaceMoveInvalidError,
@@ -19,6 +21,8 @@ import { workspaceView } from './feed.ts'
 import type {
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
+  WorkspaceArchiveAllSessionsRequest,
+  WorkspaceArchiveAllSessionsValue,
   WorkspaceConfigureRequest,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
@@ -245,6 +249,37 @@ export class WorkspaceCommands {
       throw error
     }
     return { archivedSessionIds: [...this.ctx.workspaceRegistry.archivedSessionIds] }
+  }
+
+  /**
+   * Archive every unarchived Session one Workspace accounts. When any of them
+   * has running work the call is refused as `workspace/sessions-active`
+   * without a write, naming every active Session.
+   * @param request - Workspace identity.
+   * @returns the complete resulting archive set and the Sessions this call archived.
+   */
+  async archiveAllSessions(
+    request: WorkspaceArchiveAllSessionsRequest,
+  ): Promise<WorkspaceArchiveAllSessionsValue> {
+    let archived: readonly SessionId[] | undefined
+    try {
+      archived = await this.ctx.workspaceRegistry.archiveAllSessions(
+        brandString<WorkspaceId>(request.workspaceId),
+      )
+    } catch (error) {
+      if (!(error instanceof WorkspaceActiveSessionsError)) throw error
+      throw new RemoteError(
+        'workspace/sessions-active',
+        error.message,
+        { workspaceId: request.workspaceId, sessions: error.sessions },
+        { cause: error },
+      )
+    }
+    if (archived === undefined) throw workspaceNotFound(request.workspaceId)
+    return {
+      archivedSessionIds: [...this.ctx.workspaceRegistry.archivedSessionIds],
+      newlyArchivedSessionIds: [...archived],
+    }
   }
 
   /**

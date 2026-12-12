@@ -22,14 +22,14 @@ const source: FeishuRef = { triggerId: 'source', chatId: 'oc_chat', messageId: '
 const text = '![Image](img_source) Plan mode'
 const ref = { attachmentId: 'image-id', mediaType: 'image/png', bytes: 4, width: 1, height: 1 }
 const signal = () => new AbortController().signal
-beforeEach(() => {
+beforeEach(async () => {
   directory = mkdtempSync(join(tmpdir(), 'admission-image-test-'))
   saveImage = vi.fn().mockResolvedValue(ref)
   resolveModelInfo = vi.fn().mockResolvedValue({ inputModalities: ['text', 'image'] })
   const ctx = new Context()
   ctx.reflect.provide('attachments', { saveImage, imageLimits: { maxImageBytes: 100, maxMessageImageBytes: 100 } })
   ctx.reflect.provide('llm', { resolveModelInfo })
-  agent = testAgent('admission-image', ctx)
+  agent = await testAgent('admission-image', ctx)
   agent.session.append('request/header', {
     reason: 'initial',
     header: { config: { provider: 'chosen-provider', model: 'chosen-model' } },

@@ -16,6 +16,7 @@ export const inject = [
   'agents',
   'profileContext',
   'sessionController',
+  'modelController',
   'sessionPersistence',
   'workspaceRegistry',
   'permissionPresets',

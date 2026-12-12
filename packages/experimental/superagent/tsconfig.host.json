@@ -16,6 +16,9 @@
       "path": "../../api/session-controller/tsconfig.host.json"
     },
     {
+      "path": "../../api/settings-controller"
+    },
+    {
       "path": "../../attachment/attachment"
     },
     {

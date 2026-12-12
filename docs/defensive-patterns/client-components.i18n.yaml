@@ -30,11 +30,11 @@
   en: a34c30b8f7c415d4
   zh: cbd0c0cf0c0db57c
 /client-component-rules/navigation-keeps-its-click-targets-stable:
-  en: ff10f05224161b66
-  zh: 28e2ac831b9869ae
+  en: 5794356246ae4914
+  zh: 000029932b4de37c
 /client-component-rules/uselayouteffect-is-not-a-default:
   en: f53f17846a8a89b2
-  zh: 94d205c4d85f1de9
+  zh: d483601afb9d6124
 /client-component-rules/effects-never-push-render-derived-data-to-a-parent:
   en: 580441bd6cce9ee9
   zh: a5f093d8e7dec2ee

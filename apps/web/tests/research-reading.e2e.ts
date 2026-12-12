@@ -6,7 +6,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { chromium } from 'playwright'
 import { z } from 'zod'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { SESSION_FORMAT_VERSION, SessionId, pluginRecordOf } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
+import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import { createZoteroFixture, pdfDocument } from '../../../packages/experimental/research-workspace/tests/fixtures/zotero.ts'
 import {
   assertFixtureInventory, compareOrRefreshGolden, launchWebScaffold, readPersistedEvents, webSnapshotMode, type WebScaffold,

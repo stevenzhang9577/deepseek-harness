@@ -155,10 +155,10 @@ export function WorkspacePickFlow({
   // choice that does not exist, so the anchor gesture shows nothing at all.
   const menuIsEmpty = !pinAdd && addEntries.length === 0
 
-  const closeModal = (): void => {
+  const closeModal = useCallback((): void => {
     setErrorOpen(false)
     setModalError(null)
-  }
+  }, [])
 
   /** Adopt a picked directory; failures land in the folder-error dialog (Choose again reopens the flow). */
   const adoptDirectory = (path: string): Promise<void> =>
@@ -181,6 +181,11 @@ export function WorkspacePickFlow({
     onClose()
     setFormOpen(true)
   }, [onClose])
+  const closeForm = useCallback((): void => { setFormOpen(false) }, [])
+  const pickCreatedWorkspace = useCallback((workspace: WorkspaceView): void => {
+    closeForm()
+    onPick(workspace.workspaceId)
+  }, [closeForm, onPick])
   const openAdd = addOnly ? openDirectoryFlow : openForm
 
   // A menu exists to disambiguate between targets. With no workspaces listed
@@ -215,13 +220,13 @@ export function WorkspacePickFlow({
     },
   }
 
-  const handleSelect = (id: string): void => {
+  const handleSelect = useCallback((id: string): void => {
     if (id === ADD_WORKSPACE) {
       openAdd()
       return
     }
     onPick(id as WorkspaceId)
-  }
+  }, [onPick, openDirectoryFlow])
 
   return (
     <>
@@ -249,8 +254,7 @@ export function WorkspacePickFlow({
       {formOpen
         ? (
           <WorkspaceForm mode="select" t={t} canPick={flowAvailable} renderDirectoryFlow={renderDirectoryFlow}
-            save={createWorkspace} onClose={() => { setFormOpen(false) }}
-            onSaved={(workspace) => { setFormOpen(false); onPick(workspace.workspaceId) }} />
+            save={createWorkspace} onClose={closeForm} onSaved={pickCreatedWorkspace} />
         )
         : renderDirectoryFlow(flowOwner)}
       <Modal

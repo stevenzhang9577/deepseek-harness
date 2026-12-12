@@ -1,4 +1,5 @@
 Edit workspace
 Rename
 Show in folder
+Archive all sessions
 Delete workspace

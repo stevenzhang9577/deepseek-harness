@@ -1,7 +1,7 @@
 /** Session tool registration, role-scoped resource reads, and routing/settings tool contracts. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createMessage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import { z } from 'zod'
 import { TICKET_STATES } from '../src/app/cards.ts'
 import { builtInBase, builtInParts, defaultPrompts } from '../src/app/prompts.ts'
@@ -11,6 +11,7 @@ import { RESOURCES } from '../src/app/resources.ts'
 import { CliError, Commands } from '../src/infra/commands.ts'
 import { IM_WORDS, NOTE_WORDS } from '../src/infra/text.ts'
 import { CHAT, feishu, startRuntime, type Host } from './fixtures/host.ts'
+import { testSession } from './fixtures/agent.ts'
 
 let h: Host
 beforeEach(async () => { h = await startRuntime() })
@@ -49,7 +50,7 @@ it('reads the lists, a ticket, a decision, the settings, the prompts and the mod
   expect(await read('prompts')).toMatchObject({ revision: 0, read: 'prompts/0', skills, items: [expect.objectContaining({ revision: 0 })], next_offset: null })
   const models = [{ id: 'm1', name: 'One' }, { id: 'm2', name: 'Two' }]
   const catalog = { default: { provider: 'p', model: 'm1' }, groups: [{ id: 'p', name: 'Provider', models }], failures: [] }
-  Object.assign(h.controller, { modelCatalog: vi.fn(async () => catalog) })
+  h.ctx.reflect.provide('modelController', { catalog: vi.fn(async () => catalog) })
   expect(await read('models')).toMatchObject({ providers: [{ id: 'p', count: 2, read: 'models/p' }], roles: expect.any(Object) })
   expect(await read('models/p', { limit: 1 })).toEqual({ items: [models[0]], next_offset: 1 })
   await expect(read('ticket')).rejects.toThrow('Unknown context resource')
@@ -357,7 +358,7 @@ it('reads a ticket with the ids it is tied to, its reports by assignment, and it
   expect(await read(details.assignments.items[0]!.report.read)).toMatchObject({ text: report(7).summary.slice(0, 4000) })
   const worker = h.ctx.agents.get(SessionId(sessionId))
   if (worker === undefined) throw new Error('The fixture did not create a worker Session')
-  const trace = Session.create(worker.id)
+  const trace = await testSession(h.ctx, worker.id)
   trace.append('assistant/message', {
     turn: 1, step: 1, stream: [], message: createMessage({
       role: 'assistant', source: { kind: 'model', provider: 'fixture', model: 'fixture' },

@@ -30,6 +30,9 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../core/session-store"
+    },
+    {
       "path": "../../core/system-prompt"
     },
     {
@@ -40,6 +43,9 @@
     },
     {
       "path": "../../workspace/workspace"
+    },
+    {
+      "path": "../../experimental/tool-exec-host"
     }
   ]
 }

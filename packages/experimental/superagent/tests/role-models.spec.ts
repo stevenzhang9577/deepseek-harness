@@ -3,17 +3,18 @@ import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { AgentModel, modelSelectionProjectionDefinition } from '@deepseek-ai/dsh-agent/src/model-selection.ts'
 import { ReasoningEffortId, type LlmCallConfig } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import { initializeRoleModel } from '../src/app/role-models.ts'
+import { testSession } from './fixtures/agent.ts'
 
-function fixture() {
+async function fixture() {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   const resolve = vi.fn(async (value: LlmCallConfig) => value)
   const flush = vi.fn(async () => {})
   ctx.reflect.provide('llm', { resolveCallConfig: resolve })
   ctx.reflect.provide('sessionPersistence', { flush })
-  const session = Session.create(SessionId('role-model'))
+  const session = await testSession(ctx, SessionId('role-model'))
   const options = { provider: 'host', model: 'default', reasoningEffort: ReasoningEffortId('high') }
   const projection = modelSelectionProjectionDefinition
   const state = () => session.snapshotEvents().reduce(projection.apply, projection.init(session.header, session.inheritedEventCount))
@@ -29,7 +30,7 @@ function fixture() {
 }
 
 it('records the role model as a Session selection and preserves the Host default', async () => {
-  const { ctx, agent, options, flush } = fixture()
+  const { ctx, agent, options, flush } = await fixture()
   const role = { provider: 'worker-provider', model: 'worker-model' }
   await initializeRoleModel(ctx, agent, role)
   expect(agent.model.current()).toEqual(role)
@@ -39,7 +40,7 @@ it('records the role model as a Session selection and preserves the Host default
 })
 
 it('preserves a later selection made while the role route is resolving', async () => {
-  const { ctx, agent, resolve, flush } = fixture()
+  const { ctx, agent, resolve, flush } = await fixture()
   const pending = Promise.withResolvers<LlmCallConfig>()
   const role = { provider: 'worker', model: 'one' }
   resolve.mockReturnValueOnce(pending.promise)
@@ -53,7 +54,7 @@ it('preserves a later selection made while the role route is resolving', async (
 })
 
 it.each(['header', 'selection'])('preserves a resumed Session with existing %s', async (kind) => {
-  const { ctx, agent, resolve } = fixture()
+  const { ctx, agent, resolve } = await fixture()
   const existing = { provider: 'existing', model: 'keep' }
   if (kind === 'header') agent.session.append('request/header', { header: { config: existing }, reason: 'initial' })
   else agent.model.select(existing)
@@ -63,7 +64,7 @@ it.each(['header', 'selection'])('preserves a resumed Session with existing %s',
 })
 
 it('inherits the Host model when unset and fails unavailable routes before recording a selection', async () => {
-  const { ctx, agent, resolve } = fixture()
+  const { ctx, agent, resolve } = await fixture()
   await initializeRoleModel(ctx, agent, null)
   expect(agent.model.current()).toMatchObject({ provider: 'host', model: 'default' })
   resolve.mockRejectedValueOnce(new Error('unknown provider'))

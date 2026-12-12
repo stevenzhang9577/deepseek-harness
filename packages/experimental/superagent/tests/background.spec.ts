@@ -7,13 +7,13 @@ import { testAgent } from './fixtures/agent.ts'
 import { jobRegistry } from './fixtures/host.ts'
 
 /** A context with DSH's job registry and subagents, and an idle worker agent with one live subagent, `child-1`. */
-function setup(
+async function setup(
   waitForChildren: (agent: Agent) => Promise<boolean>,
   drainChildren: () => Promise<void> = async () => {},
 ) {
   const jobs = jobRegistry()
   const ctx = new Context()
-  const agent = testAgent('worker-t1', ctx)
+  const agent = await testAgent('worker-t1', ctx)
   const subagents = {
     waitForChildren: vi.fn(waitForChildren),
     listChildren: async () => [{ id: 'child-1' }],
@@ -26,7 +26,7 @@ function setup(
 }
 
 it('is not quiet when an end during the subagent check woke the worker, whose own idle looks again', async () => {
-  const { ctx, agent, jobs } = setup(async () => {
+  const { ctx, agent, jobs } = await setup(async () => {
     // The job settles meanwhile, and its end wakes the worker.
     jobs.end(id)
     agent.status = 'running'
@@ -41,7 +41,7 @@ it('stops waiting for subagents that never settle once the host stops', async ()
   const joined = new Promise<void>((resolve) => {
     joining = resolve
   })
-  const { ctx, agent } = setup(() => {
+  const { ctx, agent } = await setup(() => {
     joining()
     return new Promise(() => {})
   })
@@ -54,7 +54,7 @@ it('stops waiting for subagents that never settle once the host stops', async ()
 })
 
 it('looks at the jobs only when one ends, not at each output of a noisy one', async () => {
-  const { ctx, agent, jobs } = setup(async () => false)
+  const { ctx, agent, jobs } = await setup(async () => false)
   const id = jobs.run('worker-t1')
   const stop = new AbortController()
   const quiet = untilQuiet(ctx, agent, stop.signal)
@@ -67,7 +67,7 @@ it('looks at the jobs only when one ends, not at each output of a noisy one', as
 })
 
 it("joins a worker's subagents once for the looks that wait on them, as DSH cannot cancel the join", async () => {
-  const { ctx, agent, subagents } = setup(() => new Promise(() => {}))
+  const { ctx, agent, subagents } = await setup(() => new Promise(() => {}))
   for (let look = 0; look < 3; look++) {
     const stop = new AbortController()
     const quiet = untilQuiet(ctx, agent, stop.signal)
@@ -78,7 +78,7 @@ it("joins a worker's subagents once for the looks that wait on them, as DSH cann
 })
 
 it('gives up a release of subagents that does not end within 10 seconds, and cancels the turn their ends woke', async () => {
-  const { ctx, agent } = setup(
+  const { ctx, agent } = await setup(
     async () => false,
     () => new Promise(() => {}),
   )

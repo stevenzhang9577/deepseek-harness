@@ -370,7 +370,7 @@ const ROUTES: readonly Route[] = [
     'models',
     async (read) => {
       const host = main(read),
-        catalog = await host.context.sessionController.modelCatalog(),
+        catalog = await host.context.modelController.catalog(),
         settings = host.store.settings()
       const roles = { orchestrator: settings.eval.model, worker: settings.executor.model }
       return {
@@ -389,7 +389,7 @@ const ROUTES: readonly Route[] = [
   [
     'models/',
     async (read) => {
-      const models = (await main(read).context.sessionController.modelCatalog()).groups.find(
+      const models = (await main(read).context.modelController.catalog()).groups.find(
         group => group.id === read.rest,
       )?.models
       if (!models) throw new Error('Unknown model provider')

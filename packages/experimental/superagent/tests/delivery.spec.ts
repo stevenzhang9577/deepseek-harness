@@ -6,9 +6,9 @@ import { expect, it, vi } from 'vitest'
 import { AgentDelivery } from '../src/app/delivery.ts'
 import { testAgent } from './fixtures/agent.ts'
 
-function fixture(history: UserMessage[] = []) {
+async function fixture(history: UserMessage[] = []) {
   const ctx = new Context()
-  const agent = testAgent('delivery-test', ctx)
+  const agent = await testAgent('delivery-test', ctx)
   const { inbox, steer, followup, inject: injected } = agent
   const event = (message: UserMessage): SessionEvent => ({
     type: 'user/message',
@@ -60,7 +60,7 @@ function fixture(history: UserMessage[] = []) {
 it.each(['queue', 'steer'] as const)(
   'delivers %s as an orchestrator relay, deduplicating pending and consumed messages',
   async (mode) => {
-    const f = fixture()
+    const f = await fixture()
     await f.send('request', mode)
     const target = mode === 'queue' ? f.followup : f.steer
     expect(target).toHaveBeenCalledOnce()
@@ -74,7 +74,7 @@ it.each(['queue', 'steer'] as const)(
     expect(target).toHaveBeenCalledOnce()
     expect(f.open).toHaveBeenCalledOnce()
     expect(f.close).toHaveBeenCalledOnce()
-    const restored = fixture([message])
+    const restored = await fixture([message])
     await restored.send('request', mode)
     expect(restored.steer).not.toHaveBeenCalled()
     expect(restored.followup).not.toHaveBeenCalled()
@@ -94,7 +94,7 @@ it.each(['pending', 'consumed', 'live'] as const)(
       }),
     )
     const before = JSON.stringify(old)
-    const f = fixture(location === 'consumed' ? [old] : [])
+    const f = await fixture(location === 'consumed' ? [old] : [])
     if (location === 'pending') f.inbox.nextTurn.push(old)
     if (location === 'live')
       f.read.mockImplementationOnce(async () => {
@@ -120,7 +120,7 @@ it.each(['another-plugin', undefined])(
         source: { kind: 'plugin', plugin, form: 'relay' },
       }),
     )
-    const f = fixture([old])
+    const f = await fixture([old])
     await f.send()
     expect(f.steer).toHaveBeenCalledOnce()
   },
@@ -131,7 +131,7 @@ it.each(['pending', 'consumed'] as const)('recognizes legacy user RPC identity i
     content: [{ type: 'text', text: 'old relay' }],
     source: { kind: 'user', rpcId: 'request' },
   })
-  const f = fixture(location === 'consumed' ? [old] : [])
+  const f = await fixture(location === 'consumed' ? [old] : [])
   if (location === 'pending') f.inbox.nextTurn.push(old)
   await f.send()
   expect(f.steer).not.toHaveBeenCalled()
@@ -141,7 +141,7 @@ it.each(['pending', 'consumed'] as const)('recognizes legacy user RPC identity i
 })
 
 it('retries a failed durability barrier without another delivery and permits concurrent retries', async () => {
-  const f = fixture()
+  const f = await fixture()
   f.flush.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('disk busy'))
   await expect(f.send()).rejects.toThrow('disk busy')
   f.consume(requireValue(f.steer.mock.calls[0])[0])
@@ -152,7 +152,7 @@ it('retries a failed durability barrier without another delivery and permits con
 
 it('retries history failures and reads past the first page', async () => {
   const old = createUserMessage({ content: [], source: { kind: 'user', rpcId: 'request' } })
-  const f = fixture([
+  const f = await fixture([
     ...Array.from({ length: 512 }, () => createUserMessage({ content: [], source: { kind: 'user' } })),
     old,
   ])
@@ -164,7 +164,7 @@ it('retries history failures and reads past the first page', async () => {
 })
 
 it('keeps consumption that happens during the initial history read', async () => {
-  const f = fixture()
+  const f = await fixture()
   const old = createUserMessage({ content: [], source: { kind: 'user', rpcId: 'request' } })
   f.read.mockImplementationOnce(async () => {
     f.consume(old)
@@ -175,14 +175,14 @@ it('keeps consumption that happens during the initial history read', async () =>
 })
 
 it('does not dispatch when cancelled or disposed during history loading', async () => {
-  const cancelled = fixture()
+  const cancelled = await fixture()
   cancelled.read.mockImplementationOnce(async () => {
     cancelled.signal.abort()
     return { events: [] }
   })
   await expect(cancelled.send()).rejects.toThrow()
   expect(cancelled.steer).not.toHaveBeenCalled()
-  const disposed = fixture()
+  const disposed = await fixture()
   disposed.read.mockImplementationOnce(async () => {
     disposed.agents.clear()
     return { events: [] }
@@ -192,7 +192,7 @@ it('does not dispatch when cancelled or disposed during history loading', async 
 })
 
 it("injects a notice once, as dsh-superagent's notice with its summary, without waking the agent", async () => {
-  const f = fixture()
+  const f = await fixture()
   await f.inject('notice:settings', 'Settings saved')
   await f.inject('notice:settings', 'Settings saved')
   expect(f.injected).toHaveBeenCalledOnce()
@@ -204,12 +204,12 @@ it("injects a notice once, as dsh-superagent's notice with its summary, without 
 })
 
 it('tells whether the Session holds a message: one waiting in its inbox, one it took, and one in its stored history', async () => {
-  const f = fixture()
+  const f = await fixture()
   expect(await f.holds('request')).toBe(false)
   await f.send('request')
   expect(await f.holds('request')).toBe(true)
   f.consume(requireValue(f.steer.mock.calls[0])[0])
   expect([f.inbox.nextStep.length, await f.holds('request')]).toEqual([0, true])
-  const restored = fixture([requireValue(f.steer.mock.calls[0])[0]])
+  const restored = await fixture([requireValue(f.steer.mock.calls[0])[0]])
   expect([await restored.holds('request'), await restored.holds('other')]).toEqual([true, false])
 })

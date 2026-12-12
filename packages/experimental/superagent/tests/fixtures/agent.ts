@@ -1,11 +1,19 @@
 /** A detached agent whose inbox records messages without running a model. */
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentStatus, InboxTarget } from '@deepseek-ai/dsh-agent'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import { vi } from 'vitest'
 
-export function testAgent(rawId: string, ctx = new Context()) {
+export async function testSession(ctx: Context, id: SessionId) {
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
+  return createUnpublishedSession(ctx, { id })
+}
+
+export async function testAgent(rawId: string, ctx = new Context()) {
   const id = SessionId(rawId)
   const nextTurn: UserMessage[] = []
   const nextStep: UserMessage[] = []
@@ -21,7 +29,7 @@ export function testAgent(rawId: string, ctx = new Context()) {
   const agent = {
     id,
     ctx,
-    session: Session.create(id),
+    session: await testSession(ctx, id),
     options: {},
     get status() {
       return status

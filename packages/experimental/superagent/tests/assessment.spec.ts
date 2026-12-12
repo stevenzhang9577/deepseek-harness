@@ -13,7 +13,7 @@ import { githubKind } from '../src/sources/github.ts'
 import { SourceRegistry } from '../src/sources/registry.ts'
 
 /** Assessor fixture backed by in-memory repositories and fake GitHub Issue and file reads. */
-function setup(
+async function setup(
   strength: 'explicit' | 'inferred' = 'inferred',
   bodies = Array.from({ length: 5 }, (_, i) => `comment ${i}`),
   threadContext?: AssessorHost['threadContext'],
@@ -75,7 +75,7 @@ function setup(
   const outbox = { send: () => {}, status: () => undefined, withdraw: () => {} }
   const engine = new Engine({ repo, policy: () => policy, scope, assessor, executor, outbox })
   const tools: Record<string, (args: unknown, signal: AbortSignal) => Promise<unknown>> = {}
-  const agent = testAgent('assessor-router')
+  const agent = await testAgent('assessor-router')
   tools.orchestrator_eval_read = (args, signal) => assessor.read(agent, EvalReadSchema.parse(args), signal)
   tools.orchestrator_eval_decide = (args, signal) => {
     const { trigger_id, ...result } = args as { trigger_id: string }
@@ -103,7 +103,7 @@ const issue = (n: number): Trigger => ({
 const signal = new AbortController().signal
 
 it('keeps nothing for an Eval once it is decided, as for one that timed out', async () => {
-  const s = setup()
+  const s = await setup()
   for (let n = 1; n <= 3; n++) {
     s.engine.receive(issue(n))
     s.engine.evaluateDue()
@@ -134,7 +134,7 @@ it('keeps nothing for an Eval once it is decided, as for one that timed out', as
 })
 
 it('keeps nothing from a context read that finishes after its Eval was decided', async () => {
-  const s = setup()
+  const s = await setup()
   const hold = deferred()
   s.gate.issue = hold.promise
   s.engine.receive(issue(1))
@@ -147,7 +147,7 @@ it('keeps nothing from a context read that finishes after its Eval was decided',
 })
 
 it('reads the context of a Trigger through its Source, and none for a Source that gives none', async () => {
-  const s = setup()
+  const s = await setup()
   s.engine.receive(issue(1))
   s.engine.evaluateDue()
   const context = await s.assessor.context('issue-1', signal)
@@ -181,7 +181,7 @@ it('reads the context of a Trigger through its Source, and none for a Source tha
   ).toMatchObject({ text: 'issue 2' })
 })
 it('routes an explicit candidate instead of assessing it: each eval tool names the routing tools', async () => {
-  const s = setup('explicit')
+  const s = await setup('explicit')
   s.engine.receive(issue(1))
   s.engine.evaluateDue()
   const routed = 'orchestrator_route with its trigger_id and kind accept, attach, stop or ignore'
@@ -239,7 +239,7 @@ it('loads a window without the assessment instructions: the trigger once, cut me
     { length: 30 },
     (_, i) => `comment ${i}: ${'the label reads oddly on the settings page. '.repeat(i % 4 === 0 ? 40 : 3)}`,
   )
-  const s = setup('inferred', bodies)
+  const s = await setup('inferred', bodies)
   const trigger = {
     ...issue(1),
     id: 'c15',
@@ -292,7 +292,7 @@ it('lets the main Session read on from the cursor its loaded window ends with, a
       throw new Error('No images')
     },
   }
-  const s = setup('inferred', undefined, () => context)
+  const s = await setup('inferred', undefined, () => context)
   s.engine.receive(issue(1))
   const long = { ...issue(2), id: 'long', threads: issue(1).threads, text: 'a long follow-up. '.repeat(40) }
   s.engine.receive(long)
@@ -309,7 +309,7 @@ it('lets the main Session read on from the cursor its loaded window ends with, a
   expect(JSON.stringify(more)).toContain('message 10')
   const shorter = { trigger_id: 'issue-1' }
   expect(result.batch).toEqual([expect.objectContaining(shorter)])
-  const s2 = setup('inferred', undefined, () => context)
+  const s2 = await setup('inferred', undefined, () => context)
   s2.engine.receive(long)
   s2.engine.receive({ ...issue(3), threads: issue(1).threads })
   s2.engine.evaluateDue()

@@ -3,6 +3,7 @@ import { Service, type Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
+import type {} from '@deepseek-ai/dsh-api-settings-controller'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-workspace'
 import type {} from '@deepseek-ai/dsh-permission-presets'
@@ -584,7 +585,7 @@ export class Runtime extends Service implements SourceHost {
       requestPass: () => {
         passes.request()
       },
-      models: () => this.ctx.sessionController.modelCatalog(),
+      models: () => this.ctx.modelController.catalog(),
     }
   }
   /** Idempotent stop; concurrent or repeated calls share the same shutdown promise. */

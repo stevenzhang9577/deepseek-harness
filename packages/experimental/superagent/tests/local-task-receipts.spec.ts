@@ -48,7 +48,7 @@ async function workbenchTools() {
     dsh: unexpected, codex: unexpected, claude: unexpected, agy: unexpected,
   }, { prepareCall: unexpected }, store, signal)
   const workbench = new LocalWorkbench(ctx, store, analysis, testMachine({ stateDir: cwd }), signal)
-  const agent = testAgent(workbench.chat.id, ctx)
+  const agent = await testAgent(workbench.chat.id, ctx)
   await ctx.inject(['tools', 'systemPrompt'], (inner) => { agent.ctx = createScope(inner, agent).ctx })
   await ctx.serial(scopeTarget(agent, agent), 'agent/created', { agent, source: 'startup' })
   const execute = async (...calls: ReturnType<typeof call>[]) =>
