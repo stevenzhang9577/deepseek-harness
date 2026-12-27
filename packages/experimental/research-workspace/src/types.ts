@@ -151,9 +151,18 @@ export interface ResearchInput {
   question: string
   papers: Paper[]
   contents: PaperContent[]
+  sources?: ResearchSource[] | undefined
   notes: ResearchNote[]
   idea?: ResearchIdea | undefined
   relatedWork?: RelatedWorkSearch[] | undefined
+}
+
+/** The PDF selected at admission or a saved quotation included in the model request. */
+export interface ResearchSource {
+  paperId: PaperId
+  title: string
+  kind: 'current' | 'cached' | 'missing' | 'quotation' | 'omitted'
+  versionId?: ContentVersionId | undefined
 }
 
 /** Public search output presented separately from locally verified PDF evidence. */
@@ -186,6 +195,8 @@ export interface ResearchDraft {
   ideas: ResearchIdea[]
   proposal: string
   proposalEvidence: EvidenceRef[]
+  draftEvidence?: EvidenceRef[] | undefined
+  sources?: ResearchSource[] | undefined
   proposalSections?: ProposalSection[] | undefined
   openQuestions: string[]
 }
@@ -246,6 +257,7 @@ export interface ResearchJob {
   kind: 'summary' | 'research'
   status: 'queued' | 'running' | 'paused' | 'completed' | 'interrupted' | 'failed'
   items: ResearchJobItem[]
+  sources?: ResearchSource[] | undefined
   topicId?: TopicId | undefined
   createdAt: string
 }

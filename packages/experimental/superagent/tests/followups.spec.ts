@@ -2,6 +2,7 @@
  * Follow-up routing: human messages on subscribed threads go directly to the ticket worker and notify the main session without
  * starting an Eval.
  */
+import { matching } from './fixtures/matching.ts'
 import { requireValue } from '../src/core/errors.ts'
 import { afterEach, expect, it, vi } from 'vitest'
 import { CHAT, feishu, startRuntime, type Host } from './fixtures/host.ts'
@@ -26,7 +27,7 @@ it('delivers a follow-up to the worker and tells the main Session with a card, w
   h.runtime.receive(message)
   await h.runtime.idle()
   expect(h.relays(sessionId)).toEqual([
-    expect.objectContaining({ trigger_id: message.id, text: '顺便把标题也改了' }),
+    matching.objectContaining({ trigger_id: message.id, text: '顺便把标题也改了' }),
   ])
   expect(notices(h)).toEqual([
     {
@@ -38,7 +39,7 @@ it('delivers a follow-up to the worker and tells the main Session with a card, w
       text: '顺便把标题也改了',
       replies_to: { trigger_id: ticket.origin.triggerId, preview: '@bot 修一下回归' },
       delivered_to: [{ ticket_id: ticket.id, title: ticket.title, state: 'working' }],
-      note: expect.stringContaining('worker has it and decides'),
+      note: matching.stringContaining('worker has it and decides'),
     },
   ])
   // No candidate, no Eval, no Decision: nothing waits on the main Session, and the Thread's queue stays free.
@@ -46,7 +47,7 @@ it('delivers a follow-up to the worker and tells the main Session with a card, w
   expect(h.runtime.store.threads.get(THREAD)).toMatchObject({ pending: [] })
   expect(h.runtime.store.threads.get(THREAD)).not.toHaveProperty('evaluating')
   expect(h.runtime.store.decisions.byThread(THREAD)).toHaveLength(1)
-  expect(h.runtime.store.triggers.disposition(message.id)).toEqual({ fanout: [ticket.id], at: expect.any(String) })
+  expect(h.runtime.store.triggers.disposition(message.id)).toEqual({ fanout: [ticket.id], at: matching.any(String) })
 })
 
 it("sends a person's message that reaches no ticket, such as only one a person stopped, to Eval as before", async () => {
@@ -100,7 +101,7 @@ it("leaves a delivered follow-up to its ticket's worker: the main Session may st
     reason: 'It is about the other request.',
   })
   expect(await requireValue(h).route({ kind: 'attach', ticket_id: other.ticket.id, trigger_id: attach })).toMatchObject({
-    ticket: expect.objectContaining({ ticket_id: other.ticket.id }),
+    ticket: matching.objectContaining({ ticket_id: other.ticket.id }),
   })
   const work = await settle('6', '另外把导出按钮也加上')
   const request = {
@@ -240,7 +241,7 @@ it('lets a worker follow a related thread for context, which the main Session he
   const text = (message: unknown) => requireValue((message as { content: { text: string }[] }).content[0]).text
   const injected = master.inject.mock.calls.map(([message]) => JSON.parse(text(message)) as Record<string, unknown>)
   expect(injected).toEqual([
-    expect.objectContaining({
+    matching.objectContaining({
       thread_followed: { ticket_id: ticket.id, thread: 'github:7', reason: 'The issue it fixes.' },
     }),
   ])
@@ -261,7 +262,7 @@ it('lets a worker follow a related thread for context, which the main Session he
       .filter(call => call.sessionId === sessionId)
       .map(call => call.text),
   ).toEqual([
-    expect.stringContaining('Note from the orchestrator, for context only: Ticket B renamed the setting.'),
+    matching.stringContaining('Note from the orchestrator, for context only: Ticket B renamed the setting.'),
   ])
 })
 
@@ -300,9 +301,9 @@ it('tells the main Session of a follow-up to an ended ticket once the ticket res
   await h.runtime.idle()
   expect(requireValue(h.runtime.store.tickets.get(ticket.id)).ended).toBeUndefined()
   expect(notices(h)).toEqual([
-    expect.objectContaining({
+    matching.objectContaining({
       trigger_id: message.id,
-      delivered_to: [expect.objectContaining({ ticket_id: ticket.id })],
+      delivered_to: [matching.objectContaining({ ticket_id: ticket.id })],
     }),
   ])
 })
@@ -336,9 +337,9 @@ it('tells the main Session of a follow-up an earlier version queued for Eval, wh
   await h.runtime.idle()
   expect(h.runtime.store.threads.get(THREAD)).toMatchObject({ pending: [] })
   expect(notices(h)).toEqual([
-    expect.objectContaining({
+    matching.objectContaining({
       trigger_id: message.id,
-      delivered_to: [expect.objectContaining({ ticket_id: ticket.id })],
+      delivered_to: [matching.objectContaining({ ticket_id: ticket.id })],
     }),
   ])
 })
@@ -361,7 +362,7 @@ it("sends a request on a thread a worker follows only for context to Eval, and m
     fanout: [ticket.id],
     context: [ticket.id],
   })
-  expect(h.relays(sessionId)).toEqual([expect.objectContaining({ trigger_id: request.id, context: true })])
+  expect(h.relays(sessionId)).toEqual([matching.objectContaining({ trigger_id: request.id, context: true })])
 })
 
 it("shows a candidate's message as its workers would read it, with the message it answers", async () => {
@@ -394,11 +395,11 @@ it("keeps a listed member's request on a ticket's thread to that ticket, so it i
   h.runtime.receive(request)
   await h.runtime.idle()
   // The worker has it and decides; the main Session hears of it and cannot open a second ticket for it.
-  expect(h.relays(sessionId)).toEqual([expect.objectContaining({ trigger_id: request.id })])
+  expect(h.relays(sessionId)).toEqual([matching.objectContaining({ trigger_id: request.id })])
   expect(notices(h)).toEqual([
-    expect.objectContaining({
+    matching.objectContaining({
       trigger_id: request.id,
-      note: expect.stringContaining('orchestrator_route kind stop'),
+      note: matching.stringContaining('orchestrator_route kind stop'),
     }),
   ])
   await expect(

@@ -1,9 +1,14 @@
+import { matching } from './fixtures/matching.ts'
 import { Context } from '@deepseek-ai/cordis'
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it, onTestFinished } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
+import { editorProfile } from '../../../boot/config-editor/tests/profile-fixture.ts'
+import { LocalAnalysis } from '../src/analysis/engine.ts'
+import { Config, type DeploymentConfig } from '../src/deployment.ts'
 import { registerHttp, sameOrigin } from '../src/app/http.ts'
 import type { GovernedMergeRecord } from '../src/app/governed-merge.ts'
 import type { Ticket } from '../src/core/index.ts'
@@ -12,6 +17,8 @@ import { SettingsConflict } from '../src/app/settings.ts'
 import type { HttpHost } from '../src/app/http.ts'
 import { SetupError } from '../src/setup.ts'
 import { Store } from '../src/app/store.ts'
+import { KV } from '../src/kv.ts'
+import { LocalWorkbench } from '../src/local/workbench.ts'
 import { SourceRegistry } from '../src/sources/registry.ts'
 import { githubKind } from '../src/sources/github.ts'
 import { testDeployment, testMachine } from './fixtures/deployment.ts'
@@ -19,7 +26,11 @@ import { testDeployment, testMachine } from './fixtures/deployment.ts'
 type Handler = (req: unknown, res: unknown, peer?: { principal: { kind: string } }) => Promise<void>
 type Headers = Record<string, string | undefined>
 type HttpFixture = Partial<Pick<HttpHost, 'governedMerge'>> & {
+  context?: Context
+  register?: typeof registerHttp
+  ready?: Promise<void>
   seed?: (store: Store) => void
+  local?: (ctx: Context, store: Store, machine: HttpHost['machine'], lifetime: AbortSignal) => LocalWorkbench
   reads?: Partial<Store['read']>
   engine?: Partial<HttpHost['engine']>
   prompts?: Partial<HttpHost['prompts']>
@@ -29,7 +40,7 @@ type HttpFixture = Partial<Pick<HttpHost, 'governedMerge'>> & {
 /** Mount management HTTP routes on a fake web server and return a request helper that includes default panel headers. */
 function serve(fixture: HttpFixture, host = '127.0.0.1') {
   let handler: Handler = async () => {}
-  const ctx = new Context()
+  const ctx = fixture.context ?? new Context()
   ctx.reflect.provide('webServer', {
     host,
     port: 3082,
@@ -40,7 +51,12 @@ function serve(fixture: HttpFixture, host = '127.0.0.1') {
   })
   const directory = mkdtempSync(join(tmpdir(), 'superagent-http-'))
   const store = new Store(join(directory, 'db.sqlite'))
-  onTestFinished(() => {
+  const machine = testMachine({ stateDir: directory })
+  const lifetime = new AbortController()
+  const local = fixture.local?.(ctx, store, machine, lifetime.signal)
+  onTestFinished(async () => {
+    lifetime.abort()
+    await local?.drain()
     store.close()
     rmSync(directory, { recursive: true, force: true })
   })
@@ -51,6 +67,7 @@ function serve(fixture: HttpFixture, host = '127.0.0.1') {
   const unavailable = (): never => { throw new Error('Unexpected HTTP fixture operation') }
   const runtime: HttpHost = {
     store,
+    ...(local && { local }),
     sources,
     sourceLinks: { entries: unavailable },
     prompts: {
@@ -70,9 +87,9 @@ function serve(fixture: HttpFixture, host = '127.0.0.1') {
     executor: { activeCount: () => 0 },
     ...(fixture.governedMerge ? { governedMerge: fixture.governedMerge } : {}),
     health: {},
-    machine: testMachine({ stateDir: directory }),
+    machine,
     masterId: 'router',
-    ready: Promise.resolve(),
+    ready: fixture.ready ?? Promise.resolve(),
     deployment: testDeployment({ stateDir: directory }),
     configured: () => false,
     links: () => channel => sources.link(channel, {}),
@@ -81,7 +98,7 @@ function serve(fixture: HttpFixture, host = '127.0.0.1') {
     requestPass: unavailable,
     models: unavailable,
   }
-  onTestFinished(registerHttp(ctx, runtime))
+  onTestFinished((fixture.register ?? registerHttp)(ctx, runtime))
   return async (
     method: string,
     path: string,
@@ -191,7 +208,7 @@ it("decodes path parameters and parses each route's query", async () => {
   })
   expect(seen).toEqual([
     'feishu:oc_1:om/root',
-    { filter: { kinds: ['accept', 'reopen'], since: expect.any(String) }, offset: 0, limit: 200 },
+    { filter: { kinds: ['accept', 'reopen'], since: matching.any(String) }, offset: 0, limit: 200 },
   ])
 })
 
@@ -225,6 +242,115 @@ it('rejects visitor and absent Host identities independently of the Origin', asy
       status: 403,
       body: { error: 'Host owner access required' },
     })
+  }
+})
+
+it('reports Feishu as read-only when the profile editor has no owning entry', async () => {
+  const call = serve({})
+  expect(await call('GET', 'deployment/feishu')).toEqual({ status: 200, body: { enabled: true, writable: false } })
+  expect((await call('PUT', 'deployment/feishu', { expected: true, enabled: false })).status).toBe(409)
+})
+
+it.each([false, true])('edits only Feishu, sends a response after remount and resets to %s', async (inherited) => {
+  const { ctx, row } = await editorProfile()
+  const config = inherited ? { enableFeishu: true, localCodexIdleMs: 1000 } : { localCodexIdleMs: 1000 }
+  let host: HttpHost
+  const call = serve({
+    context: ctx,
+    ready: new Promise(() => {}),
+    register(_ctx, runtime) {
+      host = runtime
+      return () => {}
+    },
+  })
+  const starts: boolean[] = []
+  const describe = vi.fn(() => [...starts])
+  ctx.reflect.provide('settings', { describe })
+  ctx.loader.builtins.feishu = {
+    Config,
+    apply(plugin: Context, deployment: DeploymentConfig) {
+      const enabled = deployment.enableFeishu
+      starts.push(enabled)
+      plugin.effect(() => registerHttp(plugin, { ...host, machine: { ...host.machine, enableFeishu: enabled } }))
+    },
+  }
+  await ctx.configEditor.insert({ id: 'feishu', name: 'cordis:feishu', config })
+  const route = 'deployment/feishu'
+  expect(await call('GET', route)).toEqual({ status: 200, body: { enabled: inherited, writable: true } })
+  expect((await call('GET', route, undefined, {}, 'remote')).status).toBe(403)
+  const change = { expected: inherited, enabled: !inherited }
+  for (const principal of [null, 'remote']) expect((await call('PUT', route, change, {}, principal)).status).toBe(403)
+  expect((await call('PUT', route, change, { origin: 'https://example.com' })).status).toBe(403)
+  expect((await call('PUT', route, { ...change, localCodexIdleMs: 5000 })).status).toBe(400)
+  expect((await call('PUT', route, { enabled: !inherited })).status).toBe(400)
+  expect((await call('PUT', route, { ...change, expected: !inherited })).status).toBe(409)
+  expect(starts).toEqual([inherited])
+  expect(describe).not.toHaveBeenCalled()
+  expect(await call('PUT', route, change)).toEqual({ status: 200, body: { enabled: !inherited, restarting: true } })
+  expect(describe).toHaveLastReturnedWith([inherited, !inherited])
+  expect(await call('GET', route)).toEqual({ status: 200, body: { enabled: !inherited, writable: true } })
+  expect(row('feishu').options.config).toEqual({ ...config, enableFeishu: !inherited })
+  expect(await call('PUT', route, { expected: !inherited, enabled: !inherited })).toEqual({
+    status: 200, body: { enabled: !inherited, restarting: false },
+  })
+  expect(await call('PUT', route, { expected: !inherited, enabled: null })).toEqual({
+    status: 200, body: { enabled: inherited, restarting: true },
+  })
+  expect(starts).toEqual([inherited, !inherited, inherited])
+  expect(describe).toHaveBeenCalledTimes(2)
+  expect(row('feishu').options.config).toEqual(config)
+})
+
+it('lets the same-origin owner open Codex threads verified by native metadata or a receipt', async () => {
+  const id = randomUUID(), threadId = randomUUID()
+  const spawn = vi.fn(() => ({ done: Promise.resolve({ exitCode: 0 }) }))
+  const call = serve({
+    seed: (store) => {
+      store.set(KV.local.task(id), { id, createdAt: 1, cwd: '/project', status: 'completed', supervisor: false,
+        target: { kind: 'new', source: 'codex', cwd: '/project', access: 'read-only' }, prompt: 'Read the changelog.',
+        session: { source: 'codex', id: threadId, title: 'Changelog', updatedAt: 2 } })
+    },
+    local: (ctx, store, machine, signal) => {
+      ctx.reflect.provide('agents', { list: () => [], get: () => undefined })
+      ctx.reflect.provide('subprocess', { spawn })
+      const unused = (): never => { throw new Error('The settings and open actions do not call a model') }
+      const sources = { dsh: unused, claude: unused, agy: unused, codex: () => ({
+        list: unused, read: unused, session: async () => ({ source: 'codex' as const, id: threadId, title: 'Changelog', updatedAt: 2 }),
+      }) }
+      const analysis = new LocalAnalysis(sources, { prepareCall: unused }, store, signal)
+      return new LocalWorkbench(ctx, store, analysis, machine, signal)
+    },
+  })
+  const settings = 'local/codex/settings', open = `local/tasks/${id}/open-codex`
+  const reference = `local/codex/${threadId}/open`
+  for (const principal of [null, 'remote']) {
+    expect((await call('PUT', settings, { enabled: true }, {}, principal)).status).toBe(403)
+    expect((await call('POST', open, undefined, {}, principal)).status).toBe(403)
+    expect((await call('POST', reference, undefined, {}, principal)).status).toBe(403)
+  }
+  expect((await call('PUT', settings, { enabled: true }, { origin: 'https://example.com' })).status).toBe(403)
+  for (const invalid of [{ enabled: 'true' }, { enabled: true, mode: 'always' }, {}])
+    expect((await call('PUT', settings, invalid)).status).toBe(400)
+  expect((await call('GET', 'local')).body.managedCodex).toBe(false)
+  for (const enabled of [true, false]) {
+    expect(await call('PUT', settings, { enabled })).toEqual({ status: 200, body: { accepted: true } })
+    expect((await call('GET', 'local')).body.managedCodex).toBe(enabled)
+  }
+  expect((await call('POST', 'local/tasks/not-a-uuid/open-codex')).status).toBe(400)
+  expect((await call('POST', `local/tasks/${threadId}/open-codex`)).status).toBe(404)
+  expect((await call('POST', reference, undefined, { origin: 'https://example.com' })).status).toBe(403)
+  expect((await call('POST', 'local/codex/invalid/open')).status).toBe(400)
+  expect((await call('POST', `local/codex/${id}/open`)).body).toEqual({ local: 'sessionUnavailable' })
+  expect(spawn).not.toHaveBeenCalled()
+  if (process.platform === 'darwin') {
+    expect(await call('POST', open)).toEqual({ status: 200, body: { accepted: true } })
+    expect(spawn).toHaveBeenCalledExactlyOnceWith(matching.objectContaining({ argv: ['/usr/bin/open', '-b', 'com.openai.codex', `codex://threads/${threadId}`] }))
+    expect((await call('POST', reference)).status).toBe(200)
+    expect(spawn).toHaveBeenNthCalledWith(2, matching.objectContaining({ argv: ['/usr/bin/open', '-b', 'com.openai.codex', `codex://threads/${threadId}`] }))
+  } else {
+    expect((await call('POST', open)).body).toEqual({ local: 'codexOpenFailed' })
+    expect((await call('POST', reference)).body).toEqual({ local: 'codexOpenFailed' })
+    expect(spawn).not.toHaveBeenCalled()
   }
 })
 

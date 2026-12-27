@@ -3,6 +3,8 @@ import { createReadStream } from 'node:fs'
 import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { extname, join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { setTimeout as delay } from 'node:timers/promises'
 
 export const galleryRoute = '/api/academic-gallery'
 export const coverPath = 'thumbnails/cover.jpg'
@@ -122,6 +124,24 @@ async function copySite(source, stage) {
   return { revision: hash.digest('hex'), cover }
 }
 
+async function editLibrary(root, work) {
+  const lock = new DatabaseSync(join(root, '.catalog-lock.sqlite'))
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        lock.exec('BEGIN IMMEDIATE')
+        break
+      } catch (error) {
+        if (error.errcode !== 5 || attempt >= 100) throw error
+        await delay(25)
+      }
+    }
+    return await work()
+  } finally {
+    lock.close()
+  }
+}
+
 export async function importPaper(project, options, root = galleryRoot()) {
   const source = paperSource(shortText(options.source, 2048, 'Paper URL'))
   const id = createHash('sha256').update(source.key).digest('hex')
@@ -151,41 +171,55 @@ export async function importPaper(project, options, root = galleryRoot()) {
     if (/\b(?:href|src)\s*=\s*["']\/(?!\/)/i.test(html)) {
       throw new Error('Build the site with relative asset URLs, such as Vite base "./".')
     }
-    const published = join(sites, revision)
-    try {
-      await rename(stageSite, published)
-    } catch (error) {
-      if (!['EEXIST', 'ENOTEMPTY'].includes(error.code) || !(await lstat(published)).isDirectory()) throw error
-    }
-    const file = join(entries, `${id}.json`)
-    const entry = { id, revision, source: source.url, title, englishTitle, summary, pages, cover }
-    const previous = await readJson(file, null)
-    if (previous && Object.entries(entry).every(([key, value]) => previous[key] === value)) return previous
-    const updated = { ...entry, updatedAt: new Date().toISOString() }
-    const stageEntry = join(stage, 'entry.json')
-    await writeFile(stageEntry, JSON.stringify(updated, null, 2) + '\n', { mode: 0o600 })
-    await rename(stageEntry, file)
-    return updated
+    return await editLibrary(root, async () => {
+      const published = join(sites, revision)
+      try {
+        await rename(stageSite, published)
+      } catch (error) {
+        if (!['EEXIST', 'ENOTEMPTY'].includes(error.code) || !(await lstat(published)).isDirectory()) throw error
+      }
+      const file = join(entries, `${id}.json`)
+      const entry = { id, revision, source: source.url, title, englishTitle, summary, pages, cover }
+      const previous = await readJson(file, null).catch(error => {
+        if (!(error instanceof SyntaxError)) throw error
+        return null
+      })
+      if (previous && Object.entries(entry).every(([key, value]) => previous[key] === value)
+        && Number.isFinite(Date.parse(previous.updatedAt))) return previous
+      const history = new Set(Array.isArray(previous?.history) ? previous.history.filter(validDigest) : [])
+      if (validDigest(previous?.revision)) history.add(previous.revision)
+      history.delete(revision)
+      const updated = { ...entry, history: [...history], updatedAt: new Date().toISOString() }
+      const stageEntry = join(stage, 'entry.json')
+      await writeFile(stageEntry, JSON.stringify(updated, null, 2) + '\n', { mode: 0o600 })
+      await rename(stageEntry, file)
+      return updated
+    })
   } finally {
     await rm(stage, { recursive: true, force: true })
   }
 }
 
-export async function listPapers(root) {
+const validDigest = value => typeof value === 'string' && digestPattern.test(value)
+
+export async function listPapers(root, onInvalid = () => {}) {
   const entries = join(root, 'entries')
   const names = await readdir(entries).catch(error => {
     if (error.code === 'ENOENT') return []
     throw error
   })
-  const papers = await Promise.all(names.filter(name => /^[a-f0-9]{64}\.json$/.test(name)).map(async name => {
-    const paper = await readJson(join(entries, name), null)
-    if (paper === null) return null
-    if (paper.id !== name.slice(0, -5) || !digestPattern.test(paper.revision) || typeof paper.updatedAt !== 'string') {
+  const readEntry = async name => {
+    const path = join(entries, name)
+    if (!(await lstat(path)).isFile()) throw new Error('Expected an entry file')
+    const paper = await readJson(path, null)
+    if (paper?.id !== name.slice(0, -5) || !validDigest(paper.revision) || typeof paper.updatedAt !== 'string'
+      || !Number.isFinite(Date.parse(paper.updatedAt))) {
       throw new Error(`Invalid Academic Gallery entry: ${name}`)
     }
     return {
       id: paper.id,
       revision: paper.revision,
+      history: Array.isArray(paper.history) ? paper.history.filter(validDigest) : [],
       title: shortText(paper.title, 300, 'Title'),
       englishTitle: typeof paper.englishTitle === 'string' ? paper.englishTitle : undefined,
       summary: typeof paper.summary === 'string' ? paper.summary : undefined,
@@ -194,6 +228,53 @@ export async function listPapers(root) {
       cover: paper.cover === true,
       updatedAt: paper.updatedAt,
     }
-  }))
+  }
+  const papers = await Promise.all(names.filter(name => /^[a-f0-9]{64}\.json$/.test(name)).map(name =>
+    readEntry(name).catch(error => {
+      onInvalid(name, error)
+      return null
+    })))
   return papers.filter(Boolean).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.id.localeCompare(right.id))
+}
+
+async function directoryBytes(path) {
+  let bytes = 0
+  for (const name of await readdir(path)) {
+    const file = join(path, name)
+    const stats = await lstat(file)
+    bytes += stats.isDirectory() ? await directoryBytes(file) : stats.size
+  }
+  return bytes
+}
+
+export async function galleryStorage(root = galleryRoot()) {
+  const invalid = []
+  const papers = await listPapers(root, name => invalid.push(name))
+  const sites = join(root, 'sites')
+  const revisions = []
+  const directory = await lstat(sites).catch(error => {
+    if (error.code !== 'ENOENT') throw error
+  })
+  if (directory && !directory.isDirectory()) throw new Error('The gallery sites path must be a directory.')
+  for (const revision of directory ? await readdir(sites) : []) {
+    if (!validDigest(revision)) continue
+    const path = join(sites, revision)
+    if (!(await lstat(path)).isDirectory()) continue
+    const current = papers.filter(paper => paper.revision === revision).map(paper => paper.title)
+    const previous = papers.filter(paper => paper.history.includes(revision)).map(paper => paper.title)
+    revisions.push({ revision, current, previous, bytes: await directoryBytes(path) })
+  }
+  return { invalid, revisions, bytes: revisions.reduce((total, item) => total + item.bytes, 0) }
+}
+
+export async function removeRevision(root, revision, confirmation) {
+  if (!validDigest(revision) || confirmation !== revision) throw new Error('Confirm the exact revision digest.')
+  return editLibrary(root, async () => {
+    const { invalid, revisions } = await galleryStorage(root)
+    if (invalid.length) throw new Error('Repair invalid gallery entries before removing revisions.')
+    const selected = revisions.find(item => item.revision === revision)
+    if (!selected || selected.current.length) throw new Error('Choose an existing revision that is not in use.')
+    await rm(join(root, 'sites', revision), { recursive: true })
+    return selected
+  })
 }

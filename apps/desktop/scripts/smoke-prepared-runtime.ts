@@ -10,6 +10,7 @@ import type { DesktopRuntimeDescriptor } from '../src/runtime-tree.ts'
 import { scrubWindowsSigningEnvironment } from './windows-sign.mjs'
 import { smokeDesktopRuntime } from './smoke-runtime.ts'
 import { verifyRuntimeArchive } from './verify-runtime-archive.ts'
+import { verifyMacOSCuaHelper } from './macos-cua-helper.ts'
 
 /**
  * Exercise real runtime files and Host composition, including an ASAR root when packaged.
@@ -28,6 +29,9 @@ export async function smokePreparedRuntime(
   try {
     const archive = runtimeArchivePath(root)
     if (archive !== undefined) await verifyRuntimeArchive(archive, descriptor)
+    if (descriptor.platform === 'darwin') {
+      verifyMacOSCuaHelper(archive === undefined ? root : join(`${archive}.unpacked`, 'dsh'), descriptor.arch)
+    }
     const { stdout } = await promisify(execFile)(node, [
       '--expose-internals', resolve(import.meta.dirname, '../tests/fixtures/runtime-payload-smoke.mjs'), root, resourcesRuntime,
     ], { timeout: 120_000, windowsHide: true,

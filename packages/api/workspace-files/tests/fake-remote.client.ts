@@ -7,7 +7,7 @@ import type { RemoteResult, RemoteStreamHandle } from '@deepseek-ai/dsh-typert-p
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { streamHandle } from '@deepseek-ai/dsh-remote-mock'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { WorkspaceFileWatchFrame, WorkspaceFileStat } from '../src/types.ts'
+import type { WorkspaceDirectoryTarget, WorkspaceFileWatchFrame, WorkspaceFileStat } from '../src/types.ts'
 import type { SupervisedStream, SupervisedStreamOptions, WorkspaceFilesRemote } from '../src/client/remote.ts'
 
 /** One scripted Host `changes` generation: frames pushed by the spec, ended by abort. */
@@ -88,6 +88,7 @@ export interface PendingStat {
 interface OpenedWatch {
   readonly sessionId: SessionId
   readonly path: string
+  readonly root?: string
   readonly source: Source<WorkspaceFileWatchFrame>
 }
 
@@ -226,11 +227,12 @@ export class FakeRemote implements WorkspaceFilesRemote {
         this.statWaiters.delete(index)
         if (this.closed) resolve(this.closedStat())
       }),
-    changes: (sessionId: SessionId, path: string, signal?: AbortSignal): RemoteStreamHandle<WorkspaceFileWatchFrame, never> => {
+    changes: (sessionId: SessionId, directory: string | WorkspaceDirectoryTarget,
+      signal?: AbortSignal): RemoteStreamHandle<WorkspaceFileWatchFrame, never> => {
       this.calls.push('changes')
       if (signal === undefined) throw new Error('the feed must hand its signal to the Host stream')
       const source = new Source<WorkspaceFileWatchFrame>(signal)
-      const watch = { sessionId, path, source }
+      const watch = { sessionId, ...typeof directory === 'string' ? { path: directory } : directory, source }
       const index = this.opened.length
       this.opened.push(watch)
       for (const waiter of this.watchWaiters.get(index) ?? []) waiter(watch)

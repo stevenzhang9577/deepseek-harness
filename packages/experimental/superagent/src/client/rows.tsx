@@ -1,5 +1,5 @@
 /** Shared list rows for Tickets, Threads, and Decisions, plus Source fact chips and automated-message run folding. */
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { DecisionRow, ThreadFacts, ThreadRow, TicketRow } from './api.ts'
 import { Icon, Tag } from './controls.tsx'
 import { decisionMark, threadMark, ticketMark } from './marks.ts'
@@ -15,14 +15,16 @@ export function TicketLine({ ticket, question, onChanged, context }: {
 }) {
   const { t, call, navigate } = usePanel()
   const status = ticketMark(t, ticket)
-  const after = async (request: Promise<unknown>) => { await request; await onChanged?.() }
+  const after = useCallback(async (request: Promise<unknown>) => { await request; await onChanged?.() }, [onChanged])
   const note = question && ticket.note && { ...ticket.note, text: readableMarkers(t, ticket.note.text) }
   const answer = ticket.reply && ticket.stage === 'person' && ticket.action === 'answer' ? ticket.reply : undefined
+  const retryTicket = useCallback(() => after(call('POST tickets/:id/retry', { id: ticket.id })), [after, call, ticket])
+  const stopTicket = useCallback(() => after(call('POST tickets/:id/stop', { id: ticket.id })), [after, call, ticket])
   return <li className="dt-row dt-link dt-ticket" data-state={question ? status.dot : undefined}>
     <div className="dt-ticket-stage"><StageMark state={status.dot} icon={status.icon} label={status.label} /></div>
     <div className="dt-ticket-body">
-      <div className="dt-row-title"><button type="button" className="dt-open" onClick={() => navigate({ page: 'execution',
-        id: ticket.id })}>{ticket.title}</button></div>
+      <div className="dt-row-title"><button type="button" className="dt-open" onClick={() => { navigate({ page: 'execution',
+        id: ticket.id }) }}>{ticket.title}</button></div>
       <div className="dt-row-meta dt-ticket-meta">
         {ticket.threads.map(thread => <ThreadChip key={thread.key} thread={thread} />)}
         {context && <ContextTag />}
@@ -36,11 +38,11 @@ export function TicketLine({ ticket, question, onChanged, context }: {
           answer.source) })}</ActionLink>}
         {ticket.actions.retry && <ConfirmButton variant="outline" icon="refresh" label={t('retry')} title={t('retryTitle')}
           message={t('retryConfirm', { title: ticket.title })}
-          onConfirm={() => after(call('POST tickets/:id/retry', { id: ticket.id }))} />}
+          onConfirm={retryTicket} />}
         {ticket.actions.retry && ticket.sessionId && <SessionButton variant="outline" sessionId={ticket.sessionId} />}
         {ticket.actions.stop && <ConfirmButton variant="outline" icon="stop" label={t('stop')} title={t('stopConfirmTitle')}
           message={t('stopConfirm', { title: ticket.title })}
-          onConfirm={() => after(call('POST tickets/:id/stop', { id: ticket.id }))} />}
+          onConfirm={stopTicket} />}
       </>}</div>
     </div>
   </li>
@@ -61,8 +63,8 @@ export function ThreadLine({ thread, ticketId, context }: { thread: ThreadRow; t
     <div className="dt-ticket-stage"><StageMark state={dot} icon={icon} label={label} /></div>
     <div className="dt-ticket-body">
       <div className="dt-row-title">
-        <button type="button" className="dt-open" title={thread.pollError} onClick={() => navigate({ page: 'trigger',
-          id: thread.key })}>{readableMarkers(t, thread.title)}</button>
+        <button type="button" className="dt-open" title={thread.pollError} onClick={() => { navigate({ page: 'trigger',
+          id: thread.key }) }}>{readableMarkers(t, thread.title)}</button>
       </div>
       <div className="dt-row-quote dt-line">
         {thread.latest && <>{actorName(t, thread.latest.actor)}{t('labelSeparator')}{readableMarkers(t, thread.latest.preview)
@@ -84,9 +86,11 @@ export function DecisionLine({ decision }: { decision: DecisionRow }) {
   const matched = decision.rules.filter(rule => rule.matched).map(rule => rule.name)
   const mark = decisionMark(t, decision.outcome)
   const preview = readableMarkers(t, decision.preview)
-  const reason = decision.reason ? reasonLabel(t, decision.reason) : ''
-  const open = () => decision.ticketId ? navigate({ page: 'execution', id: decision.ticketId })
-    : navigate({ page: 'trigger', id: decision.thread, query: { trigger: decision.triggerIds[0] ?? '' } })
+  const reason = reasonLabel(t, decision.reason)
+  const open = () => {
+    if (decision.ticketId) navigate({ page: 'execution', id: decision.ticketId })
+    else navigate({ page: 'trigger', id: decision.thread, query: { trigger: decision.triggerIds[0] ?? '' } })
+  }
   return <li className="dt-row dt-link dt-ticket">
     <div className="dt-ticket-stage"><StageMark state={mark.dot} icon={mark.icon} label={mark.label} /></div>
     <div className="dt-ticket-body">
@@ -135,7 +139,7 @@ export function Earlier({ items }: { items: { id: string; at: string; preview: s
   const [open, setOpen] = useState(false)
   if (!items.length) return null
   return <div>
-    <button type="button" className="dt-textlink" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <button type="button" className="dt-textlink" aria-expanded={open} onClick={() => { setOpen(!open) }}>
       {open ? t('collapse') : t('automatedEarlier', { count: items.length })}
     </button>
     {open && <ul className="dt-plain-list dt-hint">{items.map(item => <li key={item.id}><When

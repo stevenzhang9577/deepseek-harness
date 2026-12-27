@@ -19,7 +19,7 @@ export interface CiSnapshot {
 /** Check conclusions and status states that count as failures; `success`, `neutral`, `skipped`, and `stale` do not. */
 const FAILING = new Set(['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure', 'error'])
 export function ciCounts(snapshot: CiSnapshot): { failed: number; running: number } {
-  const statuses = snapshot.statuses ?? []
+  const statuses = snapshot.statuses
   return {
     failed:
       snapshot.checks.filter(check => FAILING.has(check.conclusion ?? '')).length +
@@ -35,7 +35,7 @@ export function ciSummary(snapshot: CiSnapshot, where: string, read: string): st
     failed: FAILING.has(check.conclusion ?? ''),
     running: check.status !== 'completed',
   }))
-  const statuses = (snapshot.statuses ?? []).map(status => ({
+  const statuses = snapshot.statuses.map(status => ({
     name: status.context,
     failed: FAILING.has(status.state),
     running: status.state === 'pending',
@@ -57,7 +57,7 @@ export function ciSummary(snapshot: CiSnapshot, where: string, read: string): st
 export function ciFailures(snapshot: CiSnapshot): string[] {
   return [
     ...snapshot.checks.filter(check => FAILING.has(check.conclusion ?? '')).map(check => check.name),
-    ...(snapshot.statuses ?? []).filter(status => FAILING.has(status.state)).map(status => status.context),
+    ...snapshot.statuses.filter(status => FAILING.has(status.state)).map(status => status.context),
   ].sort()
 }
 export function ciFact(counts: { failed: number; running: number }): ThreadFact {

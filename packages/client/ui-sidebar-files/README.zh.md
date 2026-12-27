@@ -56,7 +56,7 @@ kind: "package-reference"
 <a id="the-tree"></a>
 ## 树
 
-根是会话的工作目录，用 `selectSessionDirectory` 从列表快照选出：投影的 `workingDirectory`，否则为 header 目录。`/` 和 Windows 盘根等文件系统根路径均可作为树的根。每一层以绝对路径为键；子路径是父路径以 `/` 拼上条目名。一层在首次展开时经 `@deepseek-ai/dsh-api-workspace-files` 命名空间的 `remote.workspaceFiles.list(sessionId, absolutePath)` 列出。各行由[目录树 Factory](#tree-factory) 绘制并排序；`workspace-tree.ts` 传入每个已列出的条目，名字取目录列表中的拼写，类型作为 `meta.kind`，根的键去掉末尾分隔符，并传入已本地化的失败行。Factory 自行从 files locale 读取文案。名称以 `.` 开头的条目，在读者[显示隐藏条目](#search)之前不显示。
+文件树默认使用 `selectSessionDirectory` 选出的会话目录，优先取投影的 `workingDirectory`，否则取 header 目录。`/` 和 Windows 盘根均可作为根目录。各层以绝对路径为键。首次展开时调用 `remote.workspaceFiles.list(sessionId, { root, path })`。目录监听传入同一个根目录，选择附加文件夹时也一样。[目录树 Factory](#tree-factory) 负责排序。`workspace-tree.ts` 提供条目名称、作为 `meta.kind` 的类型、去掉末尾分隔符的根键及本地化错误。Factory 自行从 files locale 读取文案。名称以 `.` 开头的条目在读者[显示隐藏条目](#search)之前不显示。
 
 工作区有附加目录时，使用**浏览目录**切换文件树与搜索范围。它默认显示会话目录，在所选目录从工作区移除后回到该目录。会话继续使用原来的执行目录。
 

@@ -2,12 +2,13 @@
 import { requireValue } from '../core/errors.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { MessageId } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { scopeParentOf } from '@deepseek-ai/dsh-scope'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import { realpathSync } from 'node:fs'
 import { dirname, isAbsolute, relative, sep } from 'node:path'
 import { z } from 'zod'
@@ -53,7 +54,8 @@ interface SessionBinding {
   scope?: Context
   skills?: { revision: number; dispose: () => void } | undefined
   subagent?: true
-  initialized?: true
+  ready?: Promise<void>
+  recovering?: SessionEvent[]
 }
 
 type ManagedSandbox = 'read-only' | 'workspace-write'
@@ -176,6 +178,10 @@ export class Sessions {
       const agent = ctx.agents.get(session.id)
       const binding = agent && agent.session === session ? this.bindings.get(agent) : undefined
       if (!agent || !binding || binding.subagent) return
+      if (binding.recovering) {
+        binding.recovering.push(event)
+        return
+      }
       this.retryHealth.observe(agent.id, event)
       this.updateModelHealth()
     })
@@ -188,7 +194,7 @@ export class Sessions {
     ctx.inject(['agentPresets'], (child) => {
       child.on('agent-preset/selected', (sessionId, preset) => {
         const ticketId = ticketOfSession(sessionId),
-          agent = ctx.agents.get(sessionId as SessionId)
+          agent = ctx.agents.get(sessionId)
         const ours =
           sessionId === this.host.masterId
             ? ROUTER_PRESET
@@ -360,7 +366,7 @@ export class Sessions {
               const text = { type: 'text' as const, text: JSON.stringify(value) }
               const image =
                 value && typeof value === 'object' && 'image' in value
-                  ? (value as { image: never }).image
+                  ? (value as { image?: ImageAttachmentRef }).image
                   : undefined
               return image ? [text, { type: 'image' as const, attachment: image }] : [text]
             },
@@ -448,7 +454,7 @@ export class Sessions {
       const extraRoots = 'additionalWritableRoots' in policy ? policy.additionalWritableRoots : undefined
       if (
         !isInTicket(policy.workspaceRoot, descendant) ||
-        (Array.isArray(extraRoots) && extraRoots.some(root => !isInTicket(root, true)))
+        extraRoots?.some(root => !isInTicket(root, true))
       ) {
         return BOUND_DIRECTORY_REQUIRED
       }
@@ -473,7 +479,8 @@ export class Sessions {
   }
   private async decorate(agent: Agent): Promise<void> {
     const existing = this.bindings.get(agent)
-    if (existing?.initialized || existing?.subagent) return
+    if (existing?.subagent) return
+    if (existing?.ready) return existing.ready
     const host = this.host
     const master = agent.id === host.masterId
     const ticket = master ? undefined : this.ticketOf(agent)
@@ -504,8 +511,25 @@ export class Sessions {
     } else {
       this.pinPermissions(agent, 'workspace-write', requireValue(ticket).execution?.directory)
     }
-    binding.initialized = true
-    this.retryHealth.restore(agent.id, agent.session.snapshotEvents())
+    binding.ready = this.prepareBinding(agent, binding, ticket).catch((failure: unknown) => {
+      if (this.bindings.get(agent) === binding) this.release(agent)
+      throw failure
+    })
+    return binding.ready
+  }
+  private async prepareBinding(agent: Agent, binding: SessionBinding, ticket: Ticket | undefined): Promise<void> {
+    const host = this.host
+    const master = agent.id === host.masterId
+    const pending: SessionEvent[] = []
+    binding.recovering = pending
+    try {
+      const history = await agent.session.readEvents()
+      if (this.bindings.get(agent) !== binding || host.closing()) return
+      this.retryHealth.restore(agent.id, history)
+      for (const event of pending) this.retryHealth.observe(agent.id, event)
+    } finally {
+      delete binding.recovering
+    }
     if (agent.status === 'idle') this.retryHealth.clear(agent.id)
     this.updateModelHealth()
     // Disable variable interpolation so literal ${{ ... }} expressions in team prompts are preserved.
@@ -540,7 +564,7 @@ export class Sessions {
     })
     await skillScope
     // Bail out if the agent was disposed while awaiting the skill scope.
-    if (this.bindings.get(agent) !== binding) return
+    if (this.bindings.get(agent) !== binding || host.closing()) return
     const register = this.registerTool(agent, binding)
     for (const tool of host.tools(agent, ticket)) register(tool)
   }
@@ -621,7 +645,7 @@ export class Sessions {
     binding.skills = {
       revision: version.revision,
       dispose: () => {
-        disposers.forEach(dispose => dispose())
+        disposers.forEach((dispose) => { dispose() })
       },
     }
   }

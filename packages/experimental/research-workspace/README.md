@@ -40,7 +40,9 @@ Open a paper to read its original and inspect source-linked summaries. Use the s
 
 Select a live Session for model-backed work. Summarize up to 50 selected papers per batch by default. Generation runs one item at a time, and pausing stops the next item from starting. Resume work interrupted by a Host restart from the job list with a live Session. Retry failed items from the same job.
 
-Choose up to 12 papers per comparison by default. Inspect the comparison and supporting passages, choose a candidate idea, and generate an experiment proposal. Save edits to the proposal as a new revision and download it as Markdown with its source appendix.
+Choose up to 12 papers per comparison by default. When current text is unavailable, review the paused job’s offline copies or metadata before resuming. Historical citations supply only their saved quotations. Each generated revision lists the sources used and any omitted passages. Editing a proposal keeps draft-wide citations and the citations of unchanged sections in its Markdown appendix. Earlier revisions remain available.
+
+The job list keeps every active, paused, interrupted and failed job alongside the 40 most recent completed jobs.
 
 To look beyond the collection, enter a query in the topic's related-work search. DSH sends only that query to the configured web search provider and saves the returned links and available snippets to the topic. Treat those snippets as leads for further reading. Verified PDF references identify passages from the local collection.
 

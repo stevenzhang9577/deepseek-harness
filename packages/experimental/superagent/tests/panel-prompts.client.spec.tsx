@@ -14,7 +14,7 @@ it('lists the team sections, then the built-in parts, edits and saves them separ
   const names = all('.dt-prompt-nav .dt-nav-item > span').map(item => item.textContent)
   expect(names.slice(0, 3)).toEqual(['沟通方式', '工单范围', '交付要求'])
   expect(names.slice(3)).toEqual(Object.keys(builtInParts()).map(key => zh[`promptPart.${key}` as keyof typeof zh]))
-  await type(field<HTMLTextAreaElement>(zh.promptBody), 'Custom communication rule')
+  await type(field('textarea', zh.promptBody), 'Custom communication rule')
   expect(text()).toContain('1 处修改')
   await click(tab(zh.promptViewFull))
   // The full prompt shows every part, team or built in, as editable, in the order the Session reads them.
@@ -24,7 +24,7 @@ it('lists the team sections, then the built-in parts, edits and saves them separ
   await click(all('.dt-preview-part').find(part => part.querySelector('b')?.textContent === '沟通方式')!.querySelector('button')!)
   await click(zh.promptResetSection)
   expect(text()).not.toContain('处修改')
-  await type(field<HTMLTextAreaElement>(zh.promptBody), 'Second rule')
+  await type(field('textarea', zh.promptBody), 'Second rule')
   await click(zh.save)
   expect(server.prompts.current.config.communication).toBe('Second rule')
   expect(server.requests.some(request => request.path.startsWith('settings/'))).toBe(false)
@@ -33,7 +33,7 @@ it('lists the team sections, then the built-in parts, edits and saves them separ
 it('keeps a conflicting prompt draft, rebases it onto the newer version and saves on retry', async () => {
   at({ page: 'settings', query: { group: 'prompts' } })
   await mount()
-  await type(field<HTMLTextAreaElement>(zh.promptBody), 'Mine')
+  await type(field('textarea', zh.promptBody), 'Mine')
   server.prompts.revision = 1; server.prompts.current = promptVersion(1, { ...defaultPrompts(), scope: 'Theirs' })
   await click(zh.save)
   expect(document.querySelector('.dt-savebar')?.textContent).toContain('提示词已被修改到版本 1。已保留你的草稿')
@@ -46,16 +46,16 @@ it('shows a built-in skill with the CLI notes in the full prompt, editable as a 
   at({ page: 'settings', query: { group: 'prompts' } })
   await mount()
   await click(tab(zh.promptViewFull))
-  await act(async () => { const select = field<HTMLSelectElement>(zh.promptPreviewTarget); select.value = 'skill/github'; select.dispatchEvent(new Event('change', { bubbles: true })) }); await settle()
+  await act(async () => { const select = field('select', zh.promptPreviewTarget); select.value = 'skill/github'; select.dispatchEvent(new Event('change', { bubbles: true })) }); await settle()
   expect(text()).toContain('## CLI usage')
   expect(all('.dt-preview-part[data-editable] b').map(name => name.textContent)).toEqual([zh['promptPart.skill/github']])
   await click(tab(zh.promptViewEdit))
   for (const name of ['Bad Name', 'github']) {
-    await type(field<HTMLInputElement>(zh.promptAddSkill), name)
+    await type(field('input', zh.promptAddSkill), name)
     await click(zh.promptAddSkillAction)
     expect(document.querySelector('[role="alert"]')?.textContent).toBe(zh.promptSkillNameInvalid)
   }
-  await type(field<HTMLInputElement>(zh.promptAddSkill), 'testing')
+  await type(field('input', zh.promptAddSkill), 'testing')
   await click(zh.promptAddSkillAction)
   expect(all('.dt-nav-item').map(item => item.textContent)).toContain('dsh-superagent-testing')
 })
@@ -90,7 +90,7 @@ it('marks team sections that differ from the defaults, and shows a draft as a di
   at({ page: 'settings', query: { group: 'prompts' } })
   await mount()
   expect(all('.dt-prompt-nav .dt-nav-item').filter(item => item.querySelector('.dt-changed-tag')).map(item => item.querySelector('span')!.firstChild?.textContent)).toEqual(['交付要求'])
-  await type(field<HTMLTextAreaElement>(zh.promptBody), `${defaultPrompts().communication}\nSign as the agent.`)
+  await type(field('textarea', zh.promptBody), `${defaultPrompts().communication}\nSign as the agent.`)
   await click(tab(zh.promptViewFull))
   // A draft opens against the saved version: only its change shows, and the parts it leaves as they were fold.
   expect(all('.dt-preview-part ins').map(line => line.textContent)).toEqual(['Sign as the agent.\n'])
@@ -103,10 +103,10 @@ it('marks team sections that differ from the defaults, and shows a draft as a di
 it('discards a prompt draft by reading the saved version again', async () => {
   at({ page: 'settings', query: { group: 'prompts' } })
   await mount()
-  await type(field<HTMLTextAreaElement>(zh.promptBody), 'Mine')
+  await type(field('textarea', zh.promptBody), 'Mine')
   server.prompts.revision = 1; server.prompts.current = promptVersion(1, { ...defaultPrompts(), communication: 'Theirs' })
   await click(zh.discard)
-  expect(field<HTMLTextAreaElement>(zh.promptBody).value).toBe('Theirs')
+  expect(field('textarea', zh.promptBody).value).toBe('Theirs')
   expect(all('.dt-savebar')).toHaveLength(0)
 })
 
@@ -114,11 +114,11 @@ const builtInItem = (name: string) => all('.dt-prompt-nav .dt-nav-item').find(it
 it('edits a built-in part as an override of its built-in text, marks it changed, and resets it to the built-in text', async () => {
   at({ page: 'settings', query: { group: 'prompts' } })
   await mount()
-  const shared = builtInParts()['runtime/shared']!
+  const shared = builtInParts()['runtime/shared']
   await click(builtInItem(zh['promptPart.runtime/shared']))
-  expect(field<HTMLTextAreaElement>(zh.promptBody).value).toBe(shared.text)
+  expect(field('textarea', zh.promptBody).value).toBe(shared.text)
   expect(text()).toContain(zh['promptReadBy.both'])
-  await type(field<HTMLTextAreaElement>(zh.promptBody), 'Shared, the team way.')
+  await type(field('textarea', zh.promptBody), 'Shared, the team way.')
   expect(builtInItem(zh['promptPart.runtime/shared']).querySelector('.dt-changed-tag')?.textContent).toBe(zh.promptChanged)
   await click(zh.save)
   // The override records the built-in text it was edited from.
@@ -128,7 +128,7 @@ it('edits a built-in part as an override of its built-in text, marks it changed,
   expect(all('.dt-preview-part ins').map(line => line.textContent)).toContain('Shared, the team way.\n')
   await click(all('.dt-preview-part[data-editable] button')[0]!)
   await click(zh.promptResetSection)
-  expect(field<HTMLTextAreaElement>(zh.promptBody).value).toBe(shared.text)
+  expect(field('textarea', zh.promptBody).value).toBe(shared.text)
   await click(zh.save)
   expect(server.prompts.current.config).not.toHaveProperty('overrides')
 })
@@ -142,7 +142,7 @@ it('says which placeholders a template keeps', async () => {
 })
 
 it('marks an override whose built-in text an upgrade changed, shows how it changed, and keeps the team\'s text or takes the new one', async () => {
-  const dispatch = builtInParts()['runtime/dispatch']!
+  const dispatch = builtInParts()['runtime/dispatch']
   const overrides = { 'runtime/dispatch': { text: '## dispatch\nOur routing.', base: builtInBase('## dispatch\nThe old routing.') } }
   server.prompts.revision = 1; server.prompts.current = promptVersion(1, { ...defaultPrompts(), overrides })
   server.prompts.defaultChanged = [{ part: 'runtime/dispatch', base: overrides['runtime/dispatch'].base, previous: '## dispatch\nThe old routing.' }]
@@ -156,10 +156,10 @@ it('marks an override whose built-in text an upgrade changed, shows how it chang
   expect(box()!.textContent).toContain('下面是默认内容的变化。')
   expect([...box()!.querySelectorAll('del')].map(line => line.textContent)).toEqual(['The old routing.\n'])
   expect(box()!.querySelectorAll('ins').length).toBeGreaterThan(0)
-  expect(field<HTMLTextAreaElement>(zh.promptBody).value).toBe('## dispatch\nOur routing.')
+  expect(field('textarea', zh.promptBody).value).toBe('## dispatch\nOur routing.')
   // Taking the new built-in text drops the override.
   await click(zh.promptTakeDefault)
-  expect(field<HTMLTextAreaElement>(zh.promptBody).value).toBe(dispatch.text)
+  expect(field('textarea', zh.promptBody).value).toBe(dispatch.text)
   expect(all('.dt-default-updated')).toHaveLength(0)
   await click(zh.discard)
   await click(builtInItem(zh['promptPart.runtime/dispatch']))
@@ -171,7 +171,7 @@ it('marks an override whose built-in text an upgrade changed, shows how it chang
 })
 
 it('shows the team\'s text against the new default when the default it was edited from is not known, or is another one', async () => {
-  const dispatch = builtInParts()['runtime/dispatch']!
+  const dispatch = builtInParts()['runtime/dispatch']
   // The override was restored from an older version: its base is not the one the changed default was found for.
   const overrides = { 'runtime/dispatch': { text: '## dispatch\nOur routing.', base: 'restored' } }
   server.prompts.revision = 1; server.prompts.current = promptVersion(1, { ...defaultPrompts(), overrides })
@@ -191,7 +191,7 @@ it('keeps both sides\' first overrides when a draft moves onto a version saved m
   at({ page: 'settings', query: { group: 'prompts' } })
   await mount()
   await click(builtInItem(zh['promptPart.runtime/shared']))
-  await type(field<HTMLTextAreaElement>(zh.promptBody), 'Shared, ours.')
+  await type(field('textarea', zh.promptBody), 'Shared, ours.')
   const theirs = { 'runtime/dispatch': { text: '## dispatch\nTheirs.', base: builtInBase(builtInParts()['runtime/dispatch'].text) } }
   server.prompts.revision = 1; server.prompts.current = promptVersion(1, { ...defaultPrompts(), overrides: theirs })
   await click(zh.save)
@@ -205,13 +205,13 @@ it('shows a draft\'s template of a generated part filled, and names a part by it
   at({ page: 'settings', query: { group: 'prompts' } })
   await mount()
   await click(builtInItem(zh['promptPart.runtime/environment']))
-  await type(field<HTMLTextAreaElement>(zh.promptBody), 'Where you work:\n{variables}')
+  await type(field('textarea', zh.promptBody), 'Where you work:\n{variables}')
   await click(tab(zh.promptViewFull))
   const environment = all('.dt-preview-part').find(part => part.querySelector('b')?.textContent === zh['promptPart.runtime/environment'])!
   expect(environment.querySelector('pre')?.textContent).toBe('Where you work:\n')
   await click(tab(zh.promptViewEdit))
   await click(builtInItem(zh['promptPart.runtime/policy']))
-  await type(field<HTMLTextAreaElement>(zh.promptBody), '## Policy\n{version} {mode}')
+  await type(field('textarea', zh.promptBody), '## Policy\n{version} {mode}')
   await click(zh.save)
   expect(text()).toContain(`「${zh['promptPart.runtime/policy']}」的模板必须保留占位符 {rules}`)
 })

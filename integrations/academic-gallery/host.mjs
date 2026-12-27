@@ -18,12 +18,16 @@ export async function apply(ctx) {
         return Response.json({ code: 'owner-required' }, { status: 403, headers })
       }
       try {
-        const papers = (await listPapers(root)).map(({ revision, cover, ...paper }) => ({
+        const invalid = []
+        const papers = (await listPapers(root, (name, error) => {
+          invalid.push(name)
+          ctx.logger.warn(`Academic Gallery skipped ${name}`, error)
+        })).map(({ revision, cover, history: _history, ...paper }) => ({
           ...paper,
           tutorialUrl: viewer.link(revision, 'index.html'),
           coverUrl: cover ? viewer.link(revision, coverPath) : undefined,
         }))
-        return Response.json({ papers }, { headers })
+        return Response.json({ papers, invalid }, { headers })
       } catch (error) {
         ctx.logger.warn('Academic Gallery could not load the library:', error)
         return Response.json({ code: 'library-unavailable' }, { status: 500, headers })

@@ -1,19 +1,21 @@
 /** Same-window session selection, consent, and evidence-backed report views. */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
+import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import {
   analysisSources, findingKinds, MAX_ANALYSIS_SESSIONS, MAX_QUESTION_CHARS, type AnalysisCatalog, type AnalysisExcerpt,
   type AnalysisPreview, type AnalysisReport, type AnalysisRequest, type AnalysisSession, type AnalysisSessionRef,
   type AnalysisSource, type Evidence,
 } from '../analysis/contracts.ts'
-import { Button, Icon, Input, Modal, SegmentedControl, Tag } from './controls.tsx'
+import { Button, Icon, Input, ItemButton, Modal, SegmentedControl, Tag } from './controls.tsx'
 import { usePanel } from './provider.tsx'
-import { errorText, type T } from './text.ts'
+import { errorText, projectName, type T } from './text.ts'
 import { When } from './widgets.tsx'
 import { TransferEditor } from './transfer.tsx'
 import type { LocalTask } from '../local/contracts.ts'
 
 interface AnalysisPageProps {
+  readonly firstSession?: AnalysisSession
   readonly firstSessionId?: string
   readonly history: SessionListState
   readonly openDraft: (prompt: string) => void
@@ -54,8 +56,34 @@ const identity = ({ source, id }: AnalysisSessionRef) => `${source}:${id}`
 const titleOf = (t: T, session: AnalysisSession) => session.title || t('analysis.untitled')
 const modelKey = ({ provider, model }: AnalysisRequest['model']) => JSON.stringify([provider, model])
 const daysAgo = (days: string) => days ? Date.now() - Number(days) * 86_400_000 : 0
-const searchText = (value: string) => value.normalize('NFKC').toLocaleLowerCase()
-const projectName = (path: string) => path.split(/[\\/]/u).filter(Boolean).at(-1) ?? path
+
+/**
+ * Load external metadata for browsing or searching.
+ * @param source - Selected provider. DSH uses the Session list already available to the panel.
+ * @param query - Nonempty searches include older pages without fetching again on each keystroke.
+ * @returns The loaded catalog, a localized failure or a retry action.
+ */
+export function useExternalCatalog(source: AnalysisSource, query: string): ReturnType<typeof useLoad<AnalysisCatalog | undefined>> {
+  const { call } = usePanel()
+  const search = !!query.trim()
+  const load = useCallback(() => source === 'dsh' ? Promise.resolve(undefined)
+    : call('GET analysis/catalog', { query: { source, ...(search && { scope: 'all' as const }) } }), [call, source, search])
+  return useLoad(source === 'dsh' ? undefined : load)
+}
+
+/**
+ * Search the same catalog when reviewing a conversation or choosing one to resume.
+ * @param sessions - Current source's session metadata.
+ * @param query - Terms matching titles, source labels, paths or session IDs.
+ * @returns Ranked matches in catalog order for equal scores.
+ */
+export function useSessionMatches(sessions: readonly AnalysisSession[] | undefined, query: string): readonly AnalysisSession[] {
+  const { t } = usePanel()
+  const index = useMemo(() => new TextSearchIndex(sessions ?? [], session => ({
+    fuzzy: [titleOf(t, session), t(`analysis.source.${session.source}`)], substring: [session.project, session.id],
+  })), [sessions, t])
+  return index.search(query)
+}
 
 function SessionMeta({ session }: { session: AnalysisSession }) {
   const { t } = usePanel()
@@ -72,30 +100,30 @@ function Catalog({ history, selected, onToggle, onRead }: {
   onToggle: (session: AnalysisSession) => void
   onRead: (session: AnalysisSession) => void
 }) {
-  const { t, call } = usePanel()
-  const [source, setSource] = useState<AnalysisSource>('dsh')
+  const { t } = usePanel()
+  const [source, setSource] = useState<AnalysisSource>(() => selected.values().next().value?.source ?? 'dsh')
   const [filter, setFilter] = useState('')
   const [project, setProject] = useState('')
   const [dateRange, setDateRange] = useState('')
   const [visible, setVisible] = useState(20)
-  const load = useCallback(() => source === 'dsh' ? Promise.resolve(undefined)
-    : call('GET analysis/catalog', { query: { source } }), [call, source])
-  const list = useLoad(source === 'dsh' ? undefined : load)
+  const list = useExternalCatalog(source, filter)
   const catalog = source === 'dsh' ? history : list.data
   const sessions = catalog?.sessions ?? []
   const projects = [...new Set(sessions.flatMap(session => session.project ? [session.project] : []))].sort()
-  const words = searchText(filter).trim().split(/\s+/u).filter(Boolean)
   const since = daysAgo(dateRange)
-  const matches = sessions.filter(session => (!project || session.project === project) && session.updatedAt >= since
-    && words.every(word => searchText(`${session.title}\n${session.project ?? ''}`).includes(word)))
+  const matches = useSessionMatches(catalog?.sessions, filter)
+    .filter(session => (!project || session.project === project) && session.updatedAt >= since)
+  const changeSource = useCallback((value: AnalysisSource) => { setSource(value); setProject(''); setFilter(''); setVisible(20) }, [])
+  const searchSessions = useCallback((event: ChangeEvent<HTMLInputElement>) => { setFilter(event.target.value); setVisible(20) }, [])
+  const showMore = useCallback(() => { setVisible(current => current + 20) }, [])
   return <section className="dt-card dt-analysis-catalog" aria-labelledby="dt-analysis-catalog">
     <h2 className="dt-block-title" id="dt-analysis-catalog">{t('analysis.sessions')}</h2>
     <SegmentedControl label={t('analysis.source')} value={source}
       options={analysisSources.map(value => ({ value, label: t(`analysis.source.${value}`) }))}
-      onChange={(value) => { setSource(value); setProject(''); setVisible(20) }} />
+      onChange={changeSource} />
     <div className="dt-analysis-filters">
       <Input type="search" icon={<Icon name="search" />} aria-label={t('analysis.search')} placeholder={t('analysis.search')} value={filter}
-        onChange={(event) => { setFilter(event.target.value); setVisible(20) }} />
+        onChange={searchSessions} />
       <div className="dt-analysis-filter-pair">
         <select className="dt-select" aria-label={t('analysis.project')} value={project}
           onChange={(event) => { setProject(event.target.value); setVisible(20) }}>
@@ -124,12 +152,14 @@ function Catalog({ history, selected, onToggle, onRead }: {
                   <span className="dt-analysis-session-title" title={title}>{title}</span><SessionMeta session={session} />
                 </span>
               </label>
-              <Button size="sm" aria-label={t('analysis.readNamed', { title })} onClick={() => { onRead(session) }}>{t('analysis.read')}</Button>
+              <ItemButton size="sm" aria-label={t('analysis.readNamed', { title })} item={session} onAction={onRead}>
+                {t('analysis.read')}
+              </ItemButton>
             </li>
           })}
         </ul>}
     {matches.length > visible && <Button size="sm" variant="outline"
-      onClick={() => { setVisible(current => current + 20) }}>{t('analysis.more')}</Button>}
+      onClick={showMore}>{t('analysis.more')}</Button>}
     {catalog?.hasMore && <p className="dt-hint">{t('analysis.catalogPartial')}</p>}
   </section>
 }
@@ -176,12 +206,14 @@ export function ReadSession({ session, close, parent, transfer = false }: {
   const outcome = useLoad(useCallback(() => call('GET analysis/session', { query: { id, source } }), [call, id, source]))
   const fallback: AnalysisExcerpt | undefined = parent && outcome.error ? { session, partial: true, entries: [] } : undefined
   const excerpt = outcome.data ?? fallback
+  const editTransfer = useCallback(() => { setEditing(true) }, [])
+  const openOriginal = useCallback(() => {
+    void openSession(id).catch((failure: unknown) => { notify(errorText(failure)) })
+  }, [openSession, id, notify])
   if (editing && excerpt) return <TransferEditor excerpt={excerpt} parent={parent} close={close} />
   return <Modal open onClose={close} title={editing ? t('local.transfer') : titleOf(t, session)} closeLabel={t('close')} className="dt-analysis-dialog"
-    footer={!editing && <>{excerpt && <Button variant="outline" onClick={() => { setEditing(true) }}>{t('local.transfer')}</Button>}
-      {source === 'dsh' && <Button variant="outline" onClick={() => {
-        void openSession(id).catch((failure: unknown) => { notify(errorText(failure)) })
-      }}>{t('analysis.openOriginal')}</Button>}</>}>
+    footer={!editing && <>{excerpt && <Button variant="outline" onClick={editTransfer}>{t('local.transfer')}</Button>}
+      {source === 'dsh' && <Button variant="outline" onClick={openOriginal}>{t('analysis.openOriginal')}</Button>}</>}>
     {outcome.error ? <RetryNotice error={outcome.error} onRetry={outcome.retry} />
       : outcome.data ? <Excerpt excerpt={outcome.data} initiallyOpen /> : <LoadingRows />}
   </Modal>
@@ -189,12 +221,18 @@ export function ReadSession({ session, close, parent, transfer = false }: {
 
 function PreviewDialog({ preview, close, confirm }: { preview: AnalysisPreview; close: () => void; confirm: () => void }) {
   const { t } = usePanel()
+  const entries = preview.excerpts.flatMap(excerpt => excerpt.entries)
   return <Modal open onClose={close} title={t('analysis.preview')} closeLabel={t('close')} className="dt-analysis-dialog" footer={<>
     <Button variant="outline" onClick={close}>{t('close')}</Button>
     <Button variant="primary" onClick={confirm}>{t('analysis.confirm')}</Button>
   </>}>
     <div className="dt-analysis-preview">
       <p className="dt-analysis-coverage">{t('analysis.shareNotice', preview.model)}</p>
+      <p className="dt-hint">{t('analysis.inputSize', {
+        chars: entries.reduce((total, item) => total + item.text.length, preview.question.length),
+        tools: entries.filter(item => item.kind === 'tool').length,
+        partial: preview.excerpts.filter(item => item.partial).length,
+      })}</p>
       {preview.question && <p className="dt-analysis-question"><strong>{t('analysis.question')}</strong>{preview.question}</p>}
       {preview.excerpts.map((excerpt, index) => <Excerpt key={identity(excerpt.session)} excerpt={excerpt} initiallyOpen={index === 0} />)}
     </div>
@@ -206,13 +244,21 @@ function Report({ report, openDraft, close }: { report: AnalysisReport; openDraf
   const [evidence, setEvidence] = useState<{ session: AnalysisSession; entry: Evidence }>()
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { heading.current?.focus() }, [])
-  const byId = new Map(report.preview.excerpts.flatMap(({ session, entries }) =>
-    entries.map(entry => [entry.id, { session, entry }] as const)))
+  const byId = useMemo(() => new Map(report.preview.excerpts.flatMap(({ session, entries }) =>
+    entries.map(entry => [entry.id, { session, entry }] as const))), [report.preview.excerpts])
+  const selectEvidence = useCallback((id: string) => { setEvidence(byId.get(id)) }, [byId])
   const citations = (ids: readonly string[]) => <div className="dt-analysis-citations">
-    {ids.map(id => <Button key={id} variant="outline" size="sm"
-      onClick={() => { setEvidence(byId.get(id)) }}>{t('analysis.evidence', { id })}</Button>)}
+    {ids.map(id => <ItemButton key={id} variant="outline" size="sm"
+      item={id} onAction={selectEvidence}>{t('analysis.evidence', { id })}</ItemButton>)}
   </div>
   const suggestion = report.result.nextStep
+  const draftSuggestion = useCallback(() => {
+    if (suggestion) openDraft(t('analysis.draftBody', { suggestion: suggestion.text }))
+  }, [openDraft, t, suggestion])
+  const closeEvidence = useCallback(() => { setEvidence(undefined) }, [])
+  const openEvidence = useCallback(() => {
+    if (evidence) void openSession(evidence.session.id).catch((failure: unknown) => { notify(errorText(failure)) })
+  }, [openSession, evidence, notify])
   return <section className="dt-card dt-analysis-report" aria-labelledby="dt-analysis-report">
     <header className="dt-analysis-heading">
       <div><h2 ref={heading} tabIndex={-1} className="dt-block-title" id="dt-analysis-report">{t('analysis.report')}</h2>
@@ -237,16 +283,14 @@ function Report({ report, openDraft, close }: { report: AnalysisReport; openDraf
       <h3>{t('analysis.nextStep')}</h3><p>{suggestion.text}</p>
       <div className="dt-analysis-heading">
         {citations(suggestion.evidence)}
-        <Button variant="outline" onClick={() => { openDraft(t('analysis.draftBody', { suggestion: suggestion.text })) }}>
+        <Button variant="outline" onClick={draftSuggestion}>
           {t('analysis.draft')}
         </Button>
       </div>
     </div>}
     {evidence && <Modal open title={t('analysis.evidence', { id: evidence.entry.id })} closeLabel={t('close')}
-      onClose={() => { setEvidence(undefined) }}
-      className="dt-analysis-dialog" footer={evidence.session.source === 'dsh' ? <Button variant="outline" onClick={() => {
-        void openSession(evidence.session.id).catch((failure: unknown) => { notify(errorText(failure)) })
-      }}>{t('analysis.openOriginal')}</Button> : undefined}>
+      onClose={closeEvidence}
+      className="dt-analysis-dialog" footer={evidence.session.source === 'dsh' ? <Button variant="outline" onClick={openEvidence}>{t('analysis.openOriginal')}</Button> : undefined}>
       <h3 className="dt-block-title">{titleOf(t, evidence.session)}</h3>
       <SessionMeta session={evidence.session} />
       <Entry entry={evidence.entry} />
@@ -258,7 +302,7 @@ function Report({ report, openDraft, close }: { report: AnalysisReport; openDraf
  * Show the primary Superagent panel for local history.
  * @param props - DSH catalog, optional selected session, and callback to open a draft.
  */
-export function AnalysisPage({ firstSessionId, history, openDraft }: AnalysisPageProps) {
+export function AnalysisPage({ firstSession, firstSessionId, history, openDraft }: AnalysisPageProps) {
   const { t, call } = usePanel()
   const studySessions = useMemo(() => history.ids.flatMap((id): AnalysisSession[] => {
     const item = history.byId[id]
@@ -266,6 +310,7 @@ export function AnalysisPage({ firstSessionId, history, openDraft }: AnalysisPag
     return [{ source: 'dsh', id, title: item.title ?? '', updatedAt: item.updatedAt, ...(item.cwd ? { project: item.cwd } : {}) }]
   }), [history])
   const [selected, setSelected] = useState<ReadonlyMap<string, AnalysisSession>>(() => {
+    if (firstSession) return new Map([[identity(firstSession), firstSession]])
     if (!firstSessionId) return new Map()
     const item = studySessions.find(session => session.id === firstSessionId)
       ?? { source: 'dsh', id: firstSessionId, title: '', updatedAt: 0 } as const
@@ -285,22 +330,25 @@ export function AnalysisPage({ firstSessionId, history, openDraft }: AnalysisPag
     provider: group.id, model: entry.id, label: `${entry.name} · ${group.name}`,
   }))) ?? []
   const activeModel = choices.find(choice => modelKey(choice) === (model ?? (models.data ? modelKey(models.data.default) : '')))
-  const toggle = (session: AnalysisSession) => {
+  const toggle = useCallback((session: AnalysisSession) => {
     setSelected((current) => {
       const next = new Map(current)
       const key = identity(session)
       if (!next.delete(key) && next.size < MAX_ANALYSIS_SESSIONS) next.set(key, session)
       return next
     })
-  }
-  const action = async (kind: NonNullable<typeof busy>, run: () => Promise<void>) => {
+  }, [])
+  const action = useCallback(async (kind: NonNullable<typeof busy>, run: () => Promise<void>) => {
     setFailure(undefined)
     setBusy(kind)
     try { await run() }
     catch (error) { setFailure(errorText(error)) }
     finally { setBusy(undefined) }
-  }
-  const prepare = () => {
+  }, [])
+  const loadReport = useCallback((id: string) => {
+    void action('report', async () => { setReport(await call('GET analysis/reports/:id', { id })) })
+  }, [action, call])
+  const prepare = useCallback(() => {
     if (!activeModel || !selected.size || busy) return
     void action('preview', async () => {
       setPreview(await call('POST analysis/preview', { body: {
@@ -308,23 +356,26 @@ export function AnalysisPage({ firstSessionId, history, openDraft }: AnalysisPag
         model: { provider: activeModel.provider, model: activeModel.model }, question, includeTools, locale: t('lang') === 'en' ? 'en' : 'zh',
       } }))
     })
-  }
-  const confirm = () => {
+  }, [activeModel, selected, busy, action, call, question, includeTools, t])
+  const confirm = useCallback(() => {
     if (!preview || busy) return
     setPreview(undefined)
     void action('run', async () => {
       setReport(await call('POST analysis/run', { body: { previewId: preview.id } }))
       recent.retry()
     })
-  }
+  }, [preview, busy, action, call, recent])
 
+  const closeReport = useCallback(() => { setReport(undefined) }, [])
+  const closeReading = useCallback(() => { setReading(undefined) }, [])
+  const closePreview = useCallback(() => { setPreview(undefined) }, [])
   return <div className="dt-page">
     <div className="dt-column">
       <main className="dt-main">
         <div className="dt-analysis-title"><h2>{t('analysis.title')}</h2></div>
         {failure && <p className="dt-error" role="alert">{failure}</p>}
         {busy === 'run' && <p className="dt-analysis-coverage" role="status">{t('analysis.pending')}</p>}
-        {report && <Report key={report.id} report={report} openDraft={openDraft} close={() => { setReport(undefined) }} />}
+        {report && <Report key={report.id} report={report} openDraft={openDraft} close={closeReport} />}
         <div className="dt-analysis-grid">
           <Catalog history={history.phase === 'ready' ? { sessions: studySessions, hasMore: false } : undefined}
             selected={selected} onToggle={toggle} onRead={setReading} />
@@ -339,8 +390,8 @@ export function AnalysisPage({ firstSessionId, history, openDraft }: AnalysisPag
                   <span className="dt-analysis-session-title" title={titleOf(t, session)}>{titleOf(t, session)}</span>
                   <SessionMeta session={session} />
                 </div>
-                <Button size="sm" icon={<Icon name="close" size={14} />} title={t('analysis.remove', { title: titleOf(t, session) })}
-                  aria-label={t('analysis.remove', { title: titleOf(t, session) })} onClick={() => { toggle(session) }} />
+                <ItemButton size="sm" icon={<Icon name="close" size={14} />} title={t('analysis.remove', { title: titleOf(t, session) })}
+                  aria-label={t('analysis.remove', { title: titleOf(t, session) })} item={session} onAction={toggle} />
               </li>)}</ul>}
             <label className="dt-field">
               <span>{t('analysis.model')}</span>
@@ -350,7 +401,13 @@ export function AnalysisPage({ firstSessionId, history, openDraft }: AnalysisPag
                 {choices.map(choice => <option value={modelKey(choice)} key={modelKey(choice)}>{choice.label}</option>)}
               </select>
             </label>
+            {activeModel && <p className="dt-hint dt-local-path">{activeModel.label}</p>}
             {models.error && <RetryNotice error={models.error} onRetry={models.retry} />}
+            <div className="dt-actions">
+              {(['progress', 'failures', 'compare', 'handoff'] as const).map(mode =>
+                <ItemButton size="sm" variant="outline" key={mode} disabled={mode === 'compare' && selected.size < 2}
+                  item={t(`analysis.prompt.${mode}`)} onAction={setQuestion}>{t(`analysis.quick.${mode}`)}</ItemButton>)}
+            </div>
             <label className="dt-field">
               <span>{t('analysis.question')}</span>
               <textarea className="dt-textarea" rows={3} maxLength={MAX_QUESTION_CHARS} value={question}
@@ -371,15 +428,15 @@ export function AnalysisPage({ firstSessionId, history, openDraft }: AnalysisPag
           {recent.error ? <RetryNotice error={recent.error} onRetry={recent.retry} /> : !recent.data ? <LoadingRows />
             : recent.data.length === 0 ? <p className="dt-hint">{t('analysis.noReports')}</p>
               : <ul className="dt-analysis-list">{recent.data.map(summary => <li key={summary.id} className="dt-analysis-row">
-                <Button size="sm" disabled={busy !== undefined} onClick={() => {
-                  void action('report', async () => { setReport(await call('GET analysis/reports/:id', { id: summary.id })) })
-                }}>{summary.sessions.map(session => titleOf(t, session)).join(' · ')}</Button>
+                <ItemButton size="sm" disabled={busy !== undefined} item={summary.id} onAction={loadReport}>
+                  {summary.sessions.map(session => titleOf(t, session)).join(' · ')}
+                </ItemButton>
                 <When at={new Date(summary.createdAt).toISOString()} />
               </li>)}</ul>}
         </section>
       </main>
     </div>
-    {reading && <ReadSession session={reading} close={() => { setReading(undefined) }} />}
-    {preview && <PreviewDialog preview={preview} close={() => { setPreview(undefined) }} confirm={confirm} />}
+    {reading && <ReadSession session={reading} close={closeReading} />}
+    {preview && <PreviewDialog preview={preview} close={closePreview} confirm={confirm} />}
   </div>
 }

@@ -104,6 +104,7 @@ export function commentTrigger(
 ): Trigger {
   const at = comment.updated_at ?? comment.submitted_at ?? comment.created_at ?? new Date().toISOString()
   const version = comment.updated_at ?? comment.submitted_at ?? ''
+  const url = comment.html_url ?? ref.url
   const id = key('github-comment', comment.html_url ?? `github:${ref.number}`, String(comment.id), version)
   return {
     id,
@@ -113,8 +114,8 @@ export function commentTrigger(
     at,
     text: commentText(comment, kind),
     ...(mentions(comment.body ?? '', agent) ? { addressed: 'mention' as const } : {}),
-    channel: githubChannel(ref.number, comment.html_url ?? undefined),
-    ...((comment.html_url ?? ref.url) ? { url: comment.html_url ?? ref.url } : {}),
+    channel: githubChannel(ref.number, url),
+    ...(url && { url }),
     meta: {
       number: ref.number,
       isPr: ref.isPr,
@@ -175,6 +176,13 @@ export function branchCiTrigger(
     meta: { ci: true, branch, sha, revision },
   }
 }
+/**
+ * Keep the originating pull request URL with CI replies so delivery can verify the repository.
+ * @param pr - Observed pull request.
+ * @param revision - Sequence number for this pull request's check results.
+ * @param summary - Changed check results.
+ * @returns The CI event and its reply destination.
+ */
 export function ciTrigger(
   pr: { number: number; html_url: string; user: { login: string } },
   revision: number,
@@ -188,7 +196,7 @@ export function ciTrigger(
     human: false,
     at: new Date().toISOString(),
     text: summary,
-    channel: githubChannel(pr.number),
+    channel: githubChannel(pr.number, pr.html_url),
     url: pr.html_url,
     meta: { number: pr.number, isPr: true, prAuthor: pr.user.login, ci: true, revision },
   }

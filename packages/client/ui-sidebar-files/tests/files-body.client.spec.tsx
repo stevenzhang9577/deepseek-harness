@@ -322,7 +322,7 @@ describe('FilesBody', () => {
     await act(() => script.watches.ready(ROOT))
     await act(() => script.settle({ ok: true, value: ROOT_LEVEL }))
     await act(() => script.watches.ready(`${ROOT}/src`))
-    expect(script.list).toHaveBeenCalledWith(SESSION, `${ROOT}/src`, expect.any(AbortSignal))
+    expect(script.list).toHaveBeenCalledWith(SESSION, `${ROOT}/src`, expect.any(AbortSignal), ROOT)
   })
 
   it('marks nothing when the page is opened without a directory', async () => {
@@ -487,7 +487,7 @@ describe('FilesBody', () => {
     const { view, script } = mountBody()
     expect(script.list).not.toHaveBeenCalled()
     await act(() => script.watches.ready(ROOT))
-    expect(script.list).toHaveBeenCalledWith(SESSION, ROOT, expect.any(AbortSignal))
+    expect(script.list).toHaveBeenCalledWith(SESSION, ROOT, expect.any(AbortSignal), ROOT)
     expect(view.container.querySelector('[data-files-row="loading"]')).not.toBeNull()
     await act(() => script.settle({ ok: true, value: ROOT_LEVEL }))
     expect(view.container.querySelector('[data-files-state="tree"]')?.getAttribute('data-files-root')).toBe(ROOT)
@@ -571,7 +571,7 @@ describe('FilesBody', () => {
     act(() => { fireEvent.click(dir) })
     expect(script.list).toHaveBeenCalledTimes(1)
     const childStream = await act(() => script.watches.ready(`${ROOT}/src`))
-    expect(script.list).toHaveBeenLastCalledWith(SESSION, `${ROOT}/src`, expect.any(AbortSignal))
+    expect(script.list).toHaveBeenLastCalledWith(SESSION, `${ROOT}/src`, expect.any(AbortSignal), ROOT)
     expect(dir.getAttribute('aria-expanded')).toBe('true')
     await act(() => script.settle({ ok: true, value: { entries: [{ name: 'a.ts', type: 'file' }], truncated: false } }))
     expect(names(view.container)).toContain(`${ROOT}/src/a.ts`)
@@ -668,7 +668,7 @@ describe('FilesBody', () => {
       else tabActions.bindCommands.mock.calls.at(-1)![0].refresh!()
     })
     expect(script.list.mock.calls.slice(2).map(call => call[1])).toEqual([ROOT])
-    expect(script.list).toHaveBeenLastCalledWith(SESSION, ROOT, rootStream.signal)
+    expect(script.list).toHaveBeenLastCalledWith(SESSION, ROOT, rootStream.signal, ROOT)
     // A level listed again keeps its entries, marked as refreshing.
     expect(instance.getSnapshot().byPane[PANE]!.tree!.levels)
       .toEqual({ ...cached.levels, [ROOT]: { ...cached.levels[ROOT], refreshing: true } })

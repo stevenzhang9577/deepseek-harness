@@ -178,8 +178,8 @@ export class GovernedMerge {
   async request(ticketId: string, pullNumber: number, signal?: AbortSignal): Promise<GovernedMergeRecord> {
     if (!this.enabled) throw new Error('Governed merging requires configured GitHub reviewers.')
     if (!Number.isSafeInteger(pullNumber) || pullNumber < 1) throw new Error('Invalid pull request number.')
-    const { authorize, transport } = this.options
-    authorize(ticketId, pullNumber)
+    const { transport } = this.options
+    this.options.authorize(ticketId, pullNumber)
     const repository = repositoryName(transport.repository)
     const pull = await transport.pull(pullNumber, signal)
     signal?.throwIfAborted()
@@ -187,7 +187,7 @@ export class GovernedMerge {
     if (!SHA.test(pull.head)) throw new Error('GitHub did not return a valid pull request commit.')
     const head = pull.head.toLowerCase()
     return this.store.atomic(() => {
-      authorize(ticketId, pullNumber)
+      this.options.authorize(ticketId, pullNumber)
       const existing = this.query(
         'SELECT value FROM governed_merge WHERE repository = ? AND pull_number = ? ORDER BY rowid DESC',
         repository,

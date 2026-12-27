@@ -1,8 +1,8 @@
 /** Context-aware shared UI widgets: page/section headers, timestamps, Markdown rendering, and confirmation actions. */
-import { Fragment, useState, type ReactElement, type ReactNode } from 'react'
+import { useCallback, Fragment, useState, type ReactElement, type ReactNode } from 'react'
 import { IconBranchOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SetupProblem } from '../setup.ts'
-import { Button, Icon, InfoTip, Modal, StateDot, type DotState, type IconName } from './controls.tsx'
+import { Button, Icon, InfoTip, ItemButton, Modal, StateDot, type DotState, type IconName } from './controls.tsx'
 import { inlines, linkify, markdownBlocks, type Inline } from './markdown.ts'
 import { useAction, usePanel, usePanelData } from './provider.tsx'
 import { settingsRoute, type SettingsGroup } from './route.ts'
@@ -29,8 +29,8 @@ export function PanelHeader({ t, current, onChange }: { t: T; current: PanelPage
         {t('title')}
       </h1>
       <nav className="dt-panel-nav" aria-label={t('pagesLabel')}>
-        {destinations.map(([page, label]) => <Button key={page} size="sm" aria-current={page === current ? 'page' : undefined}
-          onClick={() => { onChange(page) }}>{t(label)}</Button>)}
+        {destinations.map(([page, label]) => <ItemButton key={page} size="sm" aria-current={page === current ? 'page' : undefined}
+          item={page} onAction={onChange}>{t(label)}</ItemButton>)}
       </nav>
     </div>
   </header>
@@ -81,11 +81,19 @@ export function KeyValues({ rows }: { rows: [string, ReactNode][] }) {
     style={{ display: 'contents' }}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
 }
 
+function ThreadReference({ id, text }: { id: string; text: string }) {
+  const { call, t } = usePanel()
+  const open = useAction(() => call('POST local/codex/:id/open', { id }))
+  return <button type="button" className="dt-inline-link dt-thread" title={t('local.openCodex')}
+    disabled={open.busy} onClick={() => { void open.run() }}>{text}</button>
+}
+
 function Inlines({ parts }: { parts: Inline[] }) {
   return <>{parts.map((part, index) => part.kind === 'bold' ? <strong key={index}>{part.text}</strong>
     : part.kind === 'code' ? <code key={index} className="dt-code">{part.text}</code>
-      : part.kind === 'link' ? <a key={index} className="dt-inline-link" href={part.url} title={part.url} {...external}>{part.text}</a>
-        : <Fragment key={index}>{part.text}</Fragment>)}</>
+      : part.kind === 'thread' ? <ThreadReference key={`${part.id}:${index}`} id={part.id} text={part.text} />
+        : part.kind === 'link' ? <a key={index} className="dt-inline-link" href={part.url} title={part.url} {...external}>{part.text}</a>
+          : <Fragment key={index}>{part.text}</Fragment>)}</>
 }
 /** Renders a safe Markdown subset (headings, lists, paragraphs, bold, inline code, links) without interpreting raw HTML. */
 export function MarkdownLite({ text }: { text: string }) {
@@ -105,9 +113,10 @@ function MoreToggle({ open, onToggle }: { open: boolean; onToggle: () => void })
 export function ClampText({ text }: { text: string }) {
   const [open, setOpen] = useState(false)
   const long = text.length > 480 || text.split('\n').length > 8
+  const toggleOpen = useCallback(() => { setOpen(!open) }, [open])
   return <>
     <div className={long && !open ? 'dt-event-text dt-clamp-8' : 'dt-event-text'}><Inlines parts={linkify(text)} /></div>
-    {long && <MoreToggle open={open} onToggle={() => setOpen(!open)} />}
+    {long && <MoreToggle open={open} onToggle={toggleOpen} />}
   </>
 }
 
@@ -122,21 +131,27 @@ export function ConfirmButton({ label, title, message, onConfirm, variant = 'gho
   const { t } = usePanel()
   const [open, setOpen] = useState(false)
   const confirm = useAction(onConfirm)
+  const openDialog = useCallback(() => { setOpen(true) }, [])
+  const closeDialog = useCallback(() => { setOpen(false) }, [])
+  const confirmAction = useCallback(() => { void confirm.run().then((done) => { if (done) setOpen(false) }) }, [confirm])
   return <>
-    <Button variant={variant} size="sm" icon={icon && <Icon name={icon} size={14} />} onClick={() => setOpen(true)}>{label}</Button>
-    <Modal open={open} onClose={() => setOpen(false)} title={title} closeLabel={t('close')} description={message}
+    <Button variant={variant} size="sm" icon={icon && <Icon name={icon} size={14} />} onClick={openDialog}>{label}</Button>
+    <Modal open={open} onClose={closeDialog} title={title} closeLabel={t('close')} description={message}
       footer={<>
-        <Button variant="ghost" onClick={() => setOpen(false)}>{t('cancel')}</Button>
+        <Button variant="ghost" onClick={closeDialog}>{t('cancel')}</Button>
         <Button variant="primary" disabled={confirm.busy}
-          onClick={() => { void confirm.run().then((done) => { if (done) setOpen(false) }) }}>{t('confirm')}</Button>
+          onClick={confirmAction}>{t('confirm')}</Button>
       </>} />
   </>
 }
 export function SessionButton({ sessionId, label,
   variant = 'ghost' }: { sessionId: string; label?: string; variant?: 'ghost' | 'outline' }) {
   const { t, openSession, notify } = usePanel()
+  const openLinkedSession = useCallback(() => {
+    openSession(sessionId).catch((error: unknown) => { notify(errorText(error)) })
+  }, [openSession, sessionId, notify])
   return <Button variant={variant} size="sm" icon={<Icon name="session" size={14} />}
-    onClick={() => { openSession(sessionId).catch(error => notify(errorText(error))) }}>{label ?? t('openSession')}</Button>
+    onClick={openLinkedSession}>{label ?? t('openSession')}</Button>
 }
 export function ExternalLink({ href, children, icon = 'external' }: { href: string; children: ReactNode; icon?: IconName }) {
   return <a className="dt-inline-link dt-icon-link" href={href} {...external}><Icon name={icon} size={13} />{children}</a>
@@ -161,10 +176,11 @@ export function LoadMore({ onMore }: { onMore: () => void }) {
 
 export function StatusHead({ hint, settings }: { hint: string; settings?: SettingsGroup }) {
   const { t, navigate } = usePanel()
+  const openSettings = useCallback(() => { if (settings) navigate(settingsRoute(settings)) }, [navigate, settings])
   return <div className="dt-status-head">
     <h2 className="dt-status-title">{t('statusTitle')}<InfoTip text={hint} /></h2>
     {settings && <Button variant="ghost" size="sm" icon={<Icon name="settings" />}
-      onClick={() => navigate(settingsRoute(settings))}>{t('tab.settings')}</Button>}
+      onClick={openSettings}>{t('tab.settings')}</Button>}
   </div>
 }
 export function PageHead({ title, children }: { title: ReactNode; children?: ReactNode }) {
@@ -178,8 +194,9 @@ export function PageHead({ title, children }: { title: ReactNode; children?: Rea
 export function CheckSetupButton() {
   const { t, call, notify, restart } = usePanel()
   const { running } = usePanelData()
-  const check = async () => { await call('POST setup/check'); notify(t('setupChecking')); restart() }
+  const check = useCallback(async () => { await call('POST setup/check'); notify(t('setupChecking')); restart() }, [call, notify, t, restart])
   const action = useAction(check)
+  const checkSetup = useCallback(() => { void action.run() }, [action])
   if (running > 0) {
     const message = t('setupCheckInterrupts', { count: running })
     return <ConfirmButton variant="outline" icon="refresh" label={t('setupCheck')} title={t('setupCheck')} message={message}
@@ -187,5 +204,5 @@ export function CheckSetupButton() {
   }
   const icon = <Icon name="refresh" size={14} />
   return <Button variant="outline" size="sm" icon={icon} disabled={action.busy}
-    onClick={() => { void action.run() }}>{t('setupCheck')}</Button>
+    onClick={checkSetup}>{t('setupCheck')}</Button>
 }

@@ -2,7 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { HarnessError, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { RoleModel } from '../policy.ts'
 
 /** Resolve a configured route through the live provider; catalog membership is not a restriction. */
@@ -21,9 +21,16 @@ export async function resolveRoleModel(ctx: Context, model: RoleModel): Promise<
 
 /** Seed a role's configured model onto a brand-new session before its first request, leaving later manual or durable selections intact. */
 export async function initializeRoleModel(ctx: Context, agent: Agent, model: RoleModel | null): Promise<void> {
-  const hasSelection = () => agent.session.requestHeader() !== undefined
-    || agent.session.snapshotEvents().some(event => event.type === 'model/selection')
-  if (model === null || hasSelection()) return
+  if (model === null) return
+  const hasSelection = () => {
+    if (agent.session.requestHeader() !== undefined) return true
+    const snapshot = ctx.get('sessionProjections')?.getProjections(agent.session, ['modelSelection'])
+    if (!snapshot?.values.modelSelection || 'error' in snapshot) {
+      throw new HarnessError('Cannot read the Session model selection', 'MODEL_SELECTION_UNAVAILABLE', { cause: snapshot?.error })
+    }
+    return snapshot.values.modelSelection.next !== null
+  }
+  if (hasSelection()) return
   const selected = await resolveRoleModel(ctx, model)
   if (hasSelection()) return
   agent.model.select(selected)

@@ -1,11 +1,11 @@
 /** Eval status view (Decision log) and Eval settings group (Policy rules, per-Source admission, and assessor settings). */
-import { useState } from 'react'
+import { useCallback, type ChangeEvent, type ComponentProps, useState } from 'react'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { ADMISSION_DEFAULTS, ADMISSION_OPTIONS, type Admission, type AdmissionCell } from '../admission.ts'
 import type { AdmissionRowView } from '../sources/kind.ts'
 import { LIMITS } from '../limits.ts'
 import { DECISION_FILTERS, DECISION_KINDS, usePoll, type DecisionFilter, type Settings, type SourceView } from './api.ts'
-import { Button, DisclosureRow, Icon, InfoTip, Input, Pill, SegmentedControl, Switch } from './controls.tsx'
+import { Button, DisclosureRow, FilterPill, Icon, InfoTip, Input, Pill, SegmentedControl, Switch } from './controls.tsx'
 import { SaveBar } from './draft.tsx'
 import { useAction, usePanel } from './provider.tsx'
 import { DecisionLine } from './rows.tsx'
@@ -18,24 +18,28 @@ export function EvalStatus({ filter, window, paused }: { filter: DecisionFilter;
   const [limit, setLimit] = useState(30)
   const { data, error } = usePoll(() => call('GET decisions', { query: { limit, kind: DECISION_KINDS[filter],
     ...window ? { window } : {} } }), [filter, limit, window])
-  const show = (key: DecisionFilter, last24h: boolean) => navigate({ page: 'eval', query: { ...key === 'work' ? {} : { filter: key },
-    ...last24h ? { window: '24h' } : {} } }, true)
+  const show = useCallback((key: DecisionFilter, last24h: boolean) => {
+    navigate({ page: 'eval', query: { ...key === 'work' ? {} : { filter: key }, ...last24h ? { window: '24h' } : {} } }, true)
+  }, [navigate])
+  const selectFilter = useCallback((key: DecisionFilter) => { setLimit(30); show(key, !!window) }, [show, window])
+  const clearWindow = useCallback(() => { show(filter, false) }, [show, filter])
+  const showMore = useCallback(() => { setLimit(limit + 30) }, [limit])
   return <>
     <StatusHead hint={t('evalStatusIntro')} settings="eval" />
     {paused && <p className="dt-banner">
       {t('evalRecordsPaused')} <button type="button" className="dt-textlink"
-        onClick={() => navigate({ page: 'execution' })}>{t('resumeWhere')}</button>
+        onClick={() => { navigate({ page: 'execution' }) }}>{t('resumeWhere')}</button>
     </p>}
     <div className="dt-filters">
-      {DECISION_FILTERS.map(key => <Pill key={key} active={filter === key} onClick={() => { setLimit(30); show(key, !!window) }}>
+      {DECISION_FILTERS.map(key => <FilterPill key={key} value={key} active={filter === key} onSelect={selectFilter}>
         {t(`decisionFilter.${key}`)}
-      </Pill>)}
-      {window && <><span className="dt-filter-gap" /><Pill active onClick={() => show(filter, false)}>{t('lastDayOnly')}</Pill></>}
+      </FilterPill>)}
+      {window && <><span className="dt-filter-gap" /><Pill active onClick={clearWindow}>{t('lastDayOnly')}</Pill></>}
     </div>
     <LoadState error={error} loading={!data} />
     {data && (data.items.length ? <ul className="dt-list">{data.items.map(decision => <DecisionLine key={decision.id}
       decision={decision} />)}</ul> : <Hint>{t('none')}</Hint>)}
-    {data?.next_offset != null && <LoadMore onMore={() => setLimit(limit + 30)} />}
+    {data?.next_offset != null && <LoadMore onMore={showMore} />}
   </>
 }
 
@@ -43,32 +47,38 @@ type Rule = Settings['policy']['rules'][number]
 function RuleRow({ rule, expanded, onToggle, onChange, onDuplicate, onRemove }: {
   rule: Rule
   expanded: boolean
-  onToggle: () => void
+  onToggle: (id: string) => void
   onChange: (rule: Rule) => void
-  onDuplicate: () => void
-  onRemove: () => void
+  onDuplicate: (rule: Rule) => void
+  onRemove: (id: string) => void
 }) {
   const { t } = usePanel()
   const name = rule.name.trim() || t('newRule')
+  const toggle = useCallback(() => { onToggle(rule.id) }, [onToggle, rule.id])
+  const duplicate = useCallback(() => { onDuplicate(rule) }, [onDuplicate, rule])
+  const remove = useCallback(() => { onRemove(rule.id) }, [onRemove, rule.id])
+  const changeName = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    onChange({ ...rule, name: event.target.value })
+  }, [onChange, rule])
+  const changeEnabled = useCallback((enabled: boolean) => { onChange({ ...rule, enabled }) }, [onChange, rule])
   return <li className="dt-rule">
     <DisclosureRow icon={<span className="dt-rule-dot" data-enabled={rule.enabled
-      || undefined} />} title={name} open={expanded} onToggle={onToggle}
+      || undefined} />} title={name} open={expanded} onToggle={toggle}
     collapsedContent={<span className="dt-rule-preview">{rule.instruction}</span>}>
       <div className="dt-rule-body">
-        <Field label={t('ruleName')}><Input value={rule.name} required maxLength={LIMITS.ruleName} onChange={event => onChange({ ...rule,
-          name: event.target.value })} /></Field>
+        <Field label={t('ruleName')}><Input value={rule.name} required maxLength={LIMITS.ruleName} onChange={changeName} /></Field>
         <Field label={t('ruleInstruction')}>
           <textarea className="dt-textarea" rows={4} required maxLength={LIMITS.ruleInstruction} value={rule.instruction}
             placeholder={t('ruleInstructionPlaceholder')}
-            onChange={event => onChange({ ...rule, instruction: event.target.value })} />
+            onChange={(event) => { onChange({ ...rule, instruction: event.target.value }) }} />
         </Field>
         <div className="dt-actions">
-          <Button variant="ghost" size="sm" icon={<Icon name="copy" />} onClick={onDuplicate}>{t('duplicate')}</Button>
-          <Button variant="ghost" size="sm" icon={<Icon name="trash" />} onClick={onRemove}>{t('remove')}</Button>
+          <Button variant="ghost" size="sm" icon={<Icon name="copy" />} onClick={duplicate}>{t('duplicate')}</Button>
+          <Button variant="ghost" size="sm" icon={<Icon name="trash" />} onClick={remove}>{t('remove')}</Button>
         </div>
       </div>
     </DisclosureRow>
-    <Switch className="dt-rule-switch" checked={rule.enabled} onChange={enabled => onChange({ ...rule, enabled })} label={t('ruleEnable',
+    <Switch className="dt-rule-switch" checked={rule.enabled} onChange={changeEnabled} label={t('ruleEnable',
       { name })} />
   </li>
 }
@@ -85,14 +95,19 @@ function SourcePart({ source, part, saved, dirty, onChange, reload }: {
   const { t, call, notify } = usePanel()
   const policy = source.policy
   const run = useAction(() => call('POST policy-sync/:id', { id: source.id }), { reload })
+  const changeAdmission = useCallback<NonNullable<ComponentProps<typeof AdmissionTable>['onChange']>>((admission) => { onChange({ ...part, admission }) }, [onChange, part])
+  // Syncing saves the Policy block, so require unsaved edits to be saved or discarded first.
+  const syncNow = useCallback(() => {
+    if (dirty) notify(t('syncNeedsSave'))
+    else void run.run()
+  }, [dirty, notify, t, run])
+  const changeField = useCallback((key: string, next: unknown) => { onChange({ ...part, [key]: next }) }, [onChange, part])
   if (policy === undefined) return null
   const sync = policy.sync
-  // Syncing saves the Policy block, so require unsaved edits to be saved or discarded first.
-  const syncNow = () => { if (dirty) notify(t('syncNeedsSave')); else void run.run() }
   return <div className="dt-part">
     {policy.fields.map(field => <SourceField key={field.key} field={field} value={part[field.key]} saved={saved[field.key]} fact={undefined}
       labels={source.labels}
-      onChange={next => onChange({ ...part, [field.key]: next })} />)}
+      onChange={changeField} />)}
     {sync && <div className="dt-row-buttons">
       <Button variant="outline" size="sm" icon={<Icon name="refresh" />} disabled={run.busy || !sync.ready} onClick={syncNow}>{localized(t,
         sync.label)}</Button>
@@ -101,7 +116,7 @@ function SourcePart({ source, part, saved, dirty, onChange, reload }: {
     </div>}
     {policy.rows ? <AdmissionTable rows={policy.rows} labels={source.labels} table={(part.admission ?? {}) as AdmissionTable}
       explicit={localized(t, policy.explicit)}
-      onChange={admission => onChange({ ...part, admission })} />
+      onChange={changeAdmission} />
       : <div className="dt-field"><span className="dt-field-head">{t('explicitRequest')}</span><span>{localized(t,
         policy.explicit)}</span></div>}
   </div>
@@ -119,13 +134,13 @@ function AdmissionTable({ rows, labels, table, explicit, onChange }: {
 }) {
   const { t } = usePanel()
   const name = (row: AdmissionRowView) => labels[row.id] ?? localized(t, row.label)
-  const set = (row: string, cell: AdmissionCell, value: Admission) => onChange({ ...table, [row]: { ...table[row], [cell]: value } })
+  const set = (row: string, cell: AdmissionCell, value: Admission) => { onChange({ ...table, [row]: { ...table[row], [cell]: value } }) }
   const select = (row: AdmissionRowView, cell: AdmissionCell) => {
     const value = table[row.id]?.[cell] ?? ADMISSION_DEFAULTS[cell]
     // Reserve a fixed-width slot for the warning icon so selecting a value never shifts column widths.
     return <td key={cell}><span className="dt-admission-cell">
-      <select className="dt-select" aria-label={`${name(row)} · ${t(`admissionCell.${cell}`)}`} value={value} onChange={event => set(row.id,
-        cell, event.target.value as Admission)}>
+      <select className="dt-select" aria-label={`${name(row)} · ${t(`admissionCell.${cell}`)}`} value={value} onChange={(event) => { set(row.id,
+        cell, event.target.value as Admission) }}>
         {ADMISSION_OPTIONS[cell].map(option => <option key={option} value={option}>{t(`admissionValue.${option}`)}</option>)}
       </select>
       <span className="dt-admission-slot">{cell === 'unlistedAddressed' && value === 'explicit' && <InfoTip
@@ -158,19 +173,38 @@ function PolicyBlock() {
   const parts = sources.filter(source => source.installed && source.policy)
   const [tab, setTab] = useState<string>()
   const current = parts.find(source => source.id === tab) ?? parts[0]
-  const edit = (next: Partial<typeof policy>) => draft.edit({ ...policy, ...next })
-  const toggle = (id: string) => { const next = new Set(expanded); if (next.has(id)) next.delete(id); else next.add(id); setExpanded(next) }
-  const insert = (rule: Rule, at: number) => {
+  const edit = useCallback((next: Partial<typeof policy>) => { draft.edit({ ...policy, ...next }) }, [draft.edit, policy])
+  const toggle = useCallback((id: string) => {
+    setExpanded((current) => {
+      const next = new Set(current)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  }, [])
+  const insert = useCallback((rule: Rule, at: number) => {
     setExpanded(new Set([...expanded, rule.id]))
     edit({ rules: [...policy.rules.slice(0, at), rule, ...policy.rules.slice(at)] })
-  }
+  }, [expanded, edit, policy.rules])
+  const changeRule = useCallback((next: Rule) => {
+    edit({ rules: policy.rules.map(item => item.id === next.id ? next : item) })
+  }, [edit, policy.rules])
+  const duplicateRule = useCallback((rule: Rule) => {
+    const name = `${rule.name}${t('copySuffix')}`.slice(0, LIMITS.ruleName)
+    insert({ ...rule, id: randomUUID(), name }, policy.rules.indexOf(rule) + 1)
+  }, [insert, t, policy.rules])
+  const removeRule = useCallback((id: string) => {
+    edit({ rules: policy.rules.filter(item => item.id !== id) })
+  }, [edit, policy.rules])
   // Expand all rules when native form validation fails inside a collapsed rule.
   const reveal = (target: EventTarget) => { if (target instanceof Element
     && target.closest('.dt-rules')) setExpanded(new Set(policy.rules.map(rule => rule.id))) }
   const part = (id: string) => (policy.sources[id] ?? { allowed: [] }) as Part
-  const add = () => insert({ id: randomUUID(), name: '', enabled: true, instruction: '' }, policy.rules.length)
+  const add = useCallback(() => { insert({ id: randomUUID(), name: '', enabled: true, instruction: '' }, policy.rules.length) }, [insert, policy])
+  const changeSource = useCallback<NonNullable<ComponentProps<typeof SourcePart>['onChange']>>((next) => {
+    if (current) edit({ sources: { ...policy.sources, [current.id]: next as typeof policy.sources[string] } })
+  }, [edit, policy, current])
   return <form className="dt-form dt-block" onSubmit={(event) => { void draft.submit(event) }}
-    onInvalidCapture={event => reveal(event.target)}>
+    onInvalidCapture={(event) => { reveal(event.target) }}>
     <Fields disabled={draft.busy}>
       <h2 className="dt-block-title">{t('term.policy')}<InfoTip text={t('policyIntro')} /></h2>
       <p className="dt-flow">
@@ -179,26 +213,21 @@ function PolicyBlock() {
       </p>
       <Section title={t('rules')} hint={t('rulesHint')} action={<Button variant="ghost" size="sm" icon={<Icon name="plus" />}
         onClick={add}>{t('addRule')}</Button>}>
-        {policy.rules.length ? <ul className="dt-rules">{policy.rules.map((rule, index) => <RuleRow key={rule.id} rule={rule}
-          expanded={expanded.has(rule.id)}
-          onToggle={() => toggle(rule.id)} onChange={next => edit({ rules: policy.rules.map((item, position) => position === index ? next
-            : item) })}
-          onDuplicate={() => insert({ ...rule, id: randomUUID(), name: `${rule.name}${t('copySuffix')}`.slice(0, LIMITS.ruleName) },
-            index + 1)}
-          onRemove={() => edit({ rules: policy.rules.filter((_, position) => position !== index) })} />)}</ul>
+        {policy.rules.length ? <ul className="dt-rules">{policy.rules.map(rule => <RuleRow key={rule.id} rule={rule}
+          expanded={expanded.has(rule.id)} onToggle={toggle} onChange={changeRule}
+          onDuplicate={duplicateRule} onRemove={removeRule} />)}</ul>
           : <Hint>{t('rulesEmpty')}</Hint>}
       </Section>
       {current && <Section title={t('policyPerSource')} hint={t('policyPerSourceHint')}>
         {parts.length > 1 && <div className="dt-subtabs" role="tablist" aria-label={t('policyPerSource')}>
           {parts.map(source => <button key={source.id} type="button" role="tab" aria-selected={source === current} className="dt-subtab"
-            onClick={() => setTab(source.id)}>
+            onClick={() => { setTab(source.id) }}>
             {localized(t, source.title)}
           </button>)}
         </div>}
         <SourcePart key={current.id} source={current} part={part(current.id)}
-          saved={(blocks.policy.value.sources[current.id] ?? {}) as Part} dirty={draft.dirty}
-          reload={reload} onChange={next => edit({ sources: { ...policy.sources,
-            [current.id]: next as typeof policy.sources[string] } })} />
+          saved={(blocks.policy.value.sources[current.id] ?? {})} dirty={draft.dirty}
+          reload={reload} onChange={changeSource} />
       </Section>}
     </Fields>
     <SaveBar {...draft} onDiscard={draft.discard} />
@@ -211,21 +240,24 @@ function EvalBlock() {
   const saved = { ...block.value, timeoutSeconds: String(block.value.timeoutSeconds) }
   const draft = useBlockDraft('eval', saved, block.revision, value => ({ ...value, timeoutSeconds: numberOf(value.timeoutSeconds) }))
   const value = draft.value
-  const edit = (next: Partial<typeof value>) => draft.edit({ ...value, ...next })
+  const edit = useCallback((next: Partial<typeof value>) => { draft.edit({ ...value, ...next }) }, [draft.edit, value])
+  const changeMode = useCallback((mode: Settings['eval']['mode']) => { edit({ mode }) }, [edit])
+  const changeTimeout = useCallback((event: ChangeEvent<HTMLInputElement>) => { edit({ timeoutSeconds: event.target.value }) }, [edit])
+  const changeModel = useCallback<NonNullable<ComponentProps<typeof ModelField>['onChange']>>((model) => { edit({ model }) }, [edit])
   return <form className="dt-form dt-block" onSubmit={(event) => { void draft.submit(event) }}>
     <Fields disabled={draft.busy}>
       <h2 className="dt-block-title">{t('evalSettings')}<InfoTip text={t('evalIntro')} /></h2>
       <Section title={t('acceptMode')} hint={t(`modeOption.${value.mode}`)}>
-        <SegmentedControl className="dt-segmented" label={t('acceptMode')} value={value.mode} onChange={mode => edit({ mode })}
+        <SegmentedControl className="dt-segmented" label={t('acceptMode')} value={value.mode} onChange={changeMode}
           options={(['off', 'observe', 'auto'] as const).map(mode => ({ value: mode, label: valueLabel(t, 'mode', mode),
             title: t(`modeOption.${mode}`) }))} />
       </Section>
       <Field label={t('evalTimeout')} hint={t('evalTimeoutHint')}>
         <Input type="number" min={LIMITS.evalTimeoutSeconds.min} max={LIMITS.evalTimeoutSeconds.max} required value={value.timeoutSeconds}
-          onChange={event => edit({ timeoutSeconds: event.target.value })} />
+          onChange={changeTimeout} />
       </Field>
       <Section title={t('assessorModel')} hint={t('assessorModelHint')}>
-        <ModelField id="dt-eval-model" value={value.model} onChange={model => edit({ model })} />
+        <ModelField id="dt-eval-model" value={value.model} onChange={changeModel} />
       </Section>
     </Fields>
     <SaveBar {...draft} onDiscard={draft.discard} />

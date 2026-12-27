@@ -285,6 +285,181 @@ Host service backing the generated `ctx.remote.directoryPicker` namespace. The s
 
 Source: [`packages/api/workspace-controller/src/directory-picker.ts`](../../packages/api/workspace-controller/src/directory-picker.ts)
 
+<a id="ctxresearchworkspace--researchworkspace"></a>
+
+### `ctx.researchWorkspace` — `ResearchWorkspace`
+
+Owns the library snapshot, paper revisions, researcher decisions and durable job queue.
+
+```ts cordis-catalog
+/**
+ * Enumerate available local Zotero collections.
+ * @param signal - Client cancellation.
+ * @returns collections in the current Zotero library.
+ */
+@Remote async collections(signal: AbortSignal): Promise<ZoteroCollection[]>
+
+/**
+ * Read the last synchronized collection and its reading status.
+ * @returns the library snapshot with current reading indicators.
+ */
+@Remote library(): LibraryView
+
+/**
+ * Replace the selected collection snapshot after a complete, read-only sync.
+ * @param collectionId - collection to synchronize, including descendants.
+ * @returns committed library contents.
+ */
+@Remote async sync(collectionId: CollectionId): Promise<LibraryView>
+
+/**
+ * Open a paper, resolving its current PDF and retaining earlier extracted versions.
+ * @param paperId - Zotero item key in a synchronized collection.
+ * @returns the reading state and a source error when metadata alone is available.
+ */
+@Remote async read(paperId: PaperId): Promise<PaperReading>
+
+/**
+ * Get extracted text for an exact version, including versions replaced in Zotero.
+ * @param paperId - paper identity.
+ * @param versionId - digest of the source document.
+ * @returns the retained page text.
+ */
+@Remote source(paperId: PaperId, versionId: ContentVersionId): PaperContent
+
+/**
+ * Read original PDF bytes when Zotero still serves the referenced version.
+ * @param ref - paper and exact digest of the original.
+ * @param signal - Client cancellation.
+ * @returns the original bytes.
+ */
+@Remote async pdf(ref: { paperId: PaperId; versionId: ContentVersionId }, signal: AbortSignal): Promise<{ data: Uint8Array }>
+
+/**
+ * Set the person's reading marker for this item.
+ * @param paperId - item to mark.
+ * @param read - whether the researcher marked it as read.
+ * @returns the updated list row.
+ */
+@Remote async markRead(paperId: PaperId, read: boolean): Promise<LibraryPaper>
+
+/**
+ * Store the last viewed physical page to resume across Host restarts.
+ * @param input - paper and one-based page.
+ */
+@Remote async position(input: ReadingPosition): Promise<void>
+
+/**
+ * Save a personal paper note and any checked original passage.
+ * @param input - paper, note and optional exact excerpt.
+ * @returns the committed reading state.
+ */
+@Remote async savePaperNote(input: { paperId: PaperId; text: string; evidence?: EvidenceRef; highlight?: boolean }): Promise<PaperReading>
+
+/**
+ * List saved research topics and any evidence that needs review.
+ * @returns saved topics, most recently modified first.
+ */
+@Remote topics(): ResearchTopic[]
+
+/**
+ * Start a research topic with a question.
+ * @param question - the question shown on the topic page.
+ * @returns the saved topic.
+ */
+@Remote async createTopic(question: string): Promise<ResearchTopic>
+
+/**
+ * Save one researcher judgment with an optional excerpt.
+ * @param input - topic, observation and source.
+ * @returns the updated topic.
+ */
+@Remote async addNote(input: { topicId: TopicId; text: string; evidence?: EvidenceRef }): Promise<ResearchTopic>
+
+/**
+ * Edit a researcher judgment while retaining its source.
+ * @param input - topic, note and revised wording.
+ * @returns the updated topic.
+ */
+@Remote async editNote(input: { topicId: TopicId; noteId: NoteId; text: string }): Promise<ResearchTopic>
+
+/**
+ * Search public material for a user-entered query and save labeled results to the topic.
+ * @param input - topic and the text to send to the configured DSH search provider.
+ * @param signal - cancellation for the lookup.
+ * @returns the topic with the recorded search.
+ */
+@Remote async searchRelated(input: { topicId: TopicId; query: string }, signal: AbortSignal): Promise<ResearchTopic>
+
+/**
+ * Add a researcher-proposed candidate for experiment design.
+ * @param input - topic, hypothesis, optional paper selection, and current version.
+ * @returns the topic with a new version including the candidate.
+ */
+@Remote async saveIdea(input: { topicId: TopicId title: string hypothesis: string paperIds: PaperId[] expectedVersion: number }): Promise<ResearchTopic>
+
+/**
+ * Save a manual revision without altering the earlier proposal.
+ * @param input - topic, revised proposal and the version the editor opened.
+ * @returns the updated topic.
+ */
+@Remote async revise(input: { topicId: TopicId; proposal: string; expectedVersion: number }): Promise<ResearchTopic>
+
+/**
+ * Queue single or batch summaries using the model of an explicit live Session.
+ * @param input - selected papers, model session and optional regeneration request.
+ * @returns the committed job that can be reopened.
+ */
+@Remote async summarize(input: SummaryRequest): Promise<ResearchJob>
+
+/**
+ * Queue literature comparison and candidate ideas, or deepen a saved idea into a plan.
+ * @param input - topic, selected papers or current draft, and model session.
+ * @returns A job with fixed input versions, paused for review when a current PDF is unavailable.
+ */
+@Remote async draft(input: DraftRequest): Promise<ResearchJob>
+
+/**
+ * Read a job status, including per-paper results.
+ * @param jobId - durable operation id.
+ * @returns the current job state.
+ */
+@Remote job(jobId: ResearchJobId): ResearchJob
+
+/**
+ * List recent research operations for recovery or review.
+ * @returns All active and resumable jobs plus the latest 40 completed operations, newest first.
+ */
+@Remote jobs(): ResearchJob[]
+
+/**
+ * Pause before the next item begins. The current item may settle.
+ * @param jobId - job to pause.
+ * @returns the committed status.
+ */
+@Remote async pause(jobId: ResearchJobId): Promise<ResearchJob>
+
+/**
+ * Continue paused or interrupted work with the selected Session.
+ * @param jobId - job to continue.
+ * @param sessionId - live Session supplying the model.
+ * @returns the committed queued status.
+ */
+@Remote async resume(jobId: ResearchJobId, sessionId: SessionId): Promise<ResearchJob>
+
+/**
+ * Requeue failed items, retaining successful summaries and skips.
+ * @param jobId - failed job.
+ * @param sessionId - live Session supplying the model.
+ * @returns the committed queued status.
+ */
+@Remote async retry(jobId: ResearchJobId, sessionId: SessionId): Promise<ResearchJob>
+```
+
+Types: [SessionId](core.zh.md)
+
+Source: [`packages/experimental/research-workspace/src/index.ts`](../../packages/experimental/research-workspace/src/index.ts)
+
 <a id="ctxterminalcontroller--terminalcontroller"></a>
 
 ### `ctx.terminalController` — `TerminalController`
@@ -576,11 +751,11 @@ scopeOf(sessionId: SessionId, signal?: AbortSignal): Promise<WorkspaceFileScope 
  * stays inside the registered directory after resolving links. Within the
  * Session's root, listing also follows links reached by child names.
  * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
- * @param path - absolute directory path or a path relative to the Session's root.
+ * @param directory - Selected tree root and path. A plain path uses the Session root or an external attachment.
  * @param signal - caller cancellation.
  * @returns the directory's children in the backend's stable name order, bounded by the entry cap.
  */
-@Remote async list(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): Promise<WorkspaceDirectoryListing>
+@Remote async list(workspaceFileScope: WorkspaceFileScope, directory: string | WorkspaceDirectoryTarget, signal: AbortSignal): Promise<WorkspaceDirectoryListing>
 
 /**
  * Search files and their inferred ancestor directories with packaged ripgrep.
@@ -603,12 +778,12 @@ scopeOf(sessionId: SessionId, signal?: AbortSignal): Promise<WorkspaceFileScope 
  * Watch one file or a directory's direct entries in the Session's filesystem.
  * Files use the backend's read authority; a directory passes the same workspace check as `list`.
  * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
- * @param path - target path; the Host determines its type and applies the workspace check to a directory.
+ * @param directory - Selected root and path, or a plain path for an unscoped file watch.
  * @param signal - generation cancellation.
  * @returns `ready` once the target watch is active, then current metadata for queued and live invalidations.
  * @throws RemoteError when watching is unavailable or the directory fails the workspace check.
  */
-@Remote({ mode: 'stream' }) async *changes(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): AsyncIterable<WorkspaceFileWatchFrame>
+@Remote({ mode: 'stream' }) async *changes(workspaceFileScope: WorkspaceFileScope, directory: string | WorkspaceDirectoryTarget, signal: AbortSignal): AsyncIterable<WorkspaceFileWatchFrame>
 ```
 
 Types: [SessionId](core.zh.md)

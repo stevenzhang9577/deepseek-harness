@@ -10,7 +10,7 @@ import { principalOf, Remote, RemoteError, TypertRemoteService } from '@deepseek
 import type {} from '@deepseek-ai/dsh-web'
 import Schema from '@deepseek-ai/schemastery'
 import { ResearchError } from './error.ts'
-import { draftResearch, summarize } from './generate.ts'
+import { draftResearch, revisedEvidence, summarize } from './generate.ts'
 import { ZoteroSource } from './literature.ts'
 import { searchRelatedWork } from './related-work.ts'
 import { createResearchCompleter } from './research-llm.ts'
@@ -18,23 +18,36 @@ import { researchStore, type PaperState, type StoredJob, type StoredTopic } from
 import type {
   CollectionId, ContentVersionId, DraftRequest, EvidenceRef, LibraryPaper, LibraryView, NoteId, Paper, PaperContent, PaperId,
   PaperReading, PaperSummary, ReadingPosition, ResearchJob, ResearchJobId, ResearchNote, ResearchTopic,
-  SummaryId, SummaryRequest, TopicId, ZoteroCollection,
+  ResearchSource, SummaryId, SummaryRequest, TopicId, ZoteroCollection,
 } from './types.ts'
 
 /** Installation limits for PDF input, generation and batch size. */
 export interface Config {
+  /** Timeout in milliseconds for one Zotero request. */
   requestTimeoutMs: number
+  /** Maximum size of a single PDF attachment in bytes. */
   maxPdfBytes: number
+  /** Maximum number of pages accepted from one PDF. */
   maxPdfPages: number
+  /** Maximum extracted text length per paper. */
   maxExtractedChars: number
+  /** Maximum entries to collect across pages of one Zotero listing. */
   maxListEntries: number
+  /** Maximum number of papers in one summary job. */
   maxBatchPapers: number
+  /** Maximum number of selected papers in a topic draft. */
   maxResearchPapers: number
+  /** Maximum public search results per related work query. */
   maxRelatedWorkResults: number
+  /** Number of recent related work searches retained per topic. */
   maxRelatedWorkSearches: number
+  /** Time budget in milliseconds for an auxiliary model request. */
   timeoutMs: number
+  /** Output token budget requested from the model. */
   maxOutputTokens: number
+  /** Maximum UTF-8 response size in bytes before generation stops. */
   maxResponseBytes: number
+  /** Combined UTF-8 byte budget for instructions and input materials. */
   maxInputBytes: number
 }
 
@@ -61,7 +74,7 @@ function latestVersion(topic: ResearchTopic): number {
 
 function publicJob(job: StoredJob): ResearchJob {
   const { id, kind, status, items, topicId, createdAt } = job
-  return { id, kind, status, items, topicId, createdAt }
+  return { id, kind, status, items, topicId, createdAt, sources: job.sources }
 }
 
 function publicSummary(summary: PaperState['summaries'][number]): PaperSummary {
@@ -405,6 +418,7 @@ export class ResearchWorkspace extends TypertRemoteService {
         comparison: latest?.comparison ?? [], proposal: latest?.proposal ?? '',
         proposalEvidence: latest?.proposalEvidence ?? [], openQuestions: latest?.openQuestions ?? [],
         proposalSections: latest?.proposalSections, selectedIdea: latest?.selectedIdea,
+        draftEvidence: latest?.draftEvidence, sources: latest?.sources,
         relatedWork: latest?.relatedWork, notes: latest?.notes ?? value.notes,
         version: latestVersion(value) + 1, createdAt, kind: 'edited' as const,
         ideas: [...latest?.ideas ?? [], idea], paperIds: sourceIds,
@@ -439,7 +453,7 @@ export class ResearchWorkspace extends TypertRemoteService {
       return {
         ...value,
         versions: [...value.versions, {
-          ...record, version: previous.version + 1, proposal, proposalSections, createdAt, kind: 'edited',
+          ...record, ...revisedEvidence(previous, proposalSections), version: previous.version + 1, proposal, proposalSections, createdAt, kind: 'edited',
         }],
         updatedAt: createdAt,
       }
@@ -467,7 +481,7 @@ export class ResearchWorkspace extends TypertRemoteService {
   /**
    * Queue literature comparison and candidate ideas, or deepen a saved idea into a plan.
    * @param input - topic, selected papers or current draft, and model session.
-   * @returns a job linked to the topic.
+   * @returns A job with fixed input versions, paused for review when a current PDF is unavailable.
    */
   @Remote
   async draft(input: DraftRequest): Promise<ResearchJob> {
@@ -484,8 +498,11 @@ export class ResearchWorkspace extends TypertRemoteService {
       ? []
       : await this.capturePapers(ids, this.config.maxResearchPapers)
     await this.admitSession(input.sessionId)
+    const sources = await this.draftSources(papers)
+    this.assertVersion(this.requireTopic(input.topicId), input.expectedVersion)
     return this.enqueue({
-      id: brandString<ResearchJobId>(randomUUID()), kind: 'research', status: 'queued',
+      id: brandString<ResearchJobId>(randomUUID()), kind: 'research', sources,
+      status: sources.every(source => source.kind === 'current') ? 'queued' : 'paused',
       sessionId: input.sessionId, topicId: topic.id, createdAt: new Date().toISOString(), paperIds: papers.map(paper => paper.id),
       inputNotes: topic.notes, expectedVersion: input.expectedVersion, ideaIndex: input.ideaIndex,
       inputRelatedWork: topic.relatedWork,
@@ -506,13 +523,15 @@ export class ResearchWorkspace extends TypertRemoteService {
 
   /**
    * List recent research operations for recovery or review.
-   * @returns recent operations, newest first.
+   * @returns All active and resumable jobs plus the latest 40 completed operations, newest first.
    */
   @Remote
   jobs(): ResearchJob[] {
     this.owner()
+    let completed = 0
     return Array.from(this.domain.table('jobs').entries(), ([, job]) => publicJob(job))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 40)
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+      .filter(job => job.status !== 'completed' || ++completed <= 40)
   }
 
   /**
@@ -741,6 +760,27 @@ export class ResearchWorkspace extends TypertRemoteService {
     }
   }
 
+  private async draftSources(papers: Paper[]): Promise<ResearchSource[]> {
+    const sources: ResearchSource[] = []
+    for (const { id: paperId, title } of papers) {
+      let content: PaperContent | undefined
+      let cached = false
+      try {
+        content = await this.loadContent(paperId)
+      } catch (error) {
+        if (!(error instanceof ResearchError) || !this.mayUseCachedSource(error)) throw error
+        if (error.code === 'RESEARCH_ZOTERO_UNAVAILABLE') {
+          content = this.cachedContent(paperId)
+          cached = true
+        }
+      }
+      sources.push(content?.pages.some(page => page.text.trim())
+        ? { paperId, title, kind: cached ? 'cached' : 'current', versionId: content.versionId }
+        : { paperId, title, kind: 'missing' })
+    }
+    return sources
+  }
+
   private async enqueue(job: StoredJob): Promise<ResearchJob> {
     await this.domain.table('jobs').put(job.id, job)
     this.kick()
@@ -804,7 +844,13 @@ export class ResearchWorkspace extends TypertRemoteService {
           if (paperId === undefined) throw new Error('Summary job item has no paper identity.')
           status = await this.generateSummary(claimed, paperId)
         } else {
-          await this.generateDraft(claimed)
+          const sources = claimed.sources ?? await this.draftSources(claimed.paperIds.map(id => this.requirePaper(id)))
+          if (!claimed.sources && sources.some(source => source.kind !== 'current')) {
+            await jobs.update(claimed.id, value => ({ ...value, sources, status: 'paused',
+              items: value.items.map(item => ({ ...item, status: 'queued' as const })) }))
+            continue
+          }
+          await this.generateDraft(claimed, sources)
         }
       } catch (error) {
         if (signal.aborted) return
@@ -844,7 +890,7 @@ export class ResearchWorkspace extends TypertRemoteService {
     return 'completed'
   }
 
-  private async generateDraft(job: StoredJob): Promise<void> {
+  private async generateDraft(job: StoredJob, sources: ResearchSource[]): Promise<void> {
     if (!job.topicId) throw new Error('Research job has no topic identity.')
     const topic = this.requireTopic(job.topicId)
     if (topic.versions.some(version => version.jobId === job.id)) return
@@ -852,23 +898,13 @@ export class ResearchWorkspace extends TypertRemoteService {
     const previous = topic.versions.at(-1)
     const idea = job.ideaIndex === undefined ? undefined : previous?.ideas[job.ideaIndex]
     const papers = job.paperIds.map(id => this.requirePaper(id))
-    const contents: PaperContent[] = []
-    for (const paper of papers) {
-      const content = await this.generationSource(paper.id)
-      if (content) contents.push(content)
-    }
-    if (idea) {
-      for (const ref of idea.evidence) {
-        if (!contents.some(content => content.paperId === ref.paperId && content.versionId === ref.versionId)) {
-          contents.push(this.requireContent(ref.paperId, ref.versionId))
-        }
-      }
-    }
+    const contents = sources.flatMap(source => source.versionId && (source.kind === 'current' || source.kind === 'cached')
+      ? [this.requireContent(source.paperId, source.versionId)] : [])
     const notes = job.inputNotes ?? []
     const complete = createResearchCompleter(this.ctx, this.session(job.sessionId), this.config)
     const relatedWork = job.inputRelatedWork
     const draft = await draftResearch(
-      { question: topic.question, papers, contents, notes, idea, relatedWork }, complete, this.lifetime.signal,
+      { question: topic.question, papers, contents, sources, notes, idea, relatedWork }, complete, this.lifetime.signal,
     )
     this.lifetime.signal.throwIfAborted()
     await this.domain.table('topics').update(topic.id, (value) => {

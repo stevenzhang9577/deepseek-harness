@@ -84,6 +84,10 @@ for await (const line of createInterface({ input: process.stdin })) {
         const chat = page.getByRole('region', { name: 'Local chat' })
         const tasks = page.getByRole('region', { name: 'Local tasks' })
         const compose = chat.getByRole('textbox')
+        await compose.fill('Unsent supervisor draft')
+        await page.getByRole('button', { name: 'Workbench', exact: true }).click()
+        await page.getByRole('button', { name: 'Local chat', exact: true }).click()
+        expect(await compose.inputValue()).toBe('Unsent supervisor draft')
         const [chatText] = fixtureUserPrompts(await readFile(replayFixture, 'utf8'))
         if (!chatText) throw new Error('Missing the replay prompt')
         await compose.fill(chatText)
@@ -127,6 +131,12 @@ for await (const line of createInterface({ input: process.stdin })) {
         await tasks.getByText(nativeReply, { exact: true }).waitFor()
         await linked.getByText(nativeReply, { exact: true }).waitFor()
         await linked.getByRole('button', { name: 'Continue this session' }).waitFor()
+        const original = linked.getByRole('button', { name: 'View original Codex session' })
+        const details = linked.getByText('Task details and full output', { exact: true })
+        expect(await original.count()).toBe(0)
+        await details.click()
+        await original.waitFor()
+        await details.click()
         const observed = (await readFile(operations, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { method: string })
         const starts = observed.filter(item => item.method === 'turn/start')
         const followups = observed.filter(item => item.method === 'turn/steer')
@@ -145,7 +155,27 @@ for await (const line of createInterface({ input: process.stdin })) {
         const desktop = page.viewportSize()
         const shots = process.env.DSH_SUPERAGENT_SCREENSHOT_DIR
         if (shots) await page.screenshot({ path: join(shots, 'workbench-wide.png'), animations: 'disabled' })
+        await page.setViewportSize({ width: 1280, height: 662 })
+        await compose.focus()
+        for (const control of [compose, chat.getByRole('button', { name: 'Send', exact: true }), chat.getByRole('heading', { name: 'Local chat' })]) {
+          expect(await control.evaluate((element) => {
+            const rect = element.getBoundingClientRect()
+            return rect.top >= 0 && rect.bottom <= innerHeight
+          })).toBe(true)
+        }
+        if (shots) await page.screenshot({ path: join(shots, 'workbench-short.png'), animations: 'disabled' })
         await page.setViewportSize({ width: 390, height: 844 })
+        const touch = await page.context().newCDPSession(page)
+        await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
+        expect(await compose.evaluate(element => getComputedStyle(element).fontSize)).toBe('16px')
+        expect(await chat.getByRole('combobox').evaluate(element => getComputedStyle(element).fontSize)).toBe('16px')
+        for (const control of [compose, chat.getByRole('button', { name: 'Send', exact: true })]) {
+          expect(await control.evaluate((element) => {
+            const rect = element.getBoundingClientRect()
+            const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+            return rect.bottom <= innerHeight && element.contains(hit)
+          })).toBe(true)
+        }
         const layout = page.locator('.dt-local-layout')
         for (const scheme of ['light', 'dark'] as const) {
           await page.emulateMedia({ colorScheme: scheme })
@@ -155,12 +185,15 @@ for await (const line of createInterface({ input: process.stdin })) {
           }))).toEqual({ columns: 1, overflow: false })
           if (shots) await page.screenshot({ path: join(shots, `workbench-390-${scheme}.png`), animations: 'disabled' })
         }
+        await touch.detach()
         if (desktop) await page.setViewportSize(desktop)
         await page.reload()
         await page.getByRole('button', { name: 'Superagent', exact: true }).click()
         await page.getByRole('button', { name: 'Local chat', exact: true }).click()
         await tasks.getByText(nativeReply, { exact: true }).waitFor()
         await linked.getByText(nativeReply, { exact: true }).waitFor()
+        await expect.poll(() => chat.getByRole('log').evaluate(element =>
+          element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThan(2)
       } finally {
         await browser.close()
       }

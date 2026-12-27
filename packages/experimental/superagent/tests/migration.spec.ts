@@ -1,3 +1,4 @@
+import { matching } from './fixtures/matching.ts'
 import { requireValue } from '../src/core/errors.ts'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -368,9 +369,9 @@ it('writes a schema 10 database in its current shape once, so nothing reads an o
   expect(migrated.inputs[0]).toMatchObject({
     id: 'i1',
     kind: 'text',
-    text: expect.stringContaining('"resumed":true'),
+    text: matching.stringContaining('"resumed":true'),
   })
-  expect(migrated.inputs[0]).not.toMatchObject({ text: expect.stringContaining('reopen') })
+  expect(migrated.inputs[0]).not.toMatchObject({ text: matching.stringContaining('reopen') })
   expect(migrated.inputs[1]).toEqual({ id: 'i2', kind: 'reopen', decisionId: 'd0', at: '0' })
   expect(migrated.inputs.slice(2)).toEqual([
     { id: 'i3', kind: 'trigger', triggerId: 'trig-2', at: '4', human: true },
@@ -1010,7 +1011,7 @@ it("writes the Sources' records in their current shape once, so no Source conver
   const effects = store.db
     .prepare("SELECT key, value FROM effect WHERE kind = 'assessment'")
     .all()
-    .map(row => [row.key, JSON.parse(String(row.value))])
+    .map((row): [string, unknown] => [String(row.key), JSON.parse(String(row.value))])
   expect(effects).toEqual([['e1', { triggerId: 'issue' }]])
   store.close()
 })
@@ -1338,7 +1339,7 @@ it('delivers the candidate of an Eval in progress at the upgrade again, so its d
   const effects = store.db
     .prepare("SELECT key, value FROM effect WHERE kind = 'assessment'")
     .all()
-    .map(row => [row.key, JSON.parse(String(row.value))])
+    .map((row): [string, unknown] => [String(row.key), JSON.parse(String(row.value))])
   expect(effects).toEqual([['e9', { triggerId: 'issue-9' }]])
   store.close()
 })

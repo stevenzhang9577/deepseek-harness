@@ -63,7 +63,7 @@ export class AgentDelivery {
         }
         offset += events.length
       }
-    })().catch((error) => {
+    })().catch((error: unknown) => {
       state.loaded = undefined
       throw error
     })

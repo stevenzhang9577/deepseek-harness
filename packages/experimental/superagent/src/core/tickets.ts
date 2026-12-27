@@ -481,6 +481,7 @@ export class Tickets extends EnginePart {
     ticket.ended = { at, by, outcome, ...why }
     ticket.undelivered = []
     ticket.updatedAt = this.now()
+    if (ticket.attention && outcome === 'stopped') this.replies.withdrawAttention(ticket.attention.id)
     delete ticket.attention
     delete ticket.delivery
     // The Assignments the end stops end with it; the ticket's end says why.

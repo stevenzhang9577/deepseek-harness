@@ -148,8 +148,7 @@ export const feishuKind: SourceKind<FeishuConfig> = {
   // A reply goes only to a chat the Source still receives.
   channel: {
     allowed: (address, config) =>
-      requireValue(feishuKind.scope).bind(feishuKind)({ meta: { chatId: address.chatId ?? '', direct: address.direct === 'true' } }, config)
-        .listened,
+      requireValue(feishuKind.scope?.({ meta: { chatId: address.chatId ?? '', direct: address.direct === 'true' } }, config)).listened,
     send: sendFeishu,
     link: feishuLink,
   },
@@ -316,7 +315,7 @@ export const feishuKind: SourceKind<FeishuConfig> = {
     ],
     values: ({ deployment, trigger }) => ({
       DSH_SUPERAGENT_FEISHU_BOT: deployment.feishu ? deployment.feishu.name || deployment.feishu.botId : '',
-      DSH_SUPERAGENT_FEISHU_CHAT: trigger?.source === SOURCE ? String(trigger.meta.chatId ?? '') : '',
+      DSH_SUPERAGENT_FEISHU_CHAT: trigger?.source === SOURCE && typeof trigger.meta.chatId === 'string' ? trigger.meta.chatId : '',
     }),
   },
   facts: (deployment): Record<string, Localized | string> =>

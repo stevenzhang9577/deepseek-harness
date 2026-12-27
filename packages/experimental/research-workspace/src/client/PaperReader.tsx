@@ -1,9 +1,10 @@
 /** Read the paper, inspect summary evidence, and save observations without leaving the page. */
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Button, FileTypeIcon, IconChevronLeftOutlineRegular, SegmentedTabs, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { EvidenceRef, LibraryPaper, PaperContent, PaperReading, ResearchTopic, SummaryId, TopicId } from '../types.ts'
 import { MAX_QUOTE } from './citation.ts'
+import { ItemButton } from './ItemButton.tsx'
 import type { ResearchT } from './locales.ts'
 import { ExtractedPage, PageControls, PdfView } from './SourceView.tsx'
 import type { ReadingLocation, ResearchActions } from './view-types.ts'
@@ -92,18 +93,18 @@ export function PaperReader({
     return () => { active = false }
   }, [api, historicalVersion, paperId, attempt])
 
-  const goPage = (page: number): void => {
+  const goPage = useCallback((page: number): void => {
     setSelection(undefined)
     if (reveal !== undefined && historicalVersion !== undefined) onPage({ paperId, page, evidence: reveal })
     else onPage({ paperId, page })
-  }
-  const openRef = (evidence: EvidenceRef): void => {
+  }, [reveal, historicalVersion, onPage, paperId])
+  const openRef = useCallback((evidence: EvidenceRef): void => {
     setSelection(undefined)
     setSourceMode('text')
     if (evidence.versionId !== reveal?.versionId) setHistorical({ phase: 'loading' })
     onPage({ paperId: evidence.paperId, page: evidence.page, evidence })
-  }
-  const pickQuote = (quote: string): void => {
+  }, [onPage, reveal?.versionId])
+  const pickQuote = useCallback((quote: string): void => {
     if (content === undefined) return
     if (quote.length > MAX_QUOTE) {
       setSelection(undefined)
@@ -112,7 +113,7 @@ export function PaperReader({
     }
     setSelection({ paperId, versionId: content.versionId, page: pageNumber, quote })
     setFeedback(undefined)
-  }
+  }, [content, t, paperId, pageNumber])
   const savePaper = async (text: string, highlight = false): Promise<void> => {
     setPending(true)
     setFeedback(undefined)
@@ -171,6 +172,18 @@ export function PaperReader({
     }
   }
 
+  const retryPaper = useCallback(() => { setState({ phase: 'loading' }); setAttempt(attempt + 1) }, [attempt])
+  const changeReadStatus = useCallback(() => { void toggleRead() }, [toggleRead])
+  const toggleSource = useCallback(() => { setSourceMode(sourceMode === 'pdf' ? 'text' : 'pdf') }, [sourceMode])
+  const showCurrentSource = useCallback(() => { setSourceMode('text'); onPage({ paperId, page: 1 }) }, [onPage, paperId])
+  const retryHistory = useCallback(() => { setHistorical({ phase: 'loading' }); setAttempt(attempt + 1) }, [attempt])
+  const highlightSelection = useCallback(() => { if (selection) void savePaper(selection.quote, true) }, [savePaper, selection])
+  const discussSelection = useCallback(() => { void discuss() }, [discuss])
+  const saveToTopic = useCallback(() => { setNoteAction('topic') }, [])
+  const cancelSelection = useCallback(() => { setSelection(undefined) }, [])
+  const addNote = useCallback(() => { setNoteAction('note') }, [])
+  const cancelNote = useCallback(() => { setNoteAction(undefined) }, [])
+  const requestSummary = useCallback(() => { onSummary(summary !== undefined) }, [onSummary, summary])
   return <div className={css.content} aria-busy={state.phase === 'loading'}>
     <div className={css.breadcrumb}>
       <Button size="sm" icon={<IconChevronLeftOutlineRegular size={16} />} onClick={onBack}>{backLabel ?? t('nav.returnReading')}</Button>
@@ -178,7 +191,7 @@ export function PaperReader({
     {state.phase === 'loading' && <div className={css.center} role="status" aria-label={t('common.loading')}><StateDot state="ongoing" size={18} /></div>}
     {state.phase === 'failed' && <div className={css.empty}>
       <p role="alert">{t('failure.paper')}</p>
-      <Button variant="outline" onClick={() => { setState({ phase: 'loading' }); setAttempt(attempt + 1) }}>{t('common.retry')}</Button>
+      <Button variant="outline" onClick={retryPaper}>{t('common.retry')}</Button>
     </div>}
     {reading !== undefined && <>
       <div className={css.headingRow}>
@@ -186,7 +199,7 @@ export function PaperReader({
           <h1>{reading.paper.title}</h1>
           <p className={css.muted}>{[reading.paper.authors.join(', '), reading.paper.year, reading.paper.doi].filter(Boolean).join(' · ')}</p>
         </div>
-        <Button variant="outline" disabled={pending} onClick={() => { void toggleRead() }}>
+        <Button variant="outline" disabled={pending} onClick={changeReadStatus}>
           {t(reading.paper.read === true ? 'reader.markUnread' : 'reader.markRead')}
         </Button>
       </div>
@@ -197,14 +210,14 @@ export function PaperReader({
             {content !== undefined && <div className={css.actions}>
               <PageControls content={content} page={pageNumber} onPage={goPage} t={t} />
               <Button size="sm" variant="outline" icon={sourceMode === 'text' ? <FileTypeIcon kind="pdf" size={14} /> : undefined}
-                onClick={() => { setSourceMode(sourceMode === 'pdf' ? 'text' : 'pdf') }}>
+                onClick={toggleSource}>
                 {t(sourceMode === 'pdf' ? 'reader.text' : 'reader.original')}
               </Button>
             </div>}
           </div>
           {historicalVersion !== undefined && <div className={css.notice}>
             <span>{t('reader.sourceVersion')}</span>
-            <Button size="sm" onClick={() => { setSourceMode('text'); onPage({ paperId, page: 1 }) }}>{t('reader.currentSource')}</Button>
+            <Button size="sm" onClick={showCurrentSource}>{t('reader.currentSource')}</Button>
           </div>}
           {content !== undefined ? sourceMode === 'pdf'
             ? <PdfView paperId={paperId} versionId={content.versionId} readPdf={api.pdf} loadPdfRenderer={api.loadPdfRenderer}
@@ -216,7 +229,7 @@ export function PaperReader({
               ? historical.phase === 'failed'
                 ? <div className={css.empty}>
                   <blockquote>{reveal?.quote}</blockquote><p role="alert">{t('failure.source')}</p>
-                  <Button size="sm" onClick={() => { setHistorical({ phase: 'loading' }); setAttempt(attempt + 1) }}>{t('common.retry')}</Button>
+                  <Button size="sm" onClick={retryHistory}>{t('common.retry')}</Button>
                 </div>
                 : <div className={css.center} role="status" aria-label={t('common.loading')}><StateDot state="ongoing" /></div>
               : <div className={css.pageText}>
@@ -228,13 +241,13 @@ export function PaperReader({
               <p className={css.eyebrow}>{t('reader.selection')}</p>
               <blockquote className={css.selectionQuote}>{selection.quote}</blockquote>
               <div className={css.actions}>
-                <Button size="sm" disabled={pending} onClick={() => { void savePaper(selection.quote, true) }}>{t('reader.highlight')}</Button>
-                <Button size="sm" disabled={pending} onClick={() => { void discuss() }}>{t('reader.ask')}</Button>
-                <Button size="sm" variant="outline" disabled={pending} onClick={() => { setNoteAction('topic') }}>{t('reader.saveTopic')}</Button>
-                <Button size="sm" onClick={() => { setSelection(undefined) }}>{t('common.cancel')}</Button>
+                <Button size="sm" disabled={pending} onClick={highlightSelection}>{t('reader.highlight')}</Button>
+                <Button size="sm" disabled={pending} onClick={discussSelection}>{t('reader.ask')}</Button>
+                <Button size="sm" variant="outline" disabled={pending} onClick={saveToTopic}>{t('reader.saveTopic')}</Button>
+                <Button size="sm" onClick={cancelSelection}>{t('common.cancel')}</Button>
               </div>
             </> : content !== undefined && sourceMode === 'text' && <p className={css.muted}>{t('reader.quoteMissing')}</p>}
-            <Button size="sm" onClick={() => { setNoteAction('note') }}>{t('reader.addNote')}</Button>
+            <Button size="sm" onClick={addNote}>{t('reader.addNote')}</Button>
             {noteAction !== undefined && <form className={css.editor} onSubmit={(event) => {
               event.preventDefault()
               if (noteAction === 'topic') void saveTopic()
@@ -254,7 +267,7 @@ export function PaperReader({
                   disabled={pending || (noteAction === 'topic' ? candidateTopic === undefined || (!note.trim() && selection === undefined) : !note.trim())}>
                   {t(noteAction === 'topic' ? 'topic.sendNote' : 'reader.addNote')}
                 </Button>
-                <Button size="sm" onClick={() => { setNoteAction(undefined) }}>{t('common.cancel')}</Button>
+                <Button size="sm" onClick={cancelNote}>{t('common.cancel')}</Button>
               </div>
             </form>}
             {feedback !== undefined && <p role={feedback.success ? 'status' : 'alert'} className={feedback.success ? css.muted : css.error}>{feedback.message}</p>}
@@ -267,7 +280,7 @@ export function PaperReader({
           ]} value={tab} label={t('nav.research')} onChange={setTab} />
           {tab === 'summary' ? <section id="research-summary-panel" role="tabpanel" aria-labelledby="research-summary-tab" className={css.asideBody}>
             <div className={css.subHeader}>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => { onSummary(summary !== undefined) }}>
+              <Button size="sm" variant="outline" disabled={busy} onClick={requestSummary}>
                 {t(summary === undefined ? 'reader.generate' : 'reader.regenerate')}
               </Button>
               {reading.summaries.length > 1 && <select aria-label={t('reader.version')} value={summary?.id ?? ''}
@@ -291,8 +304,8 @@ export function PaperReader({
                 <h3>{section.title}</h3>
                 <p className={css.prose}>{section.text}</p>
                 {section.evidence.length > 0 && <div className={css.actions}>
-                  {section.evidence.map(item => <Button key={`${item.page}:${item.quote}`} size="sm" variant="outline"
-                    onClick={() => { openRef(item) }}>{t('reader.page', { page: item.page })}</Button>)}
+                  {section.evidence.map(item => <ItemButton key={`${item.page}:${item.quote}`} size="sm" variant="outline"
+                    item={item} onAction={openRef}>{t('reader.page', { page: item.page })}</ItemButton>)}
                 </div>}
               </section>)}
             </>}
@@ -300,18 +313,18 @@ export function PaperReader({
             {notes.length === 0 ? <p className={css.muted}>{t('reader.noNotes')}</p> : <ul className={css.notes}>
               {notes.map(item => <li key={item.id}>
                 <p className={css.prose}>{item.text}</p>
-                {item.evidence !== undefined && <Button size="sm" variant="outline" onClick={() => { if (item.evidence !== undefined) openRef(item.evidence) }}>
+                {item.evidence !== undefined && <ItemButton size="sm" variant="outline" item={item.evidence} onAction={openRef}>
                   {t('reader.page', { page: item.evidence.page })}
-                </Button>}
+                </ItemButton>}
               </li>)}
             </ul>}
             {highlights.length > 0 && <section className={css.textSection}>
               <h3>{t('reader.highlights')}</h3>
               <ul className={css.notes}>{highlights.map(item => <li key={item.id}>
                 <blockquote className={css.prose}>{item.text}</blockquote>
-                {item.evidence !== undefined && <Button size="sm" variant="outline" onClick={() => {
-                  if (item.evidence !== undefined) openRef(item.evidence)
-                }}>{t('reader.page', { page: item.evidence.page })}</Button>}
+                {item.evidence !== undefined && <ItemButton size="sm" variant="outline" item={item.evidence} onAction={openRef}>
+                  {t('reader.page', { page: item.evidence.page })}
+                </ItemButton>}
               </li>)}</ul>
             </section>}
           </section>}

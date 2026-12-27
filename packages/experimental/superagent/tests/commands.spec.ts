@@ -76,6 +76,14 @@ describe('account-isolated operations', () => {
       ),
     ).rejects.toThrow()
   })
+  it.each(['https://github.com/another/project/issues/8', `https://github.com/${REPOSITORY}/pull/9#discussion_r7`])(
+    'blocks a retained reply to a different destination before any GitHub request (%s)', async (url) => {
+      const commands = new Commands(() => deployment, {}, new AbortController().signal)
+      const gh = vi.spyOn(commands, 'gh').mockResolvedValue([[]])
+      await expect(send(commands, { ...reply, channel: githubChannel(8, url) })).rejects.toThrow(/target/)
+      expect(gh).not.toHaveBeenCalled()
+    },
+  )
   it('routes review-comment replies to the root review comment', async () => {
     const commands = new Commands(() => deployment, {}, new AbortController().signal)
     vi.spyOn(commands, 'pages').mockResolvedValue([])

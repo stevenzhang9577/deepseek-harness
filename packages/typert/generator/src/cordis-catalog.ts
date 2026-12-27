@@ -490,6 +490,18 @@ export function projectCordisCatalog(scanRoot: string, policy: CordisCatalogPoli
     checkDiagnostics: false,
     caches,
   }).indexSourceDeclarations()
+  const linked = workspace.crossFaceLinks.filter(link => link.fromFace === targetFace && link.toFace !== targetFace)
+  if (targetFace === 'client' && linked.length) {
+    const local = new Set(sourceDeclarations.map(declaration => declaration.name))
+    const names = new Set(linked.map(link => `${link.toPackage}/${link.name}`))
+    const dependencies = new WorkspaceAnalyzer({
+      root: scanRoot, faces: ['host'], packages: [...new Set(linked.map(link => link.toPackage))], checkDiagnostics: false, caches,
+    }).indexSourceDeclarations()
+    for (const declaration of dependencies) {
+      if (!local.has(declaration.name) && names.has(`${declaration.package}/${declaration.name}`))
+        sourceDeclarations.push({ ...declaration, face: targetFace })
+    }
+  }
   const projector = new CordisCatalogProjector(face, sourceDeclarations, policy)
   return { projector, model: projector.project() }
 }

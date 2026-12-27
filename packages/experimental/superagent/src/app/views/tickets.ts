@@ -120,7 +120,7 @@ export function ticketDetail(host: ViewHost, id: string) {
   return {
     ...ticketLine(view, ticket),
     mandate: { ...ticket.mandate, actor: view.actor(ticket.mandate.actor, human) },
-    basis: basisFacts(ticket.mandate.basis, view.rule),
+    basis: basisFacts(ticket.mandate.basis, id => view.rule(id)),
     paused: store.settings().paused,
     channels: ticket.channels.map(channel => channelLink(view, channel)),
     decision: decision ? decisionView(view, decision) : undefined,

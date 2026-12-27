@@ -13,11 +13,11 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 export const translator = (dictionary: Record<string, string>): T => ((key: string, params?: Record<string, unknown>) => {
   const template = dictionary[key] ?? key
   return params ? template.replace(/\{(\w+)\}/g, (match, name: string) => name in params ? String(params[name]) : match) : template
-}) as T
+})
 function Panel({ t }: { t: T }) {
   const form = server.form
-  const state = useSyncExternalStore(form?.subscribe ?? (() => () => {}), () => form?.getSnapshot())
-  const deploymentForm = form && state ? { state, mutate: form.mutate } : undefined
+  const state = useSyncExternalStore(listener => form?.subscribe(listener) ?? (() => {}), () => form?.getSnapshot())
+  const deploymentForm = form && state ? { state, mutate: form.mutate.bind(form) } : undefined
   return <App t={t} openSession={async (id) => { server.opened.push(id) }} deploymentForm={deploymentForm} />
 }
 let root: Root | undefined
@@ -27,7 +27,7 @@ function unmount() {
   root = undefined
   container?.remove()
 }
-export const usePanel = () => usePanelServer(unmount)
+export const usePanel = () => { usePanelServer(unmount) }
 
 /** Flush pending fake-server responses and React state updates. */
 export async function settle() {
@@ -71,11 +71,16 @@ export async function type(element: HTMLInputElement | HTMLTextAreaElement | HTM
 /** The page's text without its stylesheet. */
 export const text = () => [...document.body.querySelectorAll('style')].reduce((all, style) => all.replace(style.textContent ?? '', ''),
   document.body.textContent ?? '')
-export function field<E extends HTMLElement>(label: string): E {
+type FieldTag = 'input' | 'textarea' | 'select'
+export function field(label: string): HTMLElement
+export function field<Tag extends FieldTag>(tag: Tag, label: string): HTMLElementTagNameMap[Tag]
+export function field(tagOrLabel: string, fieldLabel?: string): HTMLElement {
+  const label = fieldLabel ?? tagOrLabel
   const labelled = (element: HTMLElement) => !!element.id && all('label').some(item => (item as HTMLLabelElement).htmlFor === element.id
     && item.textContent === label)
-  const match = all('input, textarea, select').find(element => element.getAttribute('aria-label') === label || labelled(element))
+  const fields = all(fieldLabel === undefined ? 'input, textarea, select' : tagOrLabel)
+  const match = fields.find(element => element.getAttribute('aria-label') === label || labelled(element))
   if (!match) throw new Error(`No field ${label}`)
-  return match as E
+  return match
 }
-export const at = (route: object) => sessionStorage.setItem('dsh-superagent/route', JSON.stringify({ route, stack: [] }))
+export const at = (route: object) => { sessionStorage.setItem('dsh-superagent/route', JSON.stringify({ route, stack: [] })) }

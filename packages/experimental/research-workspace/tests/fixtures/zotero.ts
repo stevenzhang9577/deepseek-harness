@@ -76,6 +76,7 @@ export function createZoteroFixture(options: Omit<ZoteroSourceOptions, 'fetch'> 
     switchProfile: () => { identity = 'zotero-two' },
     changeWhileReading: () => { mutateCatalog = true },
     useAttachmentUrl: (value: string) => { fileLocation = value },
+    removeAttachment: () => { catalog.set(`${api}/items/${paperKey}/children`, []) },
     useSecondAttachmentUrl: (value: string) => {
       secondFileLocation = value
       catalog.set(`${api}/items/${secondPaperKey}/children`, [

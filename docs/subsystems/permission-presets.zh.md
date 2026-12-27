@@ -159,6 +159,13 @@ optionOf(name: string): PresetOption
  * @param name - the preset to switch to; unknown names throw.
  */
 set(session: Session, name: string): void
+
+/**
+ * Pin explicit permissions for a service-managed Session. Reapplying an existing override appends nothing.
+ * @param session - the Session the service manages.
+ * @param spec - the required sandbox mode and approval policy.
+ */
+setOverrides(session: Session, spec: Pick<PresetSpec, 'sandbox' | 'approval'>): void
 ```
 
 Types: [Session](session.zh.md)

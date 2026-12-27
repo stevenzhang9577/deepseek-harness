@@ -50,9 +50,10 @@ function layoutParent(element: HTMLElement): HTMLElement | null {
  * @param sessionId - Session owning the directory tree.
  * @param path - absolute directory path.
  * @param signal - node lifetime.
+ * @param root - Selected root for a tree watch. Omit for a plain path.
  * @returns readiness and invalidation notifications.
  */
-export type WatchWorkspaceDirectory = (sessionId: SessionId, path: string, signal: AbortSignal) => AsyncIterable<'ready' | 'change'>
+export type WatchWorkspaceDirectory = (sessionId: SessionId, path: string, signal: AbortSignal, root?: string) => AsyncIterable<'ready' | 'change'>
 
 /**
  * Bind directory observation to the Remote stream supervisor.
@@ -60,12 +61,12 @@ export type WatchWorkspaceDirectory = (sessionId: SessionId, path: string, signa
  * @returns a watcher that awaits stream disposal when its node ends.
  */
 export function createWatch(remote: ClientRemote): WatchWorkspaceDirectory {
-  return async function* (sessionId, path, signal) {
+  return async function* (sessionId, path, signal, root) {
     const aborted = (): boolean => signal.aborted
     if (aborted()) return
     const stream = remote.$stream<WorkspaceFileWatchFrame>({
       name: `directory ${path}`,
-      open: lifetime => remote.workspaceFiles.changes(sessionId, path, lifetime),
+      open: lifetime => remote.workspaceFiles.changes(sessionId, root === undefined ? path : { root, path }, lifetime),
       ended: () => new Error(`Directory watch ended: ${path}`),
     })
     const abort = (): void => { void stream.dispose() }
@@ -94,6 +95,7 @@ export type ListWorkspaceDirectory = (
   sessionId: SessionId,
   path: string,
   signal: AbortSignal,
+  root?: string,
 ) => Promise<RemoteResult<DirLevel>>
 
 /**
@@ -110,8 +112,8 @@ export type WorkspaceFilesListRemote = {
  * @returns the listing the tree's face performs.
  */
 export function createList(remote: WorkspaceFilesListRemote): ListWorkspaceDirectory {
-  return async (sessionId, path, signal) => {
-    const result = await remote.workspaceFiles.list(sessionId, path, signal)
+  return async (sessionId, path, signal, root) => {
+    const result = await remote.workspaceFiles.list(sessionId, root === undefined ? path : { root, path }, signal)
     if (!result.ok) return result
     return { ok: true, value: { entries: result.value.entries, truncated: result.value.truncated } }
   }
@@ -474,12 +476,12 @@ export function filesFace(
       home.pane.tabs.delete(tabId)
       settle(home.paneId, home.pane)
     }
-    const load = async (paneId: PaneId, path: string, signal: AbortSignal): Promise<DirLevel | undefined> => {
+    const load = async (paneId: PaneId, root: string, path: string, signal: AbortSignal): Promise<DirLevel | undefined> => {
       const aborted = (): boolean => signal.aborted
       // A closed node has nothing left to write, and its pane's tree may be gone.
       if (aborted()) return undefined
       actions.loading(paneId, path)
-      const result = await list(sessionId, path, signal)
+      const result = await list(sessionId, path, signal, root)
       if (aborted()) return undefined
       if (result.ok) actions.loaded(paneId, path, result.value)
       else actions.failed(paneId, path, result.error)
@@ -704,8 +706,8 @@ export function filesFace(
       }
       // The node's own lifetime ends with the pane, the last hold, or a later root replacing it.
       const node = new DirectoryNode(root,
-        (path, lifetime) => load(paneId, path, lifetime),
-        (path, lifetime) => watch(sessionId, path, lifetime),
+        (path, lifetime) => load(paneId, root, path, lifetime),
+        (path, lifetime) => watch(sessionId, path, lifetime, root),
         (path, error) => {
           if (pane.root !== node) return
           // A Host refusal keeps its code, which selects the line the tree draws for it. The Remote

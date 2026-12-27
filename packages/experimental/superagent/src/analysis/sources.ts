@@ -24,9 +24,17 @@ export interface HistorySource extends HistoryReader {
   /**
    * List recently active sessions exposed by the local provider.
    * @param signal - cancellation for a stale request.
-   * @returns bounded session metadata.
+   * @param pinned - identifiers to include beyond the recent list for the local board.
+   * @param all - Scan older pages for an explicit search. Otherwise return the recent list.
+   * @returns Session metadata and whether additional rows were omitted.
    */
-  list(signal: AbortSignal): Promise<AnalysisCatalog>
+  list(signal: AbortSignal, pinned?: readonly string[], all?: boolean): Promise<AnalysisCatalog>
+  /**
+   * @param id - Source-owned conversation id.
+   * @param signal - Cancellation for a stale request.
+   * @returns The selected conversation's metadata without reading messages.
+   */
+  session(id: string, signal: AbortSignal): Promise<AnalysisSession>
 }
 
 /**

@@ -11,6 +11,7 @@ window.__ModuleLoader__.load({
       refresh: 'Refresh',
       loading: 'Loading tutorials…',
       error: 'Could not load the gallery. Refresh to try again.',
+      invalid: 'Skipped {count} damaged entries. Reimport the original projects and refresh.',
       forbidden: 'Open the gallery from your local DeepSeek Harness.',
       empty: 'Interactive paper tutorials will appear here after import.',
       noResults: 'No papers match this search.',
@@ -24,6 +25,7 @@ window.__ModuleLoader__.load({
       refresh: '刷新',
       loading: '正在加载论文导读…',
       error: '馆藏加载失败，请刷新重试。',
+      invalid: '已跳过 {count} 条损坏的记录。请重新导入对应的原项目后刷新。',
       forbidden: '请从本机 DeepSeek Harness 打开馆藏。',
       empty: '入馆后的论文交互导读会显示在这里。',
       noResults: '没有找到匹配的论文。',
@@ -131,8 +133,8 @@ window.__ModuleLoader__.load({
               return
             }
             if (!response.ok) throw new Error(`HTTP ${response.status}`)
-            const { papers } = await response.json()
-            if (!request.signal.aborted) setView({ state: 'ready', papers })
+            const { papers, invalid } = await response.json()
+            if (!request.signal.aborted) setView({ state: 'ready', papers, invalid })
           } catch (error) {
             if (!request.signal.aborted) setView({ state: 'error', papers: [] })
           }
@@ -169,6 +171,9 @@ window.__ModuleLoader__.load({
               }, t('refresh')),
             ),
           ),
+          view.invalid?.length > 0 && element('details', null,
+            element('summary', null, t('invalid', { count: view.invalid.length })),
+            view.invalid.map(name => element('p', { key: name, style: { overflowWrap: 'anywhere' } }, name))),
           status
             ? element('p', { className: 'academic-gallery__status', role: 'status' }, t(status))
             : element('div', { className: 'academic-gallery__grid' },

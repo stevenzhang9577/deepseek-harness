@@ -354,10 +354,10 @@ export interface Config {
 ## `@deepseek-ai/dsh-api-workspace-controller`
 
 - `inject`: `remoteAccess` · `typert` · `workspaceRegistry`
-- `source`: [`packages/api/workspace-controller/src/index.ts:39`](../packages/api/workspace-controller/src/index.ts)
+- `source`: [`packages/api/workspace-controller/src/index.ts:40`](../packages/api/workspace-controller/src/index.ts)
 
 ```ts config-catalog
-/** First-use directory policy for the Host account. */
+/** Managed Workspace directory policy for the Host account. */
 export interface Config {
   /** Override the system Documents directory with a fully qualified path. */
   documentsDirectory?: string
@@ -373,7 +373,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-api-workspace-files`
 
 - `inject`: `fs` · `sandboxPolicy` · `sessions` · `typert`
-- `source`: [`packages/api/workspace-files/src/index.ts:103`](../packages/api/workspace-files/src/index.ts)
+- `source`: [`packages/api/workspace-files/src/index.ts:105`](../packages/api/workspace-files/src/index.ts)
 
 ```ts config-catalog
 /** Desktop-opener override and deployment caps on one page, one listing, or one search. */
@@ -4161,6 +4161,47 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-repeat-tool-reminder -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-research-workspace -->
+<a id="deepseek-aidsh-research-workspace"></a>
+
+## `@deepseek-ai/dsh-research-workspace`
+
+- `inject`: `storageDomain` · `agents` · `sessions` · `sessionPersistence` · `llm` · `typert`
+- `source`: [`packages/experimental/research-workspace/src/index.ts:25`](../packages/experimental/research-workspace/src/index.ts)
+
+```ts config-catalog
+/** Installation limits for PDF input, generation and batch size. */
+export interface Config {
+  /** Timeout in milliseconds for one Zotero request. */
+  requestTimeoutMs: number
+  /** Maximum size of a single PDF attachment in bytes. */
+  maxPdfBytes: number
+  /** Maximum number of pages accepted from one PDF. */
+  maxPdfPages: number
+  /** Maximum extracted text length per paper. */
+  maxExtractedChars: number
+  /** Maximum entries to collect across pages of one Zotero listing. */
+  maxListEntries: number
+  /** Maximum number of papers in one summary job. */
+  maxBatchPapers: number
+  /** Maximum number of selected papers in a topic draft. */
+  maxResearchPapers: number
+  /** Maximum public search results per related work query. */
+  maxRelatedWorkResults: number
+  /** Number of recent related work searches retained per topic. */
+  maxRelatedWorkSearches: number
+  /** Time budget in milliseconds for an auxiliary model request. */
+  timeoutMs: number
+  /** Output token budget requested from the model. */
+  maxOutputTokens: number
+  /** Maximum UTF-8 response size in bytes before generation stops. */
+  maxResponseBytes: number
+  /** Combined UTF-8 byte budget for instructions and input materials. */
+  maxInputBytes: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-research-workspace -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-sandbox-local -->
 <a id="deepseek-aidsh-sandbox-local"></a>
 
@@ -4202,7 +4243,7 @@ export interface Config {
 
 - `inject`: `sessionProjections`
 - `refs`: [`SandboxMode`](subsystems/sandbox.md)
-- `source`: [`packages/sandbox/sandbox-policy/src/index.ts:97`](../packages/sandbox/sandbox-policy/src/index.ts)
+- `source`: [`packages/sandbox/sandbox-policy/src/index.ts:100`](../packages/sandbox/sandbox-policy/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -5187,6 +5228,25 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-subagent-spawn-in-process -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-superagent -->
+<a id="deepseek-aidsh-superagent"></a>
+
+## `@deepseek-ai/dsh-superagent`
+
+- `inject`: `agents` · `profileContext` · `sessionController` · `modelController` · `sessionPersistence` · `workspaceRegistry` · `permissionPresets` · `approval` · `sandboxPolicy` · `tools` · `systemPrompt` · `skills` · `webServer` · `llm` · `subprocess`
+- `source`: [`packages/experimental/superagent/src/deployment.ts:72`](../packages/experimental/superagent/src/deployment.ts)
+
+```ts config-catalog
+/** The loader omits optional settings without a value and supplies configured defaults. */
+export type DeploymentConfig = Pick<Validated, Exclude<keyof typeof deploymentFields, OptionalField>>
+  & Partial<Pick<Validated, OptionalField>>
+
+type Validated = ReturnType<typeof Config>
+
+type OptionalField = 'stateDir' | 'analysisCodexCli' | 'localCodexSocket' | 'localClaudeCli' | 'localAgyCli'
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-superagent -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-system-prompt -->
 <a id="deepseek-aidsh-system-prompt"></a>
@@ -6556,7 +6616,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-workspace`
 
 - `inject`: `storageDomain` · `sessionPersistence`
-- `source`: [`packages/workspace/workspace/src/index.ts:198`](../packages/workspace/workspace/src/index.ts)
+- `source`: [`packages/workspace/workspace/src/index.ts:214`](../packages/workspace/workspace/src/index.ts)
 
 ```ts config-catalog
 /** Workspace registry deployment policy. */

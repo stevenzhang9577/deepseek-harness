@@ -12,8 +12,8 @@ it('states why a filtered search result has no Thread instead of opening an empt
     preview: 'issue text', threads: ['github:7'],
     filtered: 'source_disabled' })], threads: [] }
   await mount()
-  await type(field<HTMLInputElement>(zh.searchLabel), 'issue')
-  await act(async () => { field<HTMLInputElement>(zh.searchLabel).closest('form')!.requestSubmit() }); await settle()
+  await type(field('input', zh.searchLabel), 'issue')
+  await act(async () => { field('input', zh.searchLabel).closest('form')!.requestSubmit() }); await settle()
   expect(text()).toContain('被来源过滤：来源已停用')
   expect(all('.dt-search-results button').some(button => button.textContent === 'issue text')).toBe(false)
 })
@@ -21,8 +21,8 @@ it('states why a filtered search result has no Thread instead of opening an empt
 it('opens a search result older than the newest page around its Trigger', async () => {
   server.search = { items: [found('e1', '2026-09-20T00:00:00Z')], threads: [] }
   await mount()
-  await type(field<HTMLInputElement>(zh.searchLabel), 'message')
-  await act(async () => { field<HTMLInputElement>(zh.searchLabel).closest('form')!.requestSubmit() }); await settle()
+  await type(field('input', zh.searchLabel), 'message')
+  await act(async () => { field('input', zh.searchLabel).closest('form')!.requestSubmit() }); await settle()
   expect(text()).toContain('找到 0 个工单、0 个线程、1 条触发')
   await click(all('.dt-search-results button').find(button => button.textContent === 'message e1')!)
   expect(server.requests.some(request => request.path.includes('around=e1'))).toBe(true)
@@ -31,8 +31,8 @@ it('opens a search result older than the newest page around its Trigger', async 
 
 it('explains what can be searched when nothing matches', async () => {
   await mount()
-  await type(field<HTMLInputElement>(zh.searchLabel), 'nothing')
-  await act(async () => { field<HTMLInputElement>(zh.searchLabel).closest('form')!.requestSubmit() }); await settle()
+  await type(field('input', zh.searchLabel), 'nothing')
+  await act(async () => { field('input', zh.searchLabel).closest('form')!.requestSubmit() }); await settle()
   expect(text()).toContain('没有找到。可以输入触发文字')
 })
 
@@ -66,7 +66,7 @@ it('says dsh-superagent is not answering when its routes are gone, as while it r
 
 it('closes search results on Escape and on a click outside the search', async () => {
   await mount()
-  const search = field<HTMLInputElement>(zh.searchLabel)
+  const search = field('input', zh.searchLabel)
   const submit = async () => { await type(search,
     'nothing'); await act(async () => { search.closest('form')!.requestSubmit() }); await settle() }
   await submit()
@@ -84,7 +84,7 @@ it('shows the answer to the latest search only', async () => {
   let release = () => {}
   server.searching = async (query) => { if (query === 'old') await new Promise<void>((resolve) => { release = resolve }) }
   await mount()
-  const search = field<HTMLInputElement>(zh.searchLabel)
+  const search = field('input', zh.searchLabel)
   for (const query of ['old', 'new']) { await type(search,
     query); await act(async () => { search.closest('form')!.requestSubmit() }); await settle() }
   expect(all('.dt-search-results .dt-row-title').map(title => title.textContent)).toEqual(['new message'])

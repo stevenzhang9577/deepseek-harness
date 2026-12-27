@@ -44,7 +44,7 @@ export function until<T>(work: Promise<T>, signal?: AbortSignal, ms?: number): P
   })
   signal?.addEventListener('abort', stop, { once: true })
   const timer = ms === undefined ? undefined : setTimeout(stop, ms)
-  timer?.unref?.()
+  timer?.unref()
   return Promise.race([work, stopped]).finally(() => {
     signal?.removeEventListener('abort', stop)
     clearTimeout(timer)

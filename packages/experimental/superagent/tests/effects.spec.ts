@@ -1,4 +1,5 @@
 /** The durable effect queue: coalescing, per-kind limits, retries with backoff, health and shutdown. */
+import { matching } from './fixtures/matching.ts'
 import { requireValue } from '../src/core/errors.ts'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -54,7 +55,7 @@ it('keeps one effect per key with the latest payload, and runs it again when a n
   })
   effects.handle('relay', run)
   effects.enqueue('relay', 'k', relay('first'))
-  await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1))
+  await vi.waitFor(() => { expect(run).toHaveBeenCalledTimes(1) })
   effects.enqueue('relay', 'k', relay('second'))
   effects.enqueue('relay', 'k', relay('third'))
   hold.resolve()
@@ -72,16 +73,16 @@ it('runs a kind oldest first, as many at once as its limit allows, and holds it 
   })
   effects.handle('launch', run, { limit: () => limit })
   for (const key of ['a', 'b', 'c']) effects.enqueue('launch', key, { ticketId: key, assignmentId: key })
-  await vi.waitFor(() => expect(run.mock.calls.map(([, key]) => key)).toEqual(['a', 'b']))
+  await vi.waitFor(() => { expect(run.mock.calls.map(([, key]) => key)).toEqual(['a', 'b']) })
   limit = 0
   requireValue(holds.get('a')).resolve(undefined)
-  await vi.waitFor(() => expect(effects.pending('launch', 'a')).toBe(false))
+  await vi.waitFor(() => { expect(effects.pending('launch', 'a')).toBe(false) })
   effects.kick()
   await Promise.resolve()
   expect(run).toHaveBeenCalledTimes(2)
   limit = 2
   requireValue(holds.get('b')).resolve(undefined)
-  await vi.waitFor(() => expect(run.mock.calls.map(([, key]) => key)).toEqual(['a', 'b', 'c']))
+  await vi.waitFor(() => { expect(run.mock.calls.map(([, key]) => key)).toEqual(['a', 'b', 'c']) })
   requireValue(holds.get('c')).resolve(undefined)
   await effects.idle()
 })
@@ -120,7 +121,7 @@ it('retries a failed effect after a delay that doubles up to its maximum, and re
     if (wait === 2000)
       expect(health.notice).toMatchObject({
         state: 'error',
-        detail: expect.stringContaining(
+        detail: matching.stringContaining(
           '1 waiting since 2026-09-09T00:00:00.000Z; the last failure: Error: session busy',
         ),
       })
@@ -139,7 +140,7 @@ it('starts nothing once drained, keeps what waits and what shutdown cut short, a
     throw new Error('aborted')
   })
   effects.enqueue('relay', 'cut', relay('a'))
-  await vi.waitFor(() => expect(effects.pending('relay', 'cut')).toBe(true))
+  await vi.waitFor(() => { expect(effects.pending('relay', 'cut')).toBe(true) })
   await Promise.resolve()
   const drained = effects.drain()
   effects.enqueue('relay', 'later', relay('b'))
@@ -217,7 +218,7 @@ it('keeps an effect cancelled and queued again while its first run goes on, whic
   })
   effects.handle('relay', run)
   effects.enqueue('relay', 'k', relay('first'))
-  await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+  await vi.waitFor(() => { expect(run).toHaveBeenCalledOnce() })
   effects.cancel('relay', 'k')
   effects.enqueue('relay', 'k', relay('second'))
   hold.resolve()
@@ -238,7 +239,7 @@ it('queues an effect after a restart behind the ones that waited, for a kind tha
   )
   effects.enqueue('relay', 'first', relay('a'))
   effects.enqueue('relay', 'second', relay('b'))
-  await vi.waitFor(() => expect(effects.pending('relay', 'first')).toBe(true))
+  await vi.waitFor(() => { expect(effects.pending('relay', 'first')).toBe(true) })
   const drained = effects.drain()
   hold.resolve()
   await drained
@@ -274,5 +275,5 @@ it('reports a failure of the queue itself under its kind, until a dispatch of th
 
 it('refuses a second handler for a kind', () => {
   effects.handle('relay', async () => {})
-  expect(() => effects.handle('relay', async () => {})).toThrow('The relay effects already have a handler')
+  expect(() => { effects.handle('relay', async () => {}) }).toThrow('The relay effects already have a handler')
 })

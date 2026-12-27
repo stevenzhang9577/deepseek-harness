@@ -1,3 +1,4 @@
+import { matching } from './fixtures/matching.ts'
 import { requireValue } from '../src/core/errors.ts'
 import { expect, it } from 'vitest'
 import { masterPrompt, workerPrompt } from '../src/app/context.ts'
@@ -386,7 +387,7 @@ it('shows a trigger and a ticket as cards with a short preview and references to
     thread: 'github:42',
     human: true,
     at: '2026-09-09T00:00:00Z',
-    preview: expect.stringMatching(/^Please inspect the failing check\. Additional context\./),
+    preview: matching.stringMatching(/^Please inspect the failing check\. Additional context\./),
     chars: trigger.text.length,
     read: 'trigger/request-1',
     disposition: { decision_id: 'd1', delivered_to: ['ticket-1'] },
@@ -427,7 +428,7 @@ it('shows a trigger and a ticket as cards with a short preview and references to
           report: {
             state: 'ready',
             at: '',
-            preview: expect.stringMatching(/^The focused/),
+            preview: matching.stringMatching(/^The focused/),
             chars: SUMMARY.length,
             read: 'ticket/ticket-1/report/a1',
           },
@@ -481,7 +482,7 @@ it('shows a trigger and a ticket as cards with a short preview and references to
     {
       kind: 'text',
       at: '12',
-      preview: expect.stringMatching(/^Long note\./),
+      preview: matching.stringMatching(/^Long note\./),
       chars: 110,
       read: `ticket/ticket-1/input/${key('text:long')}`,
     },

@@ -135,6 +135,12 @@ export class InputHub implements SessionInputResolver {
     return this.shellFor(binding)
   }
 
+  hasDraft(sessionId: SessionId): boolean {
+    const binding = this.sessions().binding(sessionId)
+    const input = binding && this.shells.get(binding)?.snapshot
+    return input ? input.draft.length > 0 || input.attachmentIds.length > 0 : readConversationDraft(sessionId).text.length > 0
+  }
+
   requestDraftInitialization(binding: SessionBinding, options: DraftInitializationOptions): DraftInitializationResult {
     if (this.sessions().binding(binding.sessionId) !== binding) {
       throw new Error('conversation.input.requestDraftInitialization requires a retained Session binding')

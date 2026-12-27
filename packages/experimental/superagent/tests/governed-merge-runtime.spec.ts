@@ -18,7 +18,7 @@ it.each([false, true])('runs the worker-to-ticket merge path with lost response=
   let approved = false
   let mergeable = false
   let merged = false
-  const github = vi.mocked(Commands.prototype.gh).mockImplementation(async (args) => {
+  const github = vi.spyOn(Commands.prototype, 'gh').mockImplementation(async (args) => {
     switch (args[1]) {
       case 'repos/acme/widgets/pulls/42':
         return {
@@ -116,7 +116,7 @@ it.each([false, true])('runs the worker-to-ticket merge path with lost response=
   await tick()
   expect(writes()).toHaveLength(1)
   const githubSource = app.runtime.context({ kind: 'github', health: ['github'] })
-  await observePull(githubSource, await readPull(githubSource, 42))
+  observePull(githubSource, await readPull(githubSource, 42))
   await app.runtime.idle()
   expect(app.runtime.store.tickets.get(ticket.id)?.ended).toMatchObject({ outcome: 'merged' })
 })

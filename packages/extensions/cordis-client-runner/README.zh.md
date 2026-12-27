@@ -67,7 +67,9 @@ kind: "package-reference"
 | [`src/client/inspect-registry.ts`](src/client/inspect-registry.ts) | Client Inspect Provider 与待答查询路由器 |
 | [`src/client/providers.ts`](src/client/providers.ts) | 第一方 client Inspect Provider（slots、theme、events） |
 
-### 查询槽位输入
+### 查询服务和槽位输入
+
+查询 `workspaces` 服务时，结果包含 `WorkspaceCreateRequest` 和 `WorkspaceDirectory`。查看目录声明即可了解 `create` 接受的路径和访问模式。
 
 Slots provider 的精确 `listSubTree` 查询包含带说明的 owner 字段及顶层别名、交叉类型和联合类型声明。嵌套字段的值类型只列出引用名称，因此查询 Tool 视图可以获得共享回调和阶段联合，而不会展开完整 Session 类型图。
 

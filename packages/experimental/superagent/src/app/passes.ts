@@ -67,17 +67,19 @@ export class Passes {
   async pump(): Promise<void> {
     // Do not assess, dispatch, or send while waiting for setup; queued work waits for the restart that completes setup.
     if (!this.host.configured() || this.host.closing()) return
-    if (!this.pumping)
-      return (this.pumping = this.pumpOnce().finally(() => {
+    if (!this.pumping) {
+      this.pumpOnce()
+      return (this.pumping = Promise.resolve().finally(() => {
         this.pumping = undefined
       }))
+    }
     const next = () => {
       this.pumpAgain = undefined
       return this.pump()
     }
     return (this.pumpAgain ??= this.pumping.then(next, next))
   }
-  private async pumpOnce(): Promise<void> {
+  private pumpOnce(): void {
     this.host.effects.kick()
     if (this.host.closing()) return
     // While processing is paused, the Engine only records the pause on active Evals so they do not expire.

@@ -1,5 +1,5 @@
 /** Repository automation search, glossary, and route views. */
-import { useCallback, useEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'react'
+import { type ChangeEvent, useCallback, useEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'react'
 import type { SearchView } from './api.ts'
 import { Button, Dot, Icon, Input, Modal, SegmentedTabs } from './controls.tsx'
 import type { DeploymentForm } from './deployment.tsx'
@@ -110,7 +110,7 @@ function AutomationToolbar({ masterId }: { masterId: string | undefined }) {
   const [result, setResult] = useState<{ query: string; value: SearchView }>()
   // Ignore responses from superseded or cleared search requests.
   const latest = useRef(0)
-  const show = (value?: { query: string; value: SearchView }) => { latest.current++; setResult(value) }
+  const show = useCallback((value?: { query: string; value: SearchView }) => { latest.current++; setResult(value) }, [])
   const search = useRef<HTMLFormElement>(null)
   useEffect(() => {
     if (!result) return
@@ -126,19 +126,27 @@ function AutomationToolbar({ masterId }: { masterId: string | undefined }) {
     void call('GET search', { query: { q: text } }).then((value) => { if (request === latest.current) setResult({ query: text, value }) },
       (failure: unknown) => { if (request === latest.current) notify(errorText(failure)) })
   }
+  const changeQuery = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    setQuery(event.target.value)
+    if (!event.target.value) show()
+  }, [show])
+  const closeResults = useCallback(() => { show() }, [show])
+  const openGlossary = useCallback(() => { setGlossary(true) }, [])
+  const openMaster = useCallback(() => {
+    if (masterId) void openSession(masterId).catch((failure: unknown) => { notify(errorText(failure)) })
+  }, [masterId, openSession, notify])
+  const closeGlossary = useCallback(() => { setGlossary(false) }, [])
   return <div className="dt-toolbar">
     <form ref={search} className="dt-search" role="search" onSubmit={submit} onKeyDown={(event) => { if (event.key === 'Escape') show() }}>
       <Input type="search" icon={<Icon name="search" />} value={query} placeholder={t('searchPlaceholder')} aria-label={t('searchLabel')}
-        onChange={(event) => { setQuery(event.target.value); if (!event.target.value) show() }} />
-      {result && <SearchResults result={result.value} query={result.query} onClose={() => { show() }} />}
+        onChange={changeQuery} />
+      {result && <SearchResults result={result.value} query={result.query} onClose={closeResults} />}
     </form>
     <Button variant="ghost" size="sm" icon={<Icon name="question" />} aria-label={t('glossary')} title={t('glossary')} aria-haspopup="dialog"
-      onClick={() => { setGlossary(true) }} />
+      onClick={openGlossary} />
     <Button variant="outline" size="sm" icon={<Icon name="session" size={14} />} disabled={!masterId}
-      onClick={() => {
-        if (masterId) void openSession(masterId).catch((failure: unknown) => { notify(errorText(failure)) })
-      }}>{t('openMaster')}</Button>
-    <Glossary open={glossary} onClose={() => { setGlossary(false) }} />
+      onClick={openMaster}>{t('openMaster')}</Button>
+    <Glossary open={glossary} onClose={closeGlossary} />
   </div>
 }
 
@@ -150,7 +158,10 @@ function Pages({ route, openTab, deploymentForm }: {
   const { t } = usePanel()
   const { state, error, reload } = usePanelData()
   // Keep the active tab scrolled into view on narrow screens when routes change via links.
-  useEffect(() => { document.getElementById(`dt-tab-${route.page}`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }) }, [route.page])
+  useEffect(() => {
+    const tab = document.getElementById(`dt-tab-${route.page}`)
+    if (typeof tab?.scrollIntoView === 'function') tab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [route.page])
   const waiting = error ? <p className="dt-error" role="alert">{error.message}</p> : <p className="dt-hint">{t('loading')}</p>
   const page = (() => {
     switch (route.page) {
@@ -188,14 +199,14 @@ export function App({ t, openSession, deploymentForm }: AppProps) {
   const [location, setLocation] = useState(initialLocation)
   useEffect(() => { remember(location) }, [location])
   // Preserve the last opened settings group across navigation so the Settings tab reopens at it.
-  const move = useCallback((next: (current: Location) => Pick<Location, 'route' | 'stack'>) =>
-    setLocation(current => ({ ...next(current), group: lastSettingsGroup(current) })), [])
+  const move = useCallback((next: (current: Location) => Pick<Location, 'route' | 'stack'>) => {
+    setLocation(current => ({ ...next(current), group: lastSettingsGroup(current) })) }, [])
   /** Navigates to `route`; `replace` swaps the current entry (filters, paging) instead of pushing a back step. */
-  const navigate = useCallback((route: Route, replace = false) => move(current => ({ route,
-    stack: replace ? current.stack : [...current.stack, current.route].slice(-20) })), [move])
-  const back = useCallback(() => move(current => ({ route: current.stack.at(-1) ?? HOME, stack: current.stack.slice(0, -1) })), [move])
-  const openTab = useCallback((tab: Tab) => move(current => ({ stack: [], route: tab === 'settings'
-    ? settingsRoute(lastSettingsGroup(current)) : { page: tab, id: undefined } })), [move])
+  const navigate = useCallback((route: Route, replace = false) => { move(current => ({ route,
+    stack: replace ? current.stack : [...current.stack, current.route].slice(-20) })) }, [move])
+  const back = useCallback(() => { move(current => ({ route: current.stack.at(-1) ?? HOME, stack: current.stack.slice(0, -1) })) }, [move])
+  const openTab = useCallback((tab: Tab) => { move(current => ({ stack: [], route: tab === 'settings'
+    ? settingsRoute(lastSettingsGroup(current)) : { page: tab, id: undefined } })) }, [move])
   const backLabel = routeLabel(t, location.stack.at(-1) ?? HOME)
   return <PanelProvider t={t} openSession={openSession} navigate={navigate} back={back} backLabel={backLabel}>
     <Pages route={location.route} openTab={openTab} deploymentForm={deploymentForm} />

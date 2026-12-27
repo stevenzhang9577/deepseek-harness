@@ -3,7 +3,7 @@
 import { Buffer } from 'node:buffer'
 import { z } from 'zod'
 import { ResearchError } from './error.ts'
-import type { EvidenceRef, NoteId, Paper, PaperContent, PaperId, ProposalSection, ResearchDraft, ResearchInput, SummaryDraft } from './types.ts'
+import type { EvidenceRef, NoteId, Paper, PaperContent, PaperId, ProposalSection, ResearchDraft, ResearchInput, ResearchSource, SummaryDraft } from './types.ts'
 
 /** The exact tool-free model input for a generation call. */
 export interface ResearchModelRequest {
@@ -176,6 +176,19 @@ function uniqueEvidence(references: readonly EvidenceRef[]): EvidenceRef[] {
   return [...found.values()]
 }
 
+/**
+ * Rebuild the active citations when the author edits or removes sections.
+ * @param draft - Original evidence, including legacy revisions with only the combined list.
+ * @param sections - Sections still present verbatim in the edited proposal.
+ * @returns Draft-wide references and the deduplicated list used for display and export.
+ */
+export function revisedEvidence(draft: Pick<ResearchDraft, 'proposalEvidence' | 'proposalSections' | 'draftEvidence'>,
+  sections: readonly ProposalSection[] = []): { draftEvidence: EvidenceRef[]; proposalEvidence: EvidenceRef[] } {
+  const sectionKeys = new Set(draft.proposalSections?.flatMap(section => section.evidence.map(ref => sourceIdentity(ref, ref.quote))))
+  const draftEvidence = draft.draftEvidence ?? draft.proposalEvidence.filter(ref => !sectionKeys.has(sourceIdentity(ref, ref.quote)))
+  return { draftEvidence, proposalEvidence: uniqueEvidence([...draftEvidence, ...sections.flatMap(section => section.evidence)]) }
+}
+
 function groundedNotes(keys: readonly string[], notes: ReadonlyMap<string, NoteId>): NoteId[] {
   const result = new Set<NoteId>()
   for (const key of keys) {
@@ -334,6 +347,8 @@ export async function summarize(
 function researchSources(input: ResearchInput): Source[] {
   const content = new Map<PaperId, PaperContent>()
   for (const value of input.contents) {
+    if (input.sources && !input.sources.some(source => source.paperId === value.paperId && source.versionId === value.versionId
+      && (source.kind === 'current' || source.kind === 'cached'))) continue
     if (!content.has(value.paperId)) content.set(value.paperId, value)
   }
   const segments = new Intl.Segmenter(undefined, { granularity: 'word' })
@@ -355,7 +370,7 @@ function researchSources(input: ResearchInput): Source[] {
 /**
  * Compare selected papers and generate candidate hypotheses, or deepen one selected candidate
  * into a design. Source references are checked against the actual passages supplied to this call.
- * @param input - question, source material with current versions first, researcher notes, and optional selected idea.
+ * @param input - Question, selected PDF versions, notes and optional idea with saved quotations.
  * @param complete - bounded and audited model call.
  * @param signal - cancellation for the operation.
  * @returns a comparison and ideas, or a proposal with its own source references.
@@ -392,7 +407,8 @@ export async function draftResearch(
   } : undefined
   const background = {
     question: input.question,
-    papers: input.papers.map(paper => ({ key: keyOf.get(paper.id), ...bibliographicData(paper) })),
+    papers: input.papers.map(paper => ({ key: keyOf.get(paper.id), ...bibliographicData(paper),
+      pdf: input.sources?.find(source => source.paperId === paper.id)?.kind })),
     notes,
     relatedWork,
     idea: selectedIdea === undefined ? undefined : {
@@ -410,6 +426,15 @@ export async function draftResearch(
     remaining -= bytes
   }
   const byKey = sourceMap(admitted)
+  const sources: ResearchSource[] | undefined = input.sources?.map(source => source.kind !== 'missing'
+    && !admitted.some(item => !item.saved && item.paperId === source.paperId && item.versionId === source.versionId)
+    ? { ...source, kind: 'omitted' } : source)
+  for (const item of admitted) {
+    if (!sources || !item.saved || sources.some(source => source.kind === 'quotation' && source.paperId === item.paperId
+      && source.versionId === item.versionId)) continue
+    sources.push({ kind: 'quotation', paperId: item.paperId, versionId: item.versionId,
+      title: input.papers.find(paper => paper.id === item.paperId)?.title ?? item.paperId })
+  }
   const prompt = request(system, {
     ...background,
     sourceCoverage: allSources.length === admitted.length ? 'all available passages' : sourceCoverage,
@@ -432,6 +457,7 @@ export async function draftResearch(
       ideas: output.ideas.map(idea => ({ ...idea, evidence: grounded(idea.evidence, byKey) })),
       proposal: '',
       proposalEvidence: [],
+      sources,
       openQuestions: output.openQuestions,
     }
   }
@@ -457,11 +483,14 @@ export async function draftResearch(
       noteIds: cited === undefined ? [] : groundedNotes(cited.noteKeys, notesByKey),
     }
   })
+  const draftEvidence = grounded(output.evidence, byKey)
   return {
     comparison: [],
     ideas: [],
+    sources,
+    draftEvidence,
     proposal: sections.map(section => `## ${section.heading}\n\n${section.text}`).join('\n\n'),
-    proposalEvidence: uniqueEvidence([...grounded(output.evidence, byKey), ...sections.flatMap(section => section.evidence)]),
+    proposalEvidence: uniqueEvidence([...draftEvidence, ...sections.flatMap(section => section.evidence)]),
     ...(output.sectionEvidence === undefined ? {} : { proposalSections: sections }),
     openQuestions: output.openQuestions,
   }

@@ -8,6 +8,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { Branded } from '@deepseek-ai/dsh-brand'
@@ -239,6 +240,12 @@ export interface SessionInput extends InputTarget {
 
 /** Session-addressed access to the per-session input facade. */
 export interface SessionInputResolver {
+  /**
+   * Check a live or saved draft without opening the Session.
+   * @param sessionId - Original Session identity.
+   * @returns Whether the composer holds text or attachments.
+   */
+  hasDraft(sessionId: SessionId): boolean
   /** Resolve the facade for one session-scope ctx. */
   for(actx: Context): SessionInput
   /**

@@ -8,6 +8,7 @@ import {
   type Assessor,
   type AssessmentOutcome,
   type Candidate,
+  type DecisionKind,
   type EngineForMainSession,
   type Trigger,
 } from '../core/index.ts'
@@ -449,23 +450,29 @@ export class MasterAssessor implements Assessor {
     snapshots.set(cacheKey, body)
     return textPage(read.resource, body, read.offset, 4000)
   }
-  /** Converts the assessment into an outcome under current settings and passes it to `Engine.decide` for policy verification. */
+  /**
+   * Applies the current admission policy to an assessment and records the decision.
+   * @param triggerId - Trigger with an active evaluation.
+   * @param result - Validated assessment from the main Session.
+   * @param signal - Cancellation checked before recording the outcome.
+   * @returns The recorded state, optional ticket ID, and reason. A stale or cancelled evaluation rejects the promise.
+   */
   async decide(
     triggerId: string,
     result: z.infer<typeof AssessmentSchema>,
     signal?: AbortSignal,
-  ): Promise<{ state: string; ticket_id?: string; reason: string }> {
+  ): Promise<{ state: DecisionKind; ticket_id?: string; reason: string }> {
     const { candidate } = this.evalFor(triggerId)
     signal?.throwIfAborted()
     let outcome: AssessmentOutcome = assessmentOutcome(result, this.host.settings(), candidate.strength)
     if (outcome.kind === 'accept' && outcome.acknowledgement)
       outcome = { ...outcome, acknowledgement: checkedImText(outcome.acknowledgement) }
     const decision = this.host.engine.decide(triggerId, { ...outcome, evalId: candidate.evalId })
-    return {
+    return Promise.resolve({
       state: decision.kind,
       ...(decision.ticketId ? { ticket_id: decision.ticketId } : {}),
       reason: reasonText(decision.reason),
-    }
+    })
   }
   /** Aborts any in-flight thread context or repository read commands when the runtime stops. */
   stop(): void {

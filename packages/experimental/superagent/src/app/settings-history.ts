@@ -63,8 +63,10 @@ function fieldChanges(
           (Array.isArray(value) ? (value as Record<string, unknown>[]) : []).map(row => [String(row[rowKey]), row]),
         )
       // Prefer the second column (human-readable label) over the row key when naming changed rows.
-      const label = (row: Record<string, unknown> | undefined, item: string) =>
-        String((field.columns[1] && row?.[field.columns[1].key]) || item)
+      const label = (row: Record<string, unknown> | undefined, item: string) => {
+        const name = field.columns[1] && row?.[field.columns[1].key]
+        return typeof name === 'string' && name ? name : item
+      }
       const old = rows(from),
         next = rows(to)
       const added = [...next.keys()].filter(item => !old.has(item)).map(item => label(next.get(item), item)),

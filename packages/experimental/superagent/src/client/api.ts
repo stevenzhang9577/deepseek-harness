@@ -1,5 +1,5 @@
 /** Same-origin client and polling hook for the orchestrator management API. */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Api, ApiRequest, ApiResponse } from '../app/api.ts'
 import { USER_ERRORS, type UserErrorCode } from '../core/errors.ts'
 import type { TicketStage } from '../core/stage.ts'
@@ -104,11 +104,12 @@ export function usePoll<T>(load: () => Promise<T>, deps: readonly unknown[], int
   useEffect(() => {
     if (!enabled) return
     let active = true
+    const stopped = () => !active
     let timer: ReturnType<typeof setTimeout> | undefined
     // Serialize requests so a manual reload after a mutation runs after the current poll finishes.
     let queue = Promise.resolve()
     const once = async () => {
-      if (!active) return
+      if (stopped()) return
       clearTimeout(timer)
       try {
         const value = await loader.current()
@@ -121,7 +122,7 @@ export function usePoll<T>(load: () => Promise<T>, deps: readonly unknown[], int
       } catch (failure) {
         if (active) setState(previous => ({ ...previous, error: failure instanceof Error ? failure : new Error(String(failure)) }))
       } finally {
-        if (active) timer = setTimeout(run, document.hidden ? intervalMs * HIDDEN_FACTOR : intervalMs)
+        if (active) timer = setTimeout(() => { void run() }, document.hidden ? intervalMs * HIDDEN_FACTOR : intervalMs)
       }
     }
     const run = () => (queue = queue.then(once))
@@ -132,7 +133,7 @@ export function usePoll<T>(load: () => Promise<T>, deps: readonly unknown[], int
     return () => { active = false; clearTimeout(timer); document.removeEventListener('visibilitychange', shown) }
   }, [...deps, intervalMs, enabled])
   const reload = useCallback(() => refresh.current(), [])
-  return { data: state.data, error: state.error, reload }
+  return useMemo(() => ({ data: state.data, error: state.error, reload }), [state, reload])
 }
 
 export const DECISION_FILTERS = ['work', 'stop', 'ignore', 'unavailable', 'all'] as const

@@ -103,8 +103,8 @@ it('adds, copies, renames, disables and deletes rules in Policy without touching
   await click(zh['tab.eval'])
   await click(find(zh['tab.settings'], '.dt-status-head button'))
   await click(zh.addRule)
-  await type(field<HTMLInputElement>(zh.ruleName), '文档')
-  await type(field<HTMLTextAreaElement>(zh.ruleInstruction), '修复失效链接')
+  await type(field('input', zh.ruleName), '文档')
+  await type(field('textarea', zh.ruleInstruction), '修复失效链接')
   await click(zh.duplicate)
   expect(all('.dt-rule').map(rule => rule.querySelector('[data-disclosure-row]')!.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('文档 副本')]))
   await click('启用规则：文案修改')
@@ -145,14 +145,14 @@ it('sets the Feishu admission table per receiving scope, offering only the cells
     row.querySelectorAll('select').length])
   // Chats receiving every message have all three cells; @-only chats only the mention cell; other chats nothing while not received.
   expect(rows).toEqual([['团队群', 3], ['另一个群', 1], ['其他群', 0], ['私聊', 1]])
-  const cell = field<HTMLSelectElement>('团队群 · 名单外 · 点名智能体')
+  const cell = field('select', '团队群 · 名单外 · 点名智能体')
   expect(cell.value).toBe('ignore')
   await type(cell, 'explicit')
   // The warning is an icon in a slot every cell reserves, with the text on hover, so the table does not move.
   expect(document.querySelector('.dt-admission .dt-info-warn')?.getAttribute('aria-label')).toBe(zh.admissionAnyoneWarning)
   expect(all('.dt-admission-slot')).toHaveLength(5)
   // A message not addressed to the bot cannot be an explicit request.
-  expect([...field<HTMLSelectElement>('团队群 · 名单外 · 未 @').options].map(option => option.value)).toEqual(['inferred', 'ignore'])
+  expect([...field('select', '团队群 · 名单外 · 未 @').options].map(option => option.value)).toEqual(['inferred', 'ignore'])
   await click(zh.save)
   expect(server.settings.policy.sources.feishu!.admission).toEqual({ oc_team: { unlistedAddressed: 'explicit' } })
 })
@@ -184,7 +184,7 @@ it('lists each Source\'s bots next to its people and saves them, and sets the Gi
   const rows = () => all('.dt-admission tbody tr').map(row => [row.querySelector('.dt-admission-scope')!.firstChild?.textContent,
     row.querySelector('.dt-admission-scope small')?.textContent, row.querySelectorAll('select').length])
   expect(rows()).toEqual([['新 Issue', '仅 @', 1], ['新 PR', '仅 @', 1], ['评论', '仅 @', 1], ['默认分支的 CI', '不接收', 0]])
-  expect(field<HTMLSelectElement>('新 Issue · 名单外 · 点名智能体').value).toBe('ignore')
+  expect(field('select', '新 Issue · 名单外 · 点名智能体').value).toBe('ignore')
   await click(zh.save)
   expect(server.settings.policy.sources.feishu!.bots).toEqual([{ id: 'cli_reviewer', name: '评审机器人' }])
   expect(server.settings.policy.sources.github!.bots).toEqual([{ id: 'dependabot[bot]' }])
@@ -202,7 +202,7 @@ it('shows the GitHub Source\'s switches for what it receives across the reposito
     ['Receive the default branch\'s CI', 'true']])
   await click(find('Receive comments in the repository', '[role="switch"]'))
   await act(async () => { github.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) }); await settle()
-  expect(server.settings.sources.github!.config).toMatchObject({ observeIssues: true, observeComments: true, observeCi: true })
+  expect(server.settings.sources.github.config).toMatchObject({ observeIssues: true, observeComments: true, observeCi: true })
   await click(find(en['term.eval'], '.dt-settings-link'))
   await click(find(en['source.github'], '.dt-subtab'))
   const rows = all('.dt-admission tbody tr').map(row => [row.querySelector('.dt-admission-scope')!.firstChild?.textContent,

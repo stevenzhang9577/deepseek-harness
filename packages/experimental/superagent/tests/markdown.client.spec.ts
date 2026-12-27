@@ -17,7 +17,16 @@ it('reads bold, inline code and links, and shows a bare address by its host and 
   expect(linkify('<b>**not bold**</b>')).toEqual([{ kind: 'text', text: '<b>**not bold**</b>' }])
 })
 
-it('keeps a link to anything but a web address as text, and leaves the punctuation after a bare address out of it', () => {
+it('recognizes only exact Codex thread references outside inline code', () => {
+  const id = '91415926-5358-4359-8979-323846264338'
+  const url = `codex://threads/${id}`
+  expect(inlines(`[Open](${url})`)).toEqual([{ kind: 'thread', id, text: 'Open' }])
+  expect(inlines(`\`[Open](${url})\``)).toEqual([{ kind: 'code', text: `[Open](${url})` }])
+  for (const path of [url + '?redirect=other', url + '#fragment', url + '/extra', 'codex://threads/not-an-id', `other://threads/${id}`])
+    expect(inlines(`[Open](${path})`).every(part => part.kind === 'text')).toBe(true)
+})
+
+it('keeps untrusted schemes as text and leaves trailing punctuation outside bare links', () => {
   for (const text of ['[x](javascript:alert(1))', '[x](data:text/html,<b>hi</b>)']) {
     expect(inlines(text).every(part => part.kind === 'text')).toBe(true)
     expect(inlines(text).map(part => part.text).join('')).toBe(text)

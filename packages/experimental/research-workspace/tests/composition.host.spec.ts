@@ -90,7 +90,7 @@ class FixtureModel extends LlmAdapter {
       result = {
         tldr: 'The study caps the number of retrieved memories.',
         sections: ['背景', '方法', '实验', '局限'].map(title => ({
-          title, text: 'At most five memories are retrieved.', evidence: [excerpt],
+          title, text: 'Compare memory budgets.', evidence: [tokenEvidence ?? excerpt],
         })),
       }
     }
@@ -281,6 +281,26 @@ it('loads the opt-in bundle and preserves summaries, excerpts, corrected notes a
     })
     await awaitFinished(restarted.research, ownPlan.id)
     expect(restarted.research.topics().find(value => value.id === personal.id)?.versions.at(-1)?.proposal).toContain('## Hypothesis')
+    f.removeAttachment()
+    const calls = restarted.adapter.calls
+    const review = await restarted.research.draft({
+      topicId: topic.id, sessionId: replacementSession.id, expectedVersion: 3, ideaIndex: 0, paperIds: [],
+    })
+    expect(review.status).toBe('paused')
+    expect(review.sources).toContainEqual(expect.objectContaining({ paperId: paper.id, kind: 'missing' }))
+    expect(restarted.adapter.calls).toBe(calls)
+    const jobs = await Promise.all(Array.from({ length: 41 }, () => restarted.research.summarize({
+      sessionId: replacementSession.id, paperIds: [library.papers.find(item => item.id !== paper.id)!.id],
+    })))
+    await vi.waitFor(() => {
+      expect(jobs.every(job => restarted.research.job(job.id).status === 'completed')).toBe(true)
+    }, { timeout: 6000 })
+    expect(restarted.research.jobs().filter(job => job.status === 'completed')).toHaveLength(40)
+    expect(restarted.research.jobs()).toContainEqual(review)
+    await restarted.research.resume(review.id, replacementSession.id)
+    await awaitFinished(restarted.research, review.id)
+    expect(restarted.research.topics().find(value => value.id === topic.id)?.versions.at(-1)?.sources)
+      .toContainEqual(expect.objectContaining({ kind: 'quotation', versionId: evidence.versionId }))
   } finally {
     vi.unstubAllGlobals()
     await active?.fiber.dispose()

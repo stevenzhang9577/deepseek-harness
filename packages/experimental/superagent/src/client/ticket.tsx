@@ -1,7 +1,7 @@
 /** Ticket detail page: stage and actions, Mandate details, undelivered/delivered Inputs, subscribed Threads, and Assignments. */
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { ApiError, usePoll, type TicketPageView } from './api.ts'
-import { Button, DisclosureRow, Dot, Icon, Tag, type IconName, type TagTone } from './controls.tsx'
+import { DisclosureRow, Dot, Icon, ItemButton, Tag, type IconName, type TagTone } from './controls.tsx'
 import { decisionMark, reportDot, ticketMark } from './marks.ts'
 import { usePanel } from './provider.tsx'
 import { settingsRoute } from './route.ts'
@@ -17,8 +17,8 @@ function InputLine({ input, earlier = [] }: { input: Input; earlier?: { id: stri
   return <li className="dt-row">
     <Dot state={input.delivered ? 'idle' : 'warning'} label={input.delivered ? t('inputDelivered') : t('inputUndelivered')} />
     <div className="dt-row-main">
-      {trigger ? <div className="dt-row-title"><button type="button" className="dt-open" onClick={() => navigate({ page: 'trigger',
-        id: trigger.thread, query: { trigger: trigger.id } })}>
+      {trigger ? <div className="dt-row-title"><button type="button" className="dt-open" onClick={() => { navigate({ page: 'trigger',
+        id: trigger.thread, query: { trigger: trigger.id } }) }}>
         {actorName(t, trigger.actor)}{t('labelSeparator')}{readableMarkers(t, trigger.preview) || t('empty')}
       </button></div> : <div className="dt-row-title">{valueLabel(t, 'input', input.kind)}</div>}
       <div className="dt-row-meta">{input.kind === 'trigger' && <span>{valueLabel(t, 'input', input.kind)}</span>}<When
@@ -39,7 +39,8 @@ function InputList({ inputs }: { inputs: Input[] }) {
 
 function Details({ icon, title, open = false, children }: { icon: IconName; title: ReactNode; open?: boolean; children: ReactNode }) {
   const [shown, setShown] = useState(open)
-  return <DisclosureRow icon={<Icon name={icon} />} title={title} open={shown} onToggle={() => setShown(!shown)}>
+  const toggleDetails = useCallback(() => { setShown(!shown) }, [shown])
+  return <DisclosureRow icon={<Icon name={icon} />} title={title} open={shown} onToggle={toggleDetails}>
     <div className="dt-disclosure-body">{children}</div>
   </DisclosureRow>
 }
@@ -80,12 +81,12 @@ function MandateDetails({ ticket, actor }: { ticket: TicketPageView; actor: stri
   const facts = ticket.basis.facts.filter(item => !(item.name === 'sender' && item.value === actor))
   const direction = decision?.direction
   const rows: [string, ReactNode][] = decision ? [
-    [t('term.trigger'), <button type="button" className="dt-trigger-link" onClick={() => navigate({ page: 'trigger', id: decision.thread,
-      query: { trigger: decision.triggerIds[0] ?? '' } })}>
+    [t('term.trigger'), <button key="trigger" type="button" className="dt-trigger-link" onClick={() => { navigate({ page: 'trigger', id: decision.thread,
+      query: { trigger: decision.triggerIds[0] ?? '' } }) }}>
       <span className="dt-trigger-text">{readableMarkers(t, decision.preview) || t('empty')}</span>
       <span className="dt-row-meta"><span>{valueLabel(t, 'source', mandate.actor.source)} · {actor}</span><When at={decision.at} /></span>
     </button>],
-    [t('term.decision'), <div className="dt-kv-stack">
+    [t('term.decision'), <div key="decision" className="dt-kv-stack">
       <span>{decisionMark(t, decision.outcome).label}</span>
       <Hint>{reasonLabel(t, decision.reason)}</Hint>
       {decision.rules.map(rule => <Hint key={rule.id}>{t(rule.matched ? 'ruleMatched' : 'ruleUnmatched', { rule: rule.name,
@@ -96,8 +97,8 @@ function MandateDetails({ ticket, actor }: { ticket: TicketPageView; actor: stri
         { evidence: direction.evidence })}</Hint>}
     </div>],
   ] : []
-  const version = <button type="button" className="dt-textlink dt-mono" onClick={() => navigate(settingsRoute('eval',
-    { version: mandate.policyVersion }))}>{mandate.policyVersion.slice(0, 8)}</button>
+  const version = <button type="button" className="dt-textlink dt-mono" onClick={() => { navigate(settingsRoute('eval',
+    { version: mandate.policyVersion })) }}>{mandate.policyVersion.slice(0, 8)}</button>
   return <Section title={t('mandateDetails')} icon="shield">
     <KeyValues rows={[...rows, [t('term.scope'), legacy ? t('legacyScopeShort') : mandate.scope || t('empty')],
       ...facts.map((item): [string, string] => [valueLabel(t, 'basis', item.name), fact(item)]),
@@ -110,17 +111,17 @@ const mergeTones: Record<GovernedMerges[number]['state'], TagTone> = {
   awaiting_review: 'warning', awaiting_checks: 'info', in_flight: 'info', merged: 'success', unknown: 'warning', rejected: 'danger',
 }
 
-function MergeRequests({ requests, onReconcile }: { requests: GovernedMerges; onReconcile(id: string): Promise<void> }) {
+function MergeRequests({ requests, onReconcile }: { requests: GovernedMerges; onReconcile: (id: string) => Promise<void> }) {
   const { t } = usePanel()
   const [checking, setChecking] = useState<string>()
   const [failure, setFailure] = useState<{ id: string; message: string }>()
-  const reconcile = async (id: string) => {
+  const reconcile = useCallback((id: string) => {
     setChecking(id)
     setFailure(undefined)
-    try { await onReconcile(id) }
-    catch (error) { setFailure({ id, message: error instanceof Error ? error.message : String(error) }) }
-    finally { setChecking(undefined) }
-  }
+    void onReconcile(id).catch((error: unknown) => {
+      setFailure({ id, message: error instanceof Error ? error.message : String(error) })
+    }).finally(() => { setChecking(undefined) })
+  }, [onReconcile])
   return <Section title={t('governedMerges')} count={requests.length} icon="pull">
     <ul className="dt-list">{requests.map(request => <li key={request.id} className="dt-row">
       <div className="dt-row-main">
@@ -138,8 +139,8 @@ function MergeRequests({ requests, onReconcile }: { requests: GovernedMerges; on
           && <Hint>{request.detail}</Hint>}
         {failure?.id === request.id && <p role="alert">{failure.message}</p>}
       </div>
-      {request.state === 'unknown' && <div className="dt-row-actions"><Button variant="outline" disabled={checking !== undefined}
-        onClick={() => void reconcile(request.id)}>{t(checking === request.id ? 'mergeChecking' : 'mergeReconcile')}</Button></div>}
+      {request.state === 'unknown' && <div className="dt-row-actions"><ItemButton variant="outline" disabled={checking !== undefined}
+        item={request.id} onAction={reconcile}>{t(checking === request.id ? 'mergeChecking' : 'mergeReconcile')}</ItemButton></div>}
     </li>)}</ul>
   </Section>
 }
@@ -147,7 +148,11 @@ function MergeRequests({ requests, onReconcile }: { requests: GovernedMerges; on
 export function TicketPage({ id }: { id: string }) {
   const { t, call } = usePanel()
   const { data, error, reload } = usePoll(() => call('GET tickets/:id', { id }), [id])
-  const after = async (request: Promise<unknown>) => { await request; await reload() }
+  const after = useCallback(async (request: Promise<unknown>) => { await request; await reload() }, [reload])
+  const retryTicket = useCallback(() => after(call('POST tickets/:id/retry', { id })), [after, call, id])
+  const reconcileMerge = useCallback((operation: string) =>
+    after(call('POST tickets/:id/merges/:operation/reconcile', { id, operation })), [after, call, id])
+  const stopTicket = useCallback(() => after(call('POST tickets/:id/stop', { id })), [after, call, id])
   if (!data) return <><PageHead
     title={t('term.ticket')} />{error instanceof ApiError && error.missing ? <Hint>{t('ticketNotFound')}</Hint> : <LoadState
     error={error} loading />}</>
@@ -169,7 +174,7 @@ export function TicketPage({ id }: { id: string }) {
       {opening?.url && <ActionLink href={opening.url}>{t('openThread', { source: valueLabel(t, 'source', opening.source) })}</ActionLink>}
       {data.actions.retry && <ConfirmButton variant="outline" icon="refresh" label={t('retry')} title={t('retryTitle')}
         message={t('retryConfirm', { title: data.title })}
-        onConfirm={() => after(call('POST tickets/:id/retry', { id }))} />}
+        onConfirm={retryTicket} />}
       {data.sessionId && <SessionButton variant="outline" sessionId={data.sessionId} />}
     </PageHead>
     {error && <LoadState error={error} loading={false} />}
@@ -194,7 +199,7 @@ export function TicketPage({ id }: { id: string }) {
     </p>}
     <MandateDetails ticket={data} actor={actor} />
     {data.governedMerges && <MergeRequests requests={data.governedMerges}
-      onReconcile={operation => after(call('POST tickets/:id/merges/:operation/reconcile', { id, operation }))} />}
+      onReconcile={reconcileMerge} />}
     {undelivered.length > 0 && <Section title={t('undeliveredInputs')} count={undelivered.length}>
       <Hint>{data.deliveryError ? t('inputRetryHint') : data.paused ? t('inputPausedHint') : t('inputWaitingHint')}</Hint>
       <InputList inputs={undelivered} />
@@ -224,16 +229,16 @@ export function TicketPage({ id }: { id: string }) {
         <InputList inputs={data.inputs.filter(input => input.delivered)} />
       </Details>}
       <Details icon="hash" title={t('identifiers')}>
-        <KeyValues rows={[[t('ticketId'), <span className="dt-mono">{data.id}</span>], [t('executionDirectory'), <span
+        <KeyValues rows={[[t('ticketId'), <span key="ticketId" className="dt-mono">{data.id}</span>], [t('executionDirectory'), <span key="directory"
           className="dt-mono">{data.directory ?? t('empty')}</span>],
-        ...legacy && data.mandate.scope ? [[t('legacyAssignment'), <span
+        ...legacy && data.mandate.scope ? [[t('legacyAssignment'), <span key="assignment"
           className="dt-mono dt-clamp">{data.mandate.scope}</span>] as [string, ReactNode]] : []]} />
       </Details>
     </div>
     {data.actions.stop && <div className="dt-danger-zone">
       <span className="dt-hint">{t('stopHint')}</span>
       <ConfirmButton variant="outline" label={t('stop')} title={t('stopConfirmTitle')} message={t('stopConfirm', { title: data.title })}
-        onConfirm={() => after(call('POST tickets/:id/stop', { id }))} />
+        onConfirm={stopTicket} />
     </div>}
   </>
 }

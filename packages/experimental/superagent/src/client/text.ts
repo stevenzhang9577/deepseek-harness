@@ -7,6 +7,12 @@ import type { Health } from '../sources/host.ts'
 import { reasonText, type Reason } from '../core/reasons.ts'
 
 export type T = Translate<DshSuperagentKey>
+/**
+ * Short project label for local and remote session directories.
+ * @param path - Full project path.
+ * @returns The last directory name, or the root path itself.
+ */
+export const projectName = (path: string): string => path.split(/[\\/]/u).filter(Boolean).at(-1) ?? path
 export const errorText = (failure: unknown): string => failure instanceof Error ? failure.message : String(failure)
 export const localized = (t: T, text: Localized | string | undefined): string =>
   typeof text === 'string' ? text : text ? text[t('lang') === 'en' ? 'en' : 'zh'] : ''

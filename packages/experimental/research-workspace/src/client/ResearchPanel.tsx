@@ -1,7 +1,8 @@
 /** Compose the literature library, paper reader, topics, and one shared generation queue. */
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { type ComponentProps, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, SegmentedTabs, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { ItemButton } from './ItemButton.tsx'
 import type { InjectFace, PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   EvidenceRef, LibraryPaper, LibraryView as LibrarySnapshot, ReadingPosition, ResearchJob, ResearchJobId, ResearchTopic,
@@ -121,7 +122,7 @@ export function ResearchPanel({ useStore, actions, api, t }: PanelProps): ReactN
     return () => { current = false; clearTimeout(timer) }
   }, [api, pendingJobs, busy, jobs])
 
-  const perform = async <T,>(
+  const perform = useCallback(async <T,>(
     work: () => Promise<T>,
     failure: ResearchKey = 'failure.action',
     success?: ResearchKey,
@@ -143,7 +144,7 @@ export function ResearchPanel({ useStore, actions, api, t }: PanelProps): ReactN
     } finally {
       setBusy(false)
     }
-  }
+  }, [])
   const updatePaper = useCallback((paper: LibraryPaper) => {
     setSnapshot(previous => previous === undefined ? previous : {
       ...previous, library: { ...previous.library, papers: previous.library.papers.map(item => item.id === paper.id ? paper : item) },
@@ -154,27 +155,31 @@ export function ResearchPanel({ useStore, actions, api, t }: PanelProps): ReactN
       ...previous, topics: [updated, ...previous.topics.filter(item => item.id !== updated.id)],
     })
   }, [])
-  const updateJob = (job: ResearchJob): void => {
+  const updateJob = useCallback((job: ResearchJob): void => {
     setSnapshot(previous => previous === undefined ? previous : {
       ...previous, jobs: [job, ...previous.jobs.filter(item => item.id !== job.id)],
     })
-  }
-  const startJob = (start: () => Promise<ResearchJob>): void => {
-    void perform(start, 'failure.action', 'jobs.started').then((job) => { if (job !== undefined) updateJob(job) })
-  }
-  const rememberReading = (position: ReadingPosition): void => {
+  }, [])
+  const startJob = useCallback((start: () => Promise<ResearchJob>): void => {
+    void perform(start).then((job) => {
+      if (!job) return
+      updateJob(job)
+      setFeedback({ message: job.status === 'paused' ? 'jobs.review' : 'jobs.started', error: false })
+    })
+  }, [perform, updateJob])
+  const rememberReading = useCallback((position: ReadingPosition): void => {
     setSnapshot(previous => previous === undefined ? previous : { ...previous, library: { ...previous.library, lastReading: position } })
     void api.position(position).catch(() => { setFeedback({ message: 'failure.position', error: true }) })
-  }
-  const rememberOffset = (): void => {
+  }, [api])
+  const rememberOffset = useCallback((): void => {
     offsets.current[section] = scroller.current?.scrollTop ?? 0
-  }
-  const openEvidence = (evidence: EvidenceRef): void => {
+  }, [section])
+  const openEvidence = useCallback((evidence: EvidenceRef): void => {
     rememberOffset()
     offsets.current.reader = 0
     actions.openPaper({ paperId: evidence.paperId, page: evidence.page, evidence }, 'topic')
-  }
-  const changeSection = (next: 'library' | 'topic'): void => {
+  }, [rememberOffset, actions])
+  const changeSection = useCallback((next: 'library' | 'topic'): void => {
     rememberOffset()
     actions.show(next)
     setFeedback(undefined)
@@ -191,8 +196,87 @@ export function ResearchPanel({ useStore, actions, api, t }: PanelProps): ReactN
         return { ...previous, topics: [...refreshed.values()].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)) }
       })
     }).catch(() => { setFeedback({ message: 'failure.load', error: true }) })
-  }
+  }, [rememberOffset, actions, topic, topicId, api])
 
+  const retryLoading = useCallback(() => { setAttempt(value => value + 1) }, [])
+  const changeJob = useCallback<NonNullable<ComponentProps<typeof JobActivity>['onChange']>>((jobId, kind) => {
+    void perform(() => api[kind](jobId)).then((job) => { if (job !== undefined) updateJob(job) })
+  }, [perform, api, updateJob])
+  const openPaper = useCallback<NonNullable<ComponentProps<typeof LibraryView>['onOpen']>>((paperId) => {
+    const position = { paperId, page: 1 }
+    rememberOffset()
+    offsets.current.reader = 0
+    setFeedback(undefined)
+    actions.openPaper(position, 'library')
+    rememberReading(position)
+  }, [rememberOffset, actions, rememberReading])
+  const resumeReading = useCallback(() => {
+    if (resume === undefined) return
+    rememberOffset()
+    actions.openPaper(resume, 'library')
+  }, [resume, rememberOffset, actions])
+  const loadCollections = useCallback(() => perform(api.collections, 'failure.collections'), [perform, api])
+  const syncLibrary = useCallback<NonNullable<ComponentProps<typeof LibraryView>['onSync']>>(async (collectionId) => {
+    const library = await perform(() => api.sync(collectionId), 'failure.collections', 'library.updated')
+    if (library === undefined) return false
+    setSnapshot(previous => previous === undefined ? previous : { ...previous, library })
+    actions.selectPapers(paperIds.filter(id => library.papers.some(item => item.id === id)))
+    return true
+  }, [perform, api, actions, paperIds])
+  const summarizeSelection = useCallback(() => { startJob(() => api.summarize(paperIds)) }, [startJob, api, paperIds])
+  const startTopic = useCallback(() => { setCreatingTopic(true); changeSection('topic') }, [changeSection])
+  const createTopic = useCallback<NonNullable<ComponentProps<typeof TopicView>['onCreate']>>(async (question) => {
+    const updated = await perform(() => api.createTopic(question))
+    if (updated === undefined) return false
+    updateTopic(updated)
+    actions.selectTopic(updated.id)
+    setCreatingTopic(false)
+    return true
+  }, [perform, api, updateTopic, actions])
+  const saveNote = useCallback<NonNullable<ComponentProps<typeof TopicView>['onNote']>>(async (note, noteId) => {
+    if (topic === undefined) return false
+    const updated = await perform(() => noteId === undefined ? api.addNote(topic.id, note) : api.editNote(topic.id, noteId, note))
+    if (updated !== undefined) updateTopic(updated)
+    return updated !== undefined
+  }, [topic, perform, api, updateTopic])
+  const comparePapers = useCallback<NonNullable<ComponentProps<typeof TopicView>['onCompare']>>((selected, version, index) => {
+    if (topic !== undefined) startJob(() => api.draft(topic.id, selected, version, index))
+  }, [topic, startJob, api])
+  const reviseProposal = useCallback<NonNullable<ComponentProps<typeof TopicView>['onRevise']>>(async (text, version) => {
+    if (topic === undefined) return false
+    const updated = await perform(() => api.revise(topic.id, text, version), 'failure.stale', 'topic.proposalSaved')
+    if (updated !== undefined) updateTopic(updated)
+    return updated !== undefined
+  }, [topic, perform, api, updateTopic])
+  const searchRelated = useCallback<NonNullable<ComponentProps<typeof TopicView>['onSearch']>>(async (query) => {
+    if (topic === undefined) return false
+    const updated = await perform(() => api.searchRelated(topic.id, query))
+    if (updated !== undefined) updateTopic(updated)
+    return updated !== undefined
+  }, [topic, perform, api, updateTopic])
+  const saveIdea = useCallback<NonNullable<ComponentProps<typeof TopicView>['onIdea']>>(async (title, hypothesis, ids, version) => {
+    if (topic === undefined) return false
+    const updated = await perform(() => api.saveIdea(topic.id, title, hypothesis, ids, version), 'failure.stale')
+    if (updated !== undefined) updateTopic(updated)
+    return updated !== undefined
+  }, [topic, perform, api, updateTopic])
+  const copyProposal = useCallback<NonNullable<ComponentProps<typeof TopicView>['onCopy']>>((text) => { void perform(() => navigator.clipboard.writeText(text), 'failure.action', 'topic.copied') }, [perform])
+  const exportProposal = useCallback<NonNullable<ComponentProps<typeof TopicView>['onDownload']>>((question, version, text) => {
+    try {
+      downloadProposal(question, version, text)
+    } catch {
+      setFeedback({ message: 'failure.action', error: true })
+    }
+  }, [])
+  const changePage = useCallback<NonNullable<ComponentProps<typeof PaperReader>['onPage']>>((position) => {
+    actions.setPage(position)
+    if (readerOrigin === 'library' && position.evidence === undefined) rememberReading(position)
+  }, [actions, readerOrigin, rememberReading])
+  const selectUpdatedTopic = useCallback<NonNullable<ComponentProps<typeof PaperReader>['onTopic']>>((updated) => { updateTopic(updated); actions.selectTopic(updated.id) }, [updateTopic, actions])
+  const returnFromReader = useCallback(() => { changeSection(readerOrigin) }, [changeSection, readerOrigin])
+  const summarizePaper = useCallback<NonNullable<ComponentProps<typeof PaperReader>['onSummary']>>((force) => {
+    if (reader) startJob(() => api.summarize([reader.paperId], force))
+  }, [startJob, api, reader])
   return <main className={css.workspace}>
     <header className={css.workspaceHeader}>
       <p className={css.wordmark}>{t('nav.research')}</p>
@@ -207,43 +291,24 @@ export function ResearchPanel({ useStore, actions, api, t }: PanelProps): ReactN
       </p>}
       {loadFailed && <div className={css.notice} role="alert">
         {t('failure.load')}
-        <Button size="sm" onClick={() => { setAttempt(value => value + 1) }}>{t('common.retry')}</Button>
+        <Button size="sm" onClick={retryLoading}>{t('common.retry')}</Button>
       </div>}
       {pollFailed && <p className={css.notice} role="status">{t('failure.load')}</p>}
       {snapshot === undefined ? !loadFailed && <div className={css.center} role="status" aria-label={t('common.loading')}>
         <StateDot state="ongoing" size={18} />
       </div> : <>
-        {jobs.length > 0 && <JobActivity jobs={jobs} busy={busy} t={t} onChange={(jobId, kind) => {
-          void perform(() => api[kind](jobId)).then((job) => { if (job !== undefined) updateJob(job) })
-        }} />}
+        {jobs.length > 0 && <JobActivity jobs={jobs} busy={busy} t={t} onChange={changeJob} />}
         <div role="tabpanel" id={tabsId + '-library-panel'} aria-labelledby={tabsId + '-library'} hidden={section !== 'library'}>
           <LibraryView key={snapshot.library.collection?.id ?? 'empty'} value={snapshot.library} selected={paperIds}
             lastPaper={snapshot.library.papers.find(paper => paper.id === resume?.paperId)}
             busy={busy}
             onSelect={actions.selectPapers}
-            onOpen={(paperId) => {
-              const position = { paperId, page: 1 }
-              rememberOffset()
-              offsets.current.reader = 0
-              setFeedback(undefined)
-              actions.openPaper(position, 'library')
-              rememberReading(position)
-            }}
-            onResume={() => {
-              if (resume === undefined) return
-              rememberOffset()
-              actions.openPaper(resume, 'library')
-            }}
-            onCollections={() => perform(api.collections, 'failure.collections')}
-            onSync={async (collectionId) => {
-              const library = await perform(() => api.sync(collectionId), 'failure.collections', 'library.updated')
-              if (library === undefined) return false
-              setSnapshot(previous => previous === undefined ? previous : { ...previous, library })
-              actions.selectPapers(paperIds.filter(id => library.papers.some(item => item.id === id)))
-              return true
-            }}
-            onSummary={() => { startJob(() => api.summarize(paperIds)) }}
-            onTopic={() => { setCreatingTopic(true); changeSection('topic') }}
+            onOpen={openPaper}
+            onResume={resumeReading}
+            onCollections={loadCollections}
+            onSync={syncLibrary}
+            onSummary={summarizeSelection}
+            onTopic={startTopic}
             t={t}
           />
         </div>
@@ -251,49 +316,14 @@ export function ResearchPanel({ useStore, actions, api, t }: PanelProps): ReactN
           <TopicView topics={snapshot.topics} topic={topic} papers={snapshot.library.papers} selection={paperIds}
             creating={creatingTopic} busy={busy || jobs.some(job => job.topicId === topic?.id && active(job))}
             onCreateMode={setCreatingTopic} onSelect={actions.selectTopic}
-            onCreate={async (question) => {
-              const updated = await perform(() => api.createTopic(question))
-              if (updated === undefined) return false
-              updateTopic(updated)
-              actions.selectTopic(updated.id)
-              setCreatingTopic(false)
-              return true
-            }}
-            onNote={async (note, noteId) => {
-              if (topic === undefined) return false
-              const updated = await perform(() => noteId === undefined ? api.addNote(topic.id, note) : api.editNote(topic.id, noteId, note))
-              if (updated !== undefined) updateTopic(updated)
-              return updated !== undefined
-            }}
-            onCompare={(selected, version, index) => {
-              if (topic !== undefined) startJob(() => api.draft(topic.id, selected, version, index))
-            }}
-            onRevise={async (text, version) => {
-              if (topic === undefined) return false
-              const updated = await perform(() => api.revise(topic.id, text, version), 'failure.stale', 'topic.proposalSaved')
-              if (updated !== undefined) updateTopic(updated)
-              return updated !== undefined
-            }}
-            onSearch={async (query) => {
-              if (topic === undefined) return false
-              const updated = await perform(() => api.searchRelated(topic.id, query))
-              if (updated !== undefined) updateTopic(updated)
-              return updated !== undefined
-            }}
-            onIdea={async (title, hypothesis, ids, version) => {
-              if (topic === undefined) return false
-              const updated = await perform(() => api.saveIdea(topic.id, title, hypothesis, ids, version), 'failure.stale')
-              if (updated !== undefined) updateTopic(updated)
-              return updated !== undefined
-            }}
-            onCopy={(text) => { void perform(() => navigator.clipboard.writeText(text), 'failure.action', 'topic.copied') }}
-            onDownload={(question, version, text) => {
-              try {
-                downloadProposal(question, version, text)
-              } catch {
-                setFeedback({ message: 'failure.action', error: true })
-              }
-            }}
+            onCreate={createTopic}
+            onNote={saveNote}
+            onCompare={comparePapers}
+            onRevise={reviseProposal}
+            onSearch={searchRelated}
+            onIdea={saveIdea}
+            onCopy={copyProposal}
+            onDownload={exportProposal}
             onEvidence={openEvidence}
             t={t}
           />
@@ -302,12 +332,9 @@ export function ResearchPanel({ useStore, actions, api, t }: PanelProps): ReactN
           <PaperReader key={reader.paperId} location={reader} generationRevision={reloadReader} topics={snapshot.topics}
             selectedTopic={topic?.id} api={api}
             busy={busy || jobs.some(job => active(job) && job.items.some(item => item.paperId === reader.paperId))}
-            onPage={(position) => {
-              actions.setPage(position)
-              if (readerOrigin === 'library' && position.evidence === undefined) rememberReading(position)
-            }} onPaper={updatePaper} onTopic={(updated) => { updateTopic(updated); actions.selectTopic(updated.id) }}
-            onBack={() => { changeSection(readerOrigin) }}
-            backLabel={t(readerOrigin === 'topic' ? 'nav.backTopic' : 'nav.backLibrary')} onSummary={(force) => { startJob(() => api.summarize([reader.paperId], force)) }} t={t} />
+            onPage={changePage} onPaper={updatePaper} onTopic={selectUpdatedTopic}
+            onBack={returnFromReader}
+            backLabel={t(readerOrigin === 'topic' ? 'nav.backTopic' : 'nav.backLibrary')} onSummary={summarizePaper} t={t} />
         </div>}
       </>}
     </div>
@@ -323,6 +350,9 @@ function JobActivity({ jobs, busy, onChange, t }: {
   t: ResearchT
 }): ReactNode {
   const latest = jobs.find(job => active(job) || job.status === 'paused' || job.status === 'interrupted') ?? jobs[0]
+  const pause = useCallback((id: ResearchJobId) => { onChange(id, 'pause') }, [onChange])
+  const resume = useCallback((id: ResearchJobId) => { onChange(id, 'resume') }, [onChange])
+  const retry = useCallback((id: ResearchJobId) => { onChange(id, 'retry') }, [onChange])
   if (latest === undefined) return null
   const needsAttention = jobs.filter(job => job.status === 'paused' || job.status === 'interrupted' || job.status === 'failed').length
   const done = latest.items.filter(item => item.status === 'completed' || item.status === 'skipped' || item.status === 'failed').length
@@ -332,6 +362,8 @@ function JobActivity({ jobs, busy, onChange, t }: {
       <span className={css.muted}>{t(latest.kind === 'summary' ? 'jobs.summary' : 'jobs.research')}</span>
       <span className={css.muted}>{t('jobs.progress', { done, total: latest.items.length })}</span>
       {needsAttention > 0 && <StateDot state="warning" />}
+      {jobs.some(job => job.status === 'paused' && job.sources?.some(source => source.kind !== 'current'))
+        && <span>{t('jobs.review')}</span>}
       <span className={css.muted}>{t(`jobs.${latest.status}`)}</span>
     </summary>
     <ul className={css.jobList}>
@@ -339,12 +371,18 @@ function JobActivity({ jobs, busy, onChange, t }: {
         <div className={css.subHeader}>
           <span>{t(job.kind === 'summary' ? 'jobs.summary' : 'jobs.research')} · {t(`jobs.${job.status}`)}</span>
           <div className={css.actions}>
-            {active(job) && <Button size="sm" disabled={busy} onClick={() => { onChange(job.id, 'pause') }}>{t('jobs.pause')}</Button>}
-            {(job.status === 'paused' || job.status === 'interrupted') && <Button size="sm" disabled={busy}
-              onClick={() => { onChange(job.id, 'resume') }}>{t('jobs.resume')}</Button>}
-            {job.status === 'failed' && <Button size="sm" disabled={busy} onClick={() => { onChange(job.id, 'retry') }}>{t('jobs.retry')}</Button>}
+            {active(job) && <ItemButton size="sm" disabled={busy} item={job.id} onAction={pause}>{t('jobs.pause')}</ItemButton>}
+            {(job.status === 'paused' || job.status === 'interrupted') && <ItemButton size="sm" disabled={busy}
+              item={job.id} onAction={resume}>{t('jobs.resume')}</ItemButton>}
+            {job.status === 'failed' && <ItemButton size="sm" disabled={busy} item={job.id} onAction={retry}>{t('jobs.retry')}</ItemButton>}
           </div>
         </div>
+        {job.status === 'paused' && job.sources?.some(source => source.kind !== 'current') && <div className={css.notice}>
+          <p>{t('jobs.reviewHelp')}</p>
+          {job.sources.filter(source => source.kind !== 'current').map(source => <p key={source.paperId}>
+            {source.title} · {t(`source.${source.kind}`)} {source.versionId}
+          </p>)}
+        </div>}
         <ul>
           {job.items.map((item, index) => {
             const reason = failureKey(item.errorCode)

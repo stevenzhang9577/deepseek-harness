@@ -183,6 +183,26 @@ it.skipIf(webSnapshotMode() === 'record')('replays a research summary without ad
         evidence: section.evidence.map(ref => ({ page: ref.page, quote: ref.quote })),
       })),
     }, null, 2), web.mode)
+    zotero.removeAttachment()
+    const topic = await remote(web, 'researchWorkspace/createTopic', { question: 'Which papers still have current text?' }, id)
+    const review = await remote(web, 'researchWorkspace/draft', {
+      input: { topicId: topic.id, expectedVersion: 0, paperIds: [selected.id], sessionId },
+    }, z.object({ status: z.string() }))
+    expect(review.status).toBe('paused')
+    const browser = await chromium.launch()
+    try {
+      const page = await browser.newPage({ locale: 'en-US' })
+      await page.goto(web.authenticatedUrl)
+      await page.getByRole('button', { name: 'Research', exact: true }).click()
+      await page.getByText('Generation paused. Review sources in generation activity.', { exact: true }).click()
+      await page.getByText(`${title} · Metadata only`, { exact: true }).waitFor()
+      await page.getByRole('button', { name: 'Resume', exact: true }).waitFor()
+      const shots = process.env.DSH_SUPERAGENT_SCREENSHOT_DIR
+      if (shots) await page.screenshot({ path: join(shots, 'research-source-review.png'), animations: 'disabled' })
+      expect(active.session.deriveMessages()).toEqual(originalMessages)
+    } finally {
+      await browser.close()
+    }
   } finally {
     try {
       await scaffold?.close()

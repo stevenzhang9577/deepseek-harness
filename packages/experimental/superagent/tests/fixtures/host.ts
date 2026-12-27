@@ -52,9 +52,9 @@ type FakeAgent = {
   inbox: { nextTurn: UserMessage[]; nextStep: UserMessage[] }
   session: {
     header: { parentSession?: string }
-    snapshotEvents: () => unknown[]
+    readEvents: () => Promise<readonly unknown[]>
   }
-  cancel: Mock
+  cancel: Mock<(cause: unknown, options?: { keepInbox?: boolean }) => void>
   inject: Mock<(message: UserMessage) => void>
   steer: Mock<(message: UserMessage) => void>
   followup: Mock<(message: UserMessage) => void>
@@ -327,7 +327,7 @@ export async function startRuntime(seed?: (store: Store) => void, machine?: Part
       const session = {
         id: sessionId,
         header: {},
-        snapshotEvents: () => [],
+        readEvents: async () => [],
         requestHeader: () => undefined,
         append: vi.fn(),
       }

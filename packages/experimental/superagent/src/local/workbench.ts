@@ -1,14 +1,15 @@
 /** Local owner work, Session ownership, and per-action receipts independent of repository configuration. */
 import { randomUUID } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { isAbsolute, relative, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionLogOffset, type SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-tool-present/types'
-import type { AnalysisSession } from '../analysis/contracts.ts'
+import { excerptText, type AnalysisSession } from '../analysis/contracts.ts'
 import { dshEntries } from '../analysis/dsh.ts'
 import { boardCodexSessions } from '../analysis/codex.ts'
 import { runAgy } from './agy.ts'
@@ -18,11 +19,12 @@ import { key } from '../core/ids.ts'
 import type { Machine } from '../deployment.ts'
 import { KV } from '../kv.ts'
 import { LocalChat } from './chat.ts'
+import { ManagedCodex } from './managed-codex.ts'
 import { ClaudeTurns } from './claude.ts'
 import { CodexTurns } from './codex.ts'
 import type { LocalApproval, LocalDraft, LocalHandoff, LocalQuestion, LocalStart, LocalTask, LocalTaskView, LocalView, TaskProgress } from './contracts.ts'
 import { LocalBoard } from './board.ts'
-import type { BoardView, TerminalProcess } from './board-types.ts'
+import { codexThreadLink, type BoardView, type TerminalProcess } from './board-types.ts'
 import { LocalError, type NativeControls, type NativeResult, type NativeRun } from './native.ts'
 
 const RECENT_LIMIT = 40
@@ -40,11 +42,12 @@ const contains = (parent: string, child: string) => {
 
 interface ActiveTask {
   task: LocalTask
+  nativeActivityAt: number
   handoff: LocalHandoff | undefined
   readonly lifetime: AbortController
   pending?: Promise<void>
   submitted: boolean
-  stopping: boolean
+  stopping?: Promise<void>
   released: boolean
   controls?: NativeControls
   reply?: string
@@ -73,6 +76,7 @@ export class LocalWorkbench {
   /** Local home and archive across the native session directories. */
   readonly board: LocalBoard
   private readonly codex: CodexTurns
+  private readonly managed: ManagedCodex
   private readonly claude: ClaudeTurns
   private readonly active = new Map<string, ActiveTask>()
   private readonly approvals = new Map<string, ApprovalRequest>()
@@ -88,17 +92,45 @@ export class LocalWorkbench {
    */
   constructor(private readonly ctx: Context, private readonly store: Store, private readonly analysis: LocalAnalysis,
     private readonly machine: Machine, private readonly lifetime: AbortSignal) {
-    this.codex = new CodexTurns(ctx.subprocess, machine.analysisCodexCli, machine.localCodexSocket, ctx.logger)
-    this.claude = new ClaudeTurns(ctx.subprocess, machine.localClaudeCli)
+    const savedRootlessBase = store.get(KV.local.managedRootlessProjectBase)
+    const rootlessBase = savedRootlessBase ?? machine.localCodexProjectRoot.get()
+    if (!machine.desktopCodexProjects && savedRootlessBase === undefined) {
+      // Native projects without registered roots used this base before the setting became editable.
+      store.set(KV.local.managedRootlessProjectBase, rootlessBase)
+    }
+    this.codex = new CodexTurns(ctx.subprocess, machine.analysisCodexCli, machine.localCodexSocket,
+      ctx.logger, machine.desktopCodexProjects, rootlessBase)
+    this.claude = new ClaudeTurns(ctx.subprocess, machine)
     this.board = new LocalBoard(store, {
       codex: signal => boardCodexSessions(ctx.subprocess, machine.analysisCodexCli, machine.localCodexSocket, signal),
-      claude: async signal => this.claude.boardSessions((await analysis.list('claude')).sessions, signal),
-      agy: async () => (await analysis.list('agy')).sessions.map(session => ({ ...session, state: 'recent' as const, archived: false })),
+      claude: async (signal, pinned) => this.claude.boardSessions((await analysis.list('claude', pinned)).sessions, signal),
+      agy: async (_signal, pinned) => (await analysis.list('agy', pinned)).sessions.map(session => ({ ...session, state: 'recent' as const, archived: false })),
     }, lifetime, !!machine.localCodexSocket)
+    this.managed = new ManagedCodex({ store, provider: this.codex, lifetime,
+      projectRoot: () => machine.localCodexProjectRoot.get(), idleMs: () => machine.localCodexIdleMs.get(),
+      task: id => this.task(id), save: (task) => { this.save(task) },
+      launch: (task) => { this.launch(task, task.target.kind === 'resume' ? 'closed' : undefined) },
+      live: (id) => {
+        const active = this.active.get(id)
+        return active && { activityAt: active.nativeActivityAt, canSteer: !!active.controls?.steer && !active.stopping,
+          questions: [...this.questions.values()].flatMap(({ view }) => view.taskId === id ? [view] : []),
+          approvals: [...this.approvals.values()].flatMap(({ view }) => view.taskId === id ? [view] : []) }
+      },
+      steer: (id, requestId, text) => this.steer(id, requestId, text), answer: (id, replies) => { this.answer(id, replies) },
+      notice: (id, text, signal) => this.chat.notice(id, text, signal),
+      report: (error) => { this.ctx.logger.warn('Could not deliver a managed Codex update: %s', String(error)) },
+    })
     this.chat = new LocalChat(ctx, machine.stateDir, analysis, {
       draft: (callId, draft, signal) => this.draft(callId, draft, signal),
       recent: () => this.recent(),
       draftId: callId => store.get(KV.local.draft(callId)),
+      managedEnabled: () => this.managed.enabled, projects: signal => this.managed.projects(signal),
+      dispatch: (callId, items, signal) => this.managed.dispatch(callId, items, signal),
+      pendingBatches: () => this.managed.pendingBatches(),
+      resumeBatch: (callId, batchId, signal) => this.managed.resumeBatch(callId, batchId, signal),
+      managedStatus: taskId => this.managed.status(taskId),
+      managedReply: (callId, input, signal) => this.managed.reply(callId, input, signal),
+      managedIds: callId => this.managed.ids(callId),
     })
     ctx.on('agent/created', ({ agent }) => { this.bindReadTask(agent) })
     ctx.on('agent/disposed', ({ agent }) => {
@@ -106,6 +138,7 @@ export class LocalWorkbench {
       this.readers.delete(agent)
     })
     for (const agent of ctx.agents.list()) this.bindReadTask(agent)
+    this.managed.start()
   }
 
   /**
@@ -119,23 +152,6 @@ export class LocalWorkbench {
       ...this.active.keys(),
       ...chat.messages.flatMap(message => message.taskIds ?? []),
     ])
-    return { ...chat, ...this.receipts(pending) }
-  }
-
-  /**
-   * Read one selected task, linked drafts and active recipients for its dispatch review.
-   * @param id - Selected receipt.
-   * @returns Task details and controls without opening the supervisor conversation.
-   */
-  selectedTask(id: string): LocalTaskView {
-    this.lifetime.throwIfAborted()
-    const task = this.task(id)
-    const related = task.status === 'draft' ? [...this.active.values()].filter(item => item.task.cwd === task.cwd &&
-      item.task.target.source === task.target.source).map(item => item.task.id) : []
-    return this.receipts(new Set([id, ...related]))
-  }
-
-  private receipts(pending: Set<string>): LocalTaskView {
     const tasks = new Map<string, LocalTask>()
     for (const id of pending) {
       const item = this.task(id)
@@ -143,16 +159,79 @@ export class LocalWorkbench {
       if (item.forwardedTo) pending.add(item.forwardedTo)
       for (const child of this.store.get(KV.local.children(id)) ?? []) pending.add(child)
     }
+    return { ...chat, ...this.receipts(tasks), managedCodex: this.managed.enabled }
+  }
+
+  /**
+   * Update local chat's permission to manage Codex work.
+   * @param enabled - Owner's dispatch and supervision choice.
+   */
+  setManagedCodex(enabled: boolean): void { this.managed.setEnabled(enabled) }
+
+  /**
+   * Open the receipt's original thread in Codex Desktop on macOS.
+   * @param id - Selected workbench receipt.
+   */
+  async openCodexThread(id: string): Promise<void> {
+    const link = codexThreadLink(this.task(id))
+    if (!link) throw new LocalError('sessionUnavailable')
+    await this.launchCodex(link)
+  }
+
+  /**
+   * Open a locally known thread referenced by a chat message.
+   * @param id - Native Codex thread UUID.
+   */
+  async openCodexReference(id: string): Promise<void> {
+    const session = await this.analysis.session({ source: 'codex', id })
+    if (session.source !== 'codex' || session.id !== id) throw new LocalError('sessionUnavailable')
+    await this.launchCodex(`codex://threads/${session.id}`)
+  }
+
+  private async launchCodex(link: string): Promise<void> {
+    if (process.platform !== 'darwin') throw new LocalError('codexOpenFailed')
+    try {
+      const child = this.ctx.subprocess.spawn({ argv: ['/usr/bin/open', '-b', 'com.openai.codex', link],
+        cwd: homedir(), graceMs: 500, signal: AbortSignal.any([this.lifetime, AbortSignal.timeout(5000)]), stdio: { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' } })
+      child.stdout?.resume()
+      child.stderr?.resume()
+      if ((await child.done).exitCode !== 0) throw new LocalError('codexOpenFailed')
+    } catch (error) { throw error instanceof LocalError ? error : new LocalError('codexOpenFailed', error) }
+  }
+
+  /**
+   * Read one selected task, its appended instructions and eligible recipients for draft review.
+   * @param id - Selected receipt.
+   * @returns Task details and controls without opening the supervisor conversation.
+   */
+  selectedTask(id: string): LocalTaskView {
+    this.lifetime.throwIfAborted()
+    const task = this.task(id)
+    const tasks = new Map([[id, task]])
+    if (task.status === 'draft') {
+      for (const { task: recipient } of this.active.values()) {
+        if (recipient.cwd === task.cwd && recipient.target.source === task.target.source) tasks.set(recipient.id, this.visible(recipient))
+      }
+    }
+    for (const child of this.store.get(KV.local.children(id)) ?? []) {
+      const note = this.task(child)
+      if (note.status === 'forwarded' && note.forwardedTo === id) tasks.set(child, note)
+    }
+    return this.receipts(tasks)
+  }
+
+  private receipts(tasks: ReadonlyMap<string, LocalTask>): LocalTaskView {
     return {
       tasks: [...tasks.values()],
-      approvals: [...this.approvals.values()].map(request => request.view).filter(item => pending.has(item.taskId)),
-      questions: [...this.questions.values()].map(request => request.view).filter(item => pending.has(item.taskId)),
-      controls: [...this.active].filter(([id]) => pending.has(id)).map(([id, task]) => ({
+      approvals: [...this.approvals.values()].map(request => request.view).filter(item => tasks.has(item.taskId)),
+      questions: [...this.questions.values()].map(request => request.view).filter(item => tasks.has(item.taskId)),
+      controls: [...this.active].filter(([id]) => tasks.has(id)).map(([id, task]) => ({
         id,
         canSteer: !!task.controls?.steer && !task.stopping,
         canStop: !task.stopping && (!task.submitted || !!task.controls),
         shared: task.handoff === 'shared',
       })),
+      canOpenCodex: process.platform === 'darwin',
       canShareCodex: this.machine.localCodexSocket !== undefined,
     }
   }
@@ -335,22 +414,25 @@ export class LocalWorkbench {
     const task = this.task(id)
     const active = this.active.get(id)
     if (!active) {
-      if (task.status === 'draft') this.save({ ...task, status: 'stopped', activityAt: Date.now() })
+      if (task.status === 'queued' || task.status === 'draft') this.store.atomic(() => {
+        if (task.status === 'queued') this.managed.dequeue(id)
+        this.save({ ...task, status: 'stopped', activityAt: Date.now() })
+      })
       return
     }
-    if (active.stopping) return
+    if (active.stopping) return active.stopping
     if (active.submitted && !active.controls) throw new LocalError('busy')
-    active.stopping = true
-    if (!active.controls) {
+    const { controls } = active
+    if (!controls) {
+      active.stopping = Promise.resolve()
       active.lifetime.abort()
       return
     }
-    try {
-      await active.controls.interrupt()
-    } catch (error) {
-      if (this.active.get(id) === active) active.stopping = false
+    active.stopping = Promise.resolve().then(() => controls.interrupt()).catch((error: unknown) => {
+      delete active.stopping
       throw new LocalError('sendUnknown', error)
-    }
+    })
+    return active.stopping
   }
 
   /**
@@ -395,6 +477,7 @@ export class LocalWorkbench {
    * @returns After native turns and directory reads settle.
    */
   async drain(): Promise<void> {
+    await this.managed.drain()
     for (const task of this.active.values()) task.lifetime.abort()
     await Promise.allSettled([this.chat.drain(), this.board.drain(), ...[...this.active.values()].map(task => task.pending)])
     for (const dispose of this.readers.values()) dispose()
@@ -424,7 +507,7 @@ export class LocalWorkbench {
     this.store.atomic(() => {
       const ids = this.store.get(KV.local.recent) ?? []
       this.store.set(KV.local.task(task.id), task)
-      this.store.afterCommit(() => this.board.track(task))
+      this.store.afterCommit(() => { this.board.track(task) })
       if (!ids.includes(task.id)) this.store.set(KV.local.recent, [task.id, ...ids].slice(0, RECENT_LIMIT))
     })
   }
@@ -494,20 +577,21 @@ export class LocalWorkbench {
   private launch(prepared: LocalTask, handoff: LocalHandoff | undefined): LocalTask {
     this.lifetime.throwIfAborted()
     if (this.active.size >= RUN_LIMIT) throw new LocalError('limitReached')
-    for (const running of this.active.values()) {
-      const { task } = running
-      if (((contains(task.cwd, prepared.cwd) || contains(prepared.cwd, task.cwd))
-          && (task.target.access !== 'read-only' || prepared.target.access !== 'read-only'
-          || (handoff !== undefined && handoff !== 'closed') || (running.handoff !== undefined && running.handoff !== 'closed')))
-        || (prepared.session && task.session?.source === prepared.session.source && task.session.id === prepared.session.id))
-        throw new LocalError('busy')
+    const conflicts = (task: LocalTask, runningHandoff?: LocalHandoff) => {
+      if (prepared.session && task.session?.source === prepared.session.source && task.session.id === prepared.session.id) return true
+      const overlap = contains(task.cwd, prepared.cwd) || contains(prepared.cwd, task.cwd)
+      return overlap && (task.target.access !== 'read-only' || prepared.target.access !== 'read-only'
+        || (handoff !== undefined && handoff !== 'closed') || (runningHandoff !== undefined && runningHandoff !== 'closed'))
     }
+    if ([...this.active.values()].some(running => conflicts(running.task, running.handoff)) || this.managed.blocksLaunch(conflicts)) throw new LocalError('busy')
     const at = Date.now()
     const task: LocalTask = { ...prepared, status: 'running', activityAt: at, progress: [{ at, kind: 'started' }],
       ...(handoff === 'shared' && { sharedAccess: true }) }
-    const active: ActiveTask = { task, handoff, lifetime: new AbortController(), submitted: false, stopping: false, released: false }
+    const active: ActiveTask = { task, handoff, nativeActivityAt: at, lifetime: new AbortController(),
+      submitted: false, released: false }
     this.store.atomic(() => {
       this.save(task)
+      if (task.managed) this.managed.started(task.id)
       const parent = task.transfer?.parentId
       if (parent) this.store.set(KV.local.children(parent), [...this.store.get(KV.local.children(parent)) ?? [], task.id])
     })
@@ -531,20 +615,27 @@ export class LocalWorkbench {
         signal,
         opened: (session) => {
           signal.throwIfAborted()
+          active.nativeActivityAt = Date.now()
           active.task = { ...active.task, session }
-          this.save(active.task)
+          this.store.atomic(() => {
+            this.save(active.task)
+            if (task.managed && task.target.kind === 'new') this.store.set(KV.local.managedThread(session.id), task.id)
+          })
         },
         submitted: () => {
           signal.throwIfAborted()
+          if (task.managed) this.store.delete(KV.local.managedPreparing(task.id))
           active.submitted = true
         },
+        activity: () => { if (!signal.aborted) active.nativeActivityAt = Date.now() },
         update: (reply) => {
           if (signal.aborted || active.reply === reply) return
           active.reply = reply
           const at = Date.now()
+          active.nativeActivityAt = at
           active.task = { ...active.task, activityAt: at, responseAt: at }
         },
-        progress: (kind, text) => { if (!signal.aborted) this.note(active, kind, text) },
+        progress: (kind, text) => { if (!signal.aborted) { active.nativeActivityAt = Date.now(); this.note(active, kind, text) } },
         ask: (questions, requestSignal) => this.ask(active, questions, AbortSignal.any([signal, requestSignal])),
         artifacts: (files) => {
           if (signal.aborted || !files.length) return
@@ -574,8 +665,13 @@ export class LocalWorkbench {
       active.lifetime.abort()
       this.active.delete(task.id)
     }
-    this.save({ ...active.task, status, activityAt: Date.now(), ...(active.reply === undefined ? {} : { response: active.reply }),
-      ...(failure === undefined ? {} : { failure }) })
+    const final = { ...active.task, status, activityAt: Date.now(), ...(active.reply === undefined ? {} : { response: active.reply }),
+      ...(failure === undefined ? {} : { failure }) }
+    this.store.atomic(() => {
+      this.save(final)
+      if (final.managed) this.managed.ended(final)
+    })
+    this.managed.pump()
   }
 
   private approval(task: ActiveTask, action: string, detail: string, signal: AbortSignal): Promise<boolean> {
@@ -587,13 +683,14 @@ export class LocalWorkbench {
     const answer = (approved: boolean) => {
       this.approvals.delete(id)
       expires.removeEventListener('abort', deny)
-      if (!signal.aborted) this.note(task, approved ? 'approved' : 'denied', action)
+      if (!signal.aborted) { task.nativeActivityAt = Date.now(); this.note(task, approved ? 'approved' : 'denied', action) }
       decision.resolve(approved && !expires.aborted && !task.stopping)
     }
     this.approvals.set(id, {
       view: { id, taskId: task.task.id, action: action.slice(0, 128), detail: detail.slice(0, 12_000) }, answer,
     })
     this.note(task, 'approval', action)
+    if (task.task.managed && this.managed.enabled) this.managed.record(`approval:${task.task.id}:${id}`, 'A native approval is pending. Ask the owner to review it in the workbench.')
     expires.addEventListener('abort', deny, { once: true })
     return decision.promise
   }
@@ -606,13 +703,18 @@ export class LocalWorkbench {
       this.questions.delete(id)
       decision.resolve(replies)
     }
-    const cancel = () => answer({})
+    const cancel = () => { answer({}) }
     this.questions.set(id, { view: { id, taskId: task.task.id, questions }, answer })
     signal.addEventListener('abort', cancel, { once: true })
     try {
       this.note(task, 'question', questions.map(item => item.question).join('\n'))
+      if (task.task.managed && this.managed.enabled) this.managed.record(`question:${task.task.id}:${id}`, 'Codex is waiting for input. Read the questions on this task and ask the owner in local chat.')
       const replies = await decision.promise
-      if (!signal.aborted && Object.keys(replies).length) this.note(task, 'instruction', Object.values(replies).join('\n'))
+      if (Object.keys(replies).length) {
+        signal.throwIfAborted()
+        task.nativeActivityAt = Date.now()
+        this.note(task, 'instruction', Object.values(replies).join('\n'))
+      }
       return replies
     } finally {
       this.questions.delete(id)
@@ -656,10 +758,11 @@ export class LocalWorkbench {
       signal.throwIfAborted()
       const end = agent.session.seq
       using observed = await query.observeSession(id, { signal, projectionMode: 'none' })
-      const events = observed.events.slice(Math.max(start, end - 512), end)
+      const events = await observed.data.readEvents(SessionLogOffset(Math.max(start, end - 512)), end)
+      signal.throwIfAborted()
       run.artifacts?.(events.flatMap(event => event.type === 'deliverables/presented' ? event.data.files.map(file => file.path) : []))
-      run.update(dshEntries(events).filter(entry => entry.kind === 'assistant').slice(-8)
-        .map(entry => entry.text).join('\n\n').slice(0, 32_000))
+      run.update(excerptText(dshEntries(events).filter(entry => entry.kind === 'assistant').slice(-8)
+        .map(entry => entry.text).join('\n\n'), 32_000).text)
       const ending = events.findLast(event => event.type === 'turn/end')?.data.reason.kind
       return ending === 'completed' ? 'completed' : ending === 'error' || ending === undefined ? 'failed' : 'stopped'
     } finally {

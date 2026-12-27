@@ -3660,6 +3660,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Record a changed preset, then update each changed knob through its own setter. Selecting the effective preset again appends nothing.',
         parameters: [{ name: 'session', description: 'the session the switch belongs to.' }, { name: 'name', description: 'the preset to switch to; unknown names throw.' }],
       },
+      {
+        signature: 'setOverrides(session: Session, spec: Pick<PresetSpec, \'sandbox\' | \'approval\'>): void',
+        description: 'Pin explicit permissions for a service-managed Session. Reapplying an existing override appends nothing.',
+        parameters: [{ name: 'session', description: 'the Session the service manages.' }, { name: 'spec', description: 'the required sandbox mode and approval policy.' }],
+      },
     ],
   },
   {
@@ -4107,6 +4112,150 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Approve or deny one displayed code; the first decision is retained across retries.',
         parameters: [{ name: 'id', description: 'request selected after comparing its code with the applicant\'s screen.' }, { name: 'decision', description: 'allow or deny full owner access for the requesting browser.' }, { name: 'signal', description: 'current Remote call\'s cancellation before the decision commits.' }],
         returns: 'committed decision, or unavailable after cancellation, expiry, or collection.',
+      },
+    ],
+  },
+  {
+    key: 'researchWorkspace',
+    summary: 'Owns the library snapshot, paper revisions, researcher decisions and durable job queue.',
+    description: 'Owns the library snapshot, paper revisions, researcher decisions and durable job queue.',
+    methods: [
+      {
+        signature: '@Remote async collections(signal: AbortSignal): Promise<ZoteroCollection[]>',
+        description: 'Enumerate available local Zotero collections.',
+        parameters: [{ name: 'signal', description: 'Client cancellation.' }],
+        returns: 'collections in the current Zotero library.',
+      },
+      {
+        signature: '@Remote library(): LibraryView',
+        description: 'Read the last synchronized collection and its reading status.',
+        parameters: [],
+        returns: 'the library snapshot with current reading indicators.',
+      },
+      {
+        signature: '@Remote async sync(collectionId: CollectionId): Promise<LibraryView>',
+        description: 'Replace the selected collection snapshot after a complete, read-only sync.',
+        parameters: [{ name: 'collectionId', description: 'collection to synchronize, including descendants.' }],
+        returns: 'committed library contents.',
+      },
+      {
+        signature: '@Remote async read(paperId: PaperId): Promise<PaperReading>',
+        description: 'Open a paper, resolving its current PDF and retaining earlier extracted versions.',
+        parameters: [{ name: 'paperId', description: 'Zotero item key in a synchronized collection.' }],
+        returns: 'the reading state and a source error when metadata alone is available.',
+      },
+      {
+        signature: '@Remote source(paperId: PaperId, versionId: ContentVersionId): PaperContent',
+        description: 'Get extracted text for an exact version, including versions replaced in Zotero.',
+        parameters: [{ name: 'paperId', description: 'paper identity.' }, { name: 'versionId', description: 'digest of the source document.' }],
+        returns: 'the retained page text.',
+      },
+      {
+        signature: '@Remote async pdf(ref: { paperId: PaperId; versionId: ContentVersionId }, signal: AbortSignal): Promise<{ data: Uint8Array }>',
+        description: 'Read original PDF bytes when Zotero still serves the referenced version.',
+        parameters: [{ name: 'ref', description: 'paper and exact digest of the original.' }, { name: 'signal', description: 'Client cancellation.' }],
+        returns: 'the original bytes.',
+      },
+      {
+        signature: '@Remote async markRead(paperId: PaperId, read: boolean): Promise<LibraryPaper>',
+        description: 'Set the person\'s reading marker for this item.',
+        parameters: [{ name: 'paperId', description: 'item to mark.' }, { name: 'read', description: 'whether the researcher marked it as read.' }],
+        returns: 'the updated list row.',
+      },
+      {
+        signature: '@Remote async position(input: ReadingPosition): Promise<void>',
+        description: 'Store the last viewed physical page to resume across Host restarts.',
+        parameters: [{ name: 'input', description: 'paper and one-based page.' }],
+      },
+      {
+        signature: '@Remote async savePaperNote(input: { paperId: PaperId; text: string; evidence?: EvidenceRef; highlight?: boolean }): Promise<PaperReading>',
+        description: 'Save a personal paper note and any checked original passage.',
+        parameters: [{ name: 'input', description: 'paper, note and optional exact excerpt.' }],
+        returns: 'the committed reading state.',
+      },
+      {
+        signature: '@Remote topics(): ResearchTopic[]',
+        description: 'List saved research topics and any evidence that needs review.',
+        parameters: [],
+        returns: 'saved topics, most recently modified first.',
+      },
+      {
+        signature: '@Remote async createTopic(question: string): Promise<ResearchTopic>',
+        description: 'Start a research topic with a question.',
+        parameters: [{ name: 'question', description: 'the question shown on the topic page.' }],
+        returns: 'the saved topic.',
+      },
+      {
+        signature: '@Remote async addNote(input: { topicId: TopicId; text: string; evidence?: EvidenceRef }): Promise<ResearchTopic>',
+        description: 'Save one researcher judgment with an optional excerpt.',
+        parameters: [{ name: 'input', description: 'topic, observation and source.' }],
+        returns: 'the updated topic.',
+      },
+      {
+        signature: '@Remote async editNote(input: { topicId: TopicId; noteId: NoteId; text: string }): Promise<ResearchTopic>',
+        description: 'Edit a researcher judgment while retaining its source.',
+        parameters: [{ name: 'input', description: 'topic, note and revised wording.' }],
+        returns: 'the updated topic.',
+      },
+      {
+        signature: '@Remote async searchRelated(input: { topicId: TopicId; query: string }, signal: AbortSignal): Promise<ResearchTopic>',
+        description: 'Search public material for a user-entered query and save labeled results to the topic.',
+        parameters: [{ name: 'input', description: 'topic and the text to send to the configured DSH search provider.' }, { name: 'signal', description: 'cancellation for the lookup.' }],
+        returns: 'the topic with the recorded search.',
+      },
+      {
+        signature: '@Remote async saveIdea(input: { topicId: TopicId title: string hypothesis: string paperIds: PaperId[] expectedVersion: number }): Promise<ResearchTopic>',
+        description: 'Add a researcher-proposed candidate for experiment design.',
+        parameters: [{ name: 'input', description: 'topic, hypothesis, optional paper selection, and current version.' }],
+        returns: 'the topic with a new version including the candidate.',
+      },
+      {
+        signature: '@Remote async revise(input: { topicId: TopicId; proposal: string; expectedVersion: number }): Promise<ResearchTopic>',
+        description: 'Save a manual revision without altering the earlier proposal.',
+        parameters: [{ name: 'input', description: 'topic, revised proposal and the version the editor opened.' }],
+        returns: 'the updated topic.',
+      },
+      {
+        signature: '@Remote async summarize(input: SummaryRequest): Promise<ResearchJob>',
+        description: 'Queue single or batch summaries using the model of an explicit live Session.',
+        parameters: [{ name: 'input', description: 'selected papers, model session and optional regeneration request.' }],
+        returns: 'the committed job that can be reopened.',
+      },
+      {
+        signature: '@Remote async draft(input: DraftRequest): Promise<ResearchJob>',
+        description: 'Queue literature comparison and candidate ideas, or deepen a saved idea into a plan.',
+        parameters: [{ name: 'input', description: 'topic, selected papers or current draft, and model session.' }],
+        returns: 'A job with fixed input versions, paused for review when a current PDF is unavailable.',
+      },
+      {
+        signature: '@Remote job(jobId: ResearchJobId): ResearchJob',
+        description: 'Read a job status, including per-paper results.',
+        parameters: [{ name: 'jobId', description: 'durable operation id.' }],
+        returns: 'the current job state.',
+      },
+      {
+        signature: '@Remote jobs(): ResearchJob[]',
+        description: 'List recent research operations for recovery or review.',
+        parameters: [],
+        returns: 'All active and resumable jobs plus the latest 40 completed operations, newest first.',
+      },
+      {
+        signature: '@Remote async pause(jobId: ResearchJobId): Promise<ResearchJob>',
+        description: 'Pause before the next item begins. The current item may settle.',
+        parameters: [{ name: 'jobId', description: 'job to pause.' }],
+        returns: 'the committed status.',
+      },
+      {
+        signature: '@Remote async resume(jobId: ResearchJobId, sessionId: SessionId): Promise<ResearchJob>',
+        description: 'Continue paused or interrupted work with the selected Session.',
+        parameters: [{ name: 'jobId', description: 'job to continue.' }, { name: 'sessionId', description: 'live Session supplying the model.' }],
+        returns: 'the committed queued status.',
+      },
+      {
+        signature: '@Remote async retry(jobId: ResearchJobId, sessionId: SessionId): Promise<ResearchJob>',
+        description: 'Requeue failed items, retaining successful summaries and skips.',
+        parameters: [{ name: 'jobId', description: 'failed job.' }, { name: 'sessionId', description: 'live Session supplying the model.' }],
+        returns: 'the committed queued status.',
       },
     ],
   },
@@ -6406,9 +6555,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the file\'s absolute path, current version, and byte size.',
       },
       {
-        signature: '@Remote async list(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): Promise<WorkspaceDirectoryListing>',
+        signature: '@Remote async list(workspaceFileScope: WorkspaceFileScope, directory: string | WorkspaceDirectoryTarget, signal: AbortSignal): Promise<WorkspaceDirectoryListing>',
         description: 'List the direct children of a directory. An attached directory\'s listing stays inside the registered directory after resolving links. Within the Session\'s root, listing also follows links reached by child names.',
-        parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'absolute directory path or a path relative to the Session\'s root.' }, { name: 'signal', description: 'caller cancellation.' }],
+        parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'directory', description: 'Selected tree root and path. A plain path uses the Session root or an external attachment.' }, { name: 'signal', description: 'caller cancellation.' }],
         returns: 'the directory\'s children in the backend\'s stable name order, bounded by the entry cap.',
       },
       {
@@ -6419,9 +6568,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['RemoteError `gateway/bad-request`: the query is blank.', 'RemoteError `workspace-file/outside-workspace`: the requested root is unavailable in the Session\'s Workspace.', 'RemoteError `workspace-file/not-found`: the search root does not exist.', 'RemoteError `workspace-file/not-directory`: the search root is not a directory.', 'RemoteError `workspace-file/search-failed`: subprocess is missing, rg cannot launch or execute, or the search times out.'],
       },
       {
-        signature: '@Remote({ mode: \'stream\' }) async *changes(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): AsyncIterable<WorkspaceFileWatchFrame>',
+        signature: '@Remote({ mode: \'stream\' }) async *changes(workspaceFileScope: WorkspaceFileScope, directory: string | WorkspaceDirectoryTarget, signal: AbortSignal): AsyncIterable<WorkspaceFileWatchFrame>',
         description: 'Watch one file or a directory\'s direct entries in the Session\'s filesystem. Files use the backend\'s read authority; a directory passes the same workspace check as `list`.',
-        parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'target path; the Host determines its type and applies the workspace check to a directory.' }, { name: 'signal', description: 'generation cancellation.' }],
+        parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'directory', description: 'Selected root and path, or a plain path for an unscoped file watch.' }, { name: 'signal', description: 'generation cancellation.' }],
         returns: '`ready` once the target watch is active, then current metadata for queued and live invalidations.',
         throws: ['RemoteError when watching is unavailable or the directory fails the workspace check.'],
       },
@@ -7478,6 +7627,10 @@ export const EVENT_API: readonly EventApiEntry[] = [
 /** Shapes of every exported type the Service and Event signatures reference (transitively), sorted by name. */
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
+    name: 'AcceptMode',
+    declaration: 'export type AcceptMode = \'off\' | \'observe\' | \'auto\';',
+  },
+  {
     name: 'AccountClientMetadata',
     declaration: 'export interface AccountClientMetadata {\n    readonly version: string;\n    readonly locale: string;\n    readonly timezoneOffsetSeconds: number;\n}',
   },
@@ -7570,12 +7723,24 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ActionCardView {\n    readonly proposals: Readonly<Record<string, ActionCardProposal>>;\n    readonly decisions: Readonly<Record<string, ActionCardDecision>>;\n}',
   },
   {
+    name: 'ActorRef',
+    declaration: 'export interface ActorRef {\n    source: string;\n    id: string;\n}',
+  },
+  {
     name: 'AdapterRegistrationHandle',
     declaration: 'export interface AdapterRegistrationHandle {\n    (): void;\n    replace(providers: string[]): void;\n}',
   },
   {
     name: 'AddShareSessionsRequest',
     declaration: 'export interface AddShareSessionsRequest {\n    readonly shareId: string;\n    readonly sessionIds: readonly string[];\n}',
+  },
+  {
+    name: 'AdmissionCell',
+    declaration: 'export type AdmissionCell = \'listedUnaddressed\' | \'unlistedAddressed\' | \'unlistedUnaddressed\';',
+  },
+  {
+    name: 'AdmissionRowView',
+    declaration: 'export interface AdmissionRowView {\n    id: string;\n    label: Localized | string;\n    note: Localized;\n    cells: {\n        listedUnaddressed: boolean;\n        unlistedAddressed: boolean;\n        unlistedUnaddressed: boolean;\n    };\n}',
   },
   {
     name: 'AdmittedPromptContentPart',
@@ -7666,6 +7831,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface AlwaysRetryPolicyConfig {\n    mode: \'always\';\n    backoff?: BackoffConfig;\n}',
   },
   {
+    name: 'AnalysisSession',
+    declaration: 'export interface AnalysisSession extends AnalysisSessionRef {\n    readonly title: string;\n    readonly project?: string;\n    readonly updatedAt: number;\n}',
+  },
+  {
+    name: 'AnalysisSessionRef',
+    declaration: 'export type AnalysisSessionRef = z.infer<typeof sessionRefSchema>;',
+  },
+  {
     name: 'AnalyticsPreset',
     declaration: 'export type AnalyticsPreset = \'creator\' | \'chat\' | \'ptc\' | \'minimal\' | \'standard\';',
   },
@@ -7684,6 +7857,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AnyHook',
     declaration: 'export type AnyHook = ModHook<unknown, unknown>;',
+  },
+  {
+    name: 'Api',
+    declaration: 'export interface Api {\n    \'GET local\': {\n        response: LocalView;\n    };\n    \'PUT local/codex/settings\': {\n        body: {\n            enabled: boolean;\n        };\n        response: {\n            accepted: true;\n        };\n    };\n    \'POST local/codex/:id/open\': {\n        id: string;\n        response: {\n            accepted: true;\n        };\n    };\n    \'GET local/board\': {\n        response: BoardView;\n    };\n    \'POST local/board\': {\n        body: BoardQuery;\n        response: BoardUpdate;\n    };\n    \'GET local/board/codex/:id/turn\': {\n        id: string;\n        response: {\n            turnId: string | null;\n        };\n    };\n    \'POST local/board/claude/:id/attach\': {\n        id: string;\n        body: TerminalProcess;\n        response: {\n            accepted: true;\n        };\n    };\n    \'GET local/board/tasks/:id\': {\n        id: string;\n        response: LocalTaskView;\n    };\n    \'PUT local/board/settings\': {\n        body: {\n            days: number | null;\n        };\n        response: {\n            accepted: true;\n        };\n    };\n    \'PUT local/board/placement\': {\n        body: {\n            key: string;\n            later: boolean;\n        };\n        response: {\n            accepted: true;\n        };\n    };\n    \'POST local/questions/:id\': {\n        body: {\n            replies: Record<string, string>;\n        };\n        response: {\n            accepted: true;\n        };\n    };\n    \'POST local/message\': {\n        body: {\n            id: string;\n            text: strin /* …truncated — full shape in source */',
   },
   {
     name: 'ApiKeyRecord',
@@ -7762,6 +7939,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface AssembledSection {\n    complete?: boolean;\n    replacement?: string;\n    retire?: boolean;\n    order: number;\n    name: string;\n    text: string;\n    interpolate?: boolean;\n}',
   },
   {
+    name: 'AssessmentOutcome',
+    declaration: 'export type AssessmentOutcome = {\n    kind: \'ignore\';\n    reason: string | Reason;\n    audit?: Record<string, unknown>;\n} | {\n    kind: \'unavailable\';\n    reason: string | Reason;\n    audit?: Record<string, unknown>;\n} | {\n    kind: \'accept\';\n    title: string;\n    scope: string;\n    reason: string | Reason;\n    acknowledgement?: string;\n    rules?: string[];\n    audit?: Record<string, unknown>;\n    name?: string;\n    note?: string;\n} | {\n    kind: \'stop\';\n    ticketId: string;\n    reason: string | Reason;\n    audit?: Record<string, unknown>;\n};',
+  },
+  {
+    name: 'Assessor',
+    declaration: 'export interface Assessor {\n    request(candidate: Candidate): void;\n    release?(evalId: string): void;\n}',
+  },
+  {
+    name: 'AssessorHost',
+    declaration: 'export interface AssessorHost {\n    readonly engine: Pick<EngineForMainSession, \'candidate\' | \'candidateDelivered\' | \'decide\'>;\n    readonly commands: Commands;\n    readonly deployment: Deployment;\n    readonly effects: Pick<Effects, \'enqueue\' | \'handle\'>;\n    settings(): Settings;\n    paused(): boolean;\n    threadContext(trigger: Trigger): TriggerContext | undefined;\n    deliver(requestId: string, text: string): Promise<void>;\n    candidateCard(candidate: Candidate): Promise<Record<string, unknown>>;\n}',
+  },
+  {
+    name: 'Assignment',
+    declaration: 'export interface Assignment {\n    id: string;\n    state: AssignmentState;\n    createdAt: string;\n    startedAt?: string;\n    endedAt?: string;\n    endedReason?: string;\n    report?: {\n        state: ReportState;\n        summary: string;\n        at: string;\n    };\n    deliveredAt?: string;\n    idleAt?: string;\n}',
+  },
+  {
+    name: 'AssignmentState',
+    declaration: 'export type AssignmentState = \'pending\' | \'running\' | \'ended\';',
+  },
+  {
     name: 'AssistantMessage',
     declaration: 'export interface AssistantMessage extends MessageBase {\n    readonly role: \'assistant\';\n    readonly source: ModelMessageSource;\n}',
   },
@@ -7800,6 +7997,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AttachmentId',
     declaration: 'export type AttachmentId = Branded<\'AttachmentId\'>;',
+  },
+  {
+    name: 'Attention',
+    declaration: 'export interface Attention {\n    id: string;\n    question: string;\n    triggerId?: string;\n}',
   },
   {
     name: 'AudioFrame',
@@ -7894,6 +8095,30 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type BindingOrigin = \'created\' | \'referenced\' | \'discovered\' | \'tracked\';',
   },
   {
+    name: 'BoardGroup',
+    declaration: 'export type BoardGroup = \'attention\' | \'working\' | \'later\' | \'recent\' | \'archive\';',
+  },
+  {
+    name: 'BoardQuery',
+    declaration: 'export type BoardQuery = z.infer<typeof boardQuerySchema>;',
+  },
+  {
+    name: 'BoardRow',
+    declaration: 'export interface BoardRow {\n    readonly key: string;\n    readonly source: AnalysisSession[\'source\'];\n    readonly title: string;\n    readonly cwd: string;\n    readonly projectName?: string;\n    readonly at: number;\n    readonly group: BoardGroup;\n    readonly status: LocalTask[\'status\'] | BoardSession[\'state\'];\n    readonly later: boolean;\n    readonly taskId?: string;\n    readonly session?: AnalysisSession;\n    readonly terminal?: TerminalProcess;\n    readonly latest?: TaskProgress;\n    readonly failure?: LocalTask[\'failure\'];\n    readonly nativeArchived?: true;\n}',
+  },
+  {
+    name: 'BoardSession',
+    declaration: 'export interface BoardSession extends AnalysisSession {\n    readonly state: \'recent\' | \'running\' | \'waiting\';\n    readonly archived: boolean;\n    readonly terminal?: TerminalProcess;\n}',
+  },
+  {
+    name: 'BoardUpdate',
+    declaration: 'export type BoardUpdate = {\n    unchanged: true;\n} | (Omit<BoardView, \'rows\'> & {\n    revision: string;\n    projects: string[];\n    counts: Record<BoardGroup, number>;\n    rows: (BoardRow | number)[];\n});',
+  },
+  {
+    name: 'BoardView',
+    declaration: 'export interface BoardView {\n    readonly days: number | null;\n    readonly catalog: \'loading\' | \'ready\' | \'unavailable\';\n    readonly unavailableSources: readonly ExternalSource[];\n    readonly rows: readonly BoardRow[];\n    readonly canShareCodex: boolean;\n}',
+  },
+  {
     name: 'BoxProps',
     declaration: 'export interface BoxProps {\n    readonly flexDirection?: \'row\' | \'column\' | undefined;\n    readonly paddingX?: number | undefined;\n    readonly paddingY?: number | undefined;\n    readonly padding?: number | undefined;\n    readonly gap?: number | undefined;\n    readonly border?: boolean | string | undefined;\n    readonly borderColor?: string | undefined;\n    readonly children?: UiNode | undefined;\n}',
   },
@@ -7944,6 +8169,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CachedSnapshotOptions',
     declaration: 'export interface CachedSnapshotOptions {\n    readonly acceptLowerFormatVersion?: boolean;\n}',
+  },
+  {
+    name: 'Candidate',
+    declaration: 'export interface Candidate {\n    evalId: string;\n    thread: Thread;\n    triggers: Trigger[];\n    strength: Strength;\n    policyVersion: string;\n    tickets: Ticket[];\n}',
   },
   {
     name: 'ChangeRequestActivity',
@@ -8042,6 +8271,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ChangeResult {\n    changed: boolean;\n    application: \'applied\' | \'restart-required\' | \'overridden\' | \'failed\' | \'cancelled\';\n    restartReason?: RestartReason;\n    stage: \'install\' | \'enable\' | \'remove\';\n    target: string;\n    enabled?: boolean;\n    error?: ManagementError;\n    warnings?: string[];\n    packageResult?: PackageResult;\n    bundle?: string;\n    version?: string;\n    pendingBuilds?: string[];\n    approvedBuilds?: string[];\n    registries?: Registry[];\n    failedAt?: \'registry\' | \'spec-host\';\n}',
   },
   {
+    name: 'ChannelLink',
+    declaration: 'export interface ChannelLink {\n    url: string;\n    label: Localized;\n    triggerId?: string;\n}',
+  },
+  {
+    name: 'ChannelLinks',
+    declaration: 'export type ChannelLinks = Partial<Pick<Deployment, \'repository\' | \'feishu\'>>;',
+  },
+  {
+    name: 'ChannelRef',
+    declaration: 'export interface ChannelRef {\n    source: string;\n    thread: string;\n    address: Record<string, string>;\n}',
+  },
+  {
     name: 'ChatHistoryExport',
     declaration: 'export type ChatHistoryExport = {\n    readonly status: \'no-chat-user\';\n} | {\n    readonly status: \'none\';\n} | {\n    readonly status: \'expired\';\n} | {\n    readonly status: \'queued\' | \'running\' | \'failed\';\n} | {\n    readonly status: \'finished\';\n    readonly downloadUrl: string;\n    readonly exportedAt: number;\n};',
   },
@@ -8126,6 +8367,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CollectedOutput {\n    text: string;\n    truncated: boolean;\n    spillPath?: string;\n}',
   },
   {
+    name: 'CollectionId',
+    declaration: 'export type CollectionId = Branded<\'ResearchCollectionId\'>;',
+  },
+  {
     name: 'CommandDefinition',
     declaration: 'export interface CommandDefinition {\n    readonly definitionId?: CommandDefinitionId;\n    readonly name: string;\n    readonly description: string;\n    readonly input?: CommandInputDescriptor;\n    readonly recordInput?: boolean;\n    readonly handler: (invocation: CommandInvocation) => CommandResult | Promise<CommandResult>;\n}',
   },
@@ -8174,6 +8419,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CommandRunResult {\n    text?: string;\n}',
   },
   {
+    name: 'Commands',
+    declaration: 'export class Commands {\n    constructor(private readonly resolved: () => Deployment, private readonly environment: Record<string, string | undefined>, private readonly signal: AbortSignal);\n    get deployment(): Deployment;\n    get repository(): string;\n    withSignal(signal?: AbortSignal): Commands;\n    get processEnvironment(): NodeJS.ProcessEnv;\n    async run(program: string, args: string[], cwd?: string): Promise<string>;\n    async gh<T>(args: string[]): Promise<T>;\n    async api<T>(schema: z.ZodType<T>, path: string, ...flags: string[]): Promise<T>;\n    async api(path: string, ...flags: string[]): Promise<string>;\n    async pages<T>(item: z.ZodType<T>, path: string, tally?: Tally): Promise<T[]>;\n    async lark<T>(args: string[], cwd?: string): Promise<T>;\n    async git(args: string[], cwd: string): Promise<string>;\n}',
+  },
+  {
     name: 'CommandSpec',
     declaration: 'export interface CommandSpec {\n    name: string;\n    description: string;\n    argumentHint?: string;\n    immediate?: true;\n}',
   },
@@ -8196,6 +8445,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CompactionTrigger',
     declaration: 'export type CompactionTrigger = \'pressure\' | \'context-overflow\';',
+  },
+  {
+    name: 'ComparisonRow',
+    declaration: 'export interface ComparisonRow {\n    paperId: PaperId;\n    title?: string | undefined;\n    task: string;\n    method: string;\n    baseline: string;\n    metric: string;\n    conditions: string;\n    evidence: EvidenceRef[];\n}',
   },
   {
     name: 'CompositionRowEnablement',
@@ -8356,6 +8609,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ContentBlockType',
     declaration: 'export type ContentBlockType = keyof ContentBlockMap;',
+  },
+  {
+    name: 'ContentVersionId',
+    declaration: 'export type ContentVersionId = Branded<\'ResearchContentVersionId\'>;',
+  },
+  {
+    name: 'ContextMessage',
+    declaration: 'export interface ContextMessage {\n    id: string;\n    from: string;\n    at: string;\n    text: string;\n    bot?: true;\n    deleted?: true;\n    reply_to?: string;\n    url?: string;\n    path?: string;\n    line?: number;\n}',
+  },
+  {
+    name: 'ContextPart',
+    declaration: 'export interface ContextPart {\n    messages: ContextMessage[];\n    next?: string | undefined;\n    body: Record<string, unknown>;\n    status?: string;\n}',
+  },
+  {
+    name: 'ContextPartName',
+    declaration: 'export type ContextPartName = \'thread\' | \'root\' | \'parent\';',
   },
   {
     name: 'ContextPressureProjection',
@@ -8578,6 +8847,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DailyScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'daily\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly time: string;\n    readonly timeZone: string;\n    readonly scheduledAt: string;\n}',
   },
   {
+    name: 'Decision',
+    declaration: 'export interface Decision {\n    id: string;\n    evalId: string;\n    threadKey: string;\n    triggerIds: string[];\n    policyVersion: string;\n    at: string;\n    kind: DecisionKind;\n    reason: Reason[];\n    strength: Strength;\n    ticketId?: string;\n    mandate?: Mandate;\n    audit?: Record<string, unknown>;\n    dismissed?: true;\n}',
+  },
+  {
+    name: 'DecisionKind',
+    declaration: 'export type DecisionKind = \'ignore\' | \'accept\' | \'reopen\' | \'stop\' | \'unavailable\';',
+  },
+  {
     name: 'DeepSeekApiKeyHeader',
     declaration: 'export type DeepSeekApiKeyHeader = \'authorization\' | \'x-api-key\';',
   },
@@ -8646,8 +8923,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type DeepSeekLlmApiJson = null | boolean | number | string | DeepSeekLlmApiJson[] | {\n    [key: string]: DeepSeekLlmApiJson;\n};',
   },
   {
+    name: 'DefaultChange',
+    declaration: 'export interface DefaultChange {\n    part: string;\n    base?: string;\n    previous?: string;\n    removed?: true;\n}',
+  },
+  {
     name: 'DeliveryRetentionBounds',
     declaration: 'export interface DeliveryRetentionBounds {\n    readonly days: number;\n    readonly records: number;\n}',
+  },
+  {
+    name: 'Deployment',
+    declaration: 'export interface Deployment extends Machine {\n    repository: string;\n    github: {\n        cli: string;\n        login: string;\n        noreply: string;\n    };\n    feishu?: FeishuBot;\n}',
   },
   {
     name: 'DesktopFileOpenRequest',
@@ -8822,6 +9107,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DomainChangedPut extends DomainChangedBase {\n    readonly operation: \'put\';\n    readonly value: unknown;\n}',
   },
   {
+    name: 'DomainEvent',
+    declaration: 'export type DomainEvent = {\n    [K in keyof DomainEvents]: {\n        type: K;\n        at: string;\n        data: DomainEvents[K];\n    };\n}[keyof DomainEvents];',
+  },
+  {
+    name: 'DomainEvents',
+    declaration: 'export interface DomainEvents {\n    \'trigger.received\': {\n        triggerId: string;\n        threads: string[];\n    };\n    \'eval.started\': {\n        evalId: string;\n        threadKey: string;\n        triggerIds: string[];\n        strength: Strength;\n    };\n    \'decision.recorded\': {\n        decisionId: string;\n        kind: DecisionKind;\n        threadKey: string;\n    };\n    \'ticket.created\': {\n        ticketId: string;\n        decisionId: string;\n        strength: Strength;\n    };\n    \'ticket.resumed\': {\n        ticketId: string;\n        triggerId: string;\n    };\n    \'ticket.ended\': {\n        ticketId: string;\n        by: TicketEndBy;\n        outcome: TicketOutcome;\n        reason?: string;\n    };\n    \'assignment.started\': {\n        ticketId: string;\n        assignmentId: string;\n    };\n    \'assignment.ended\': {\n        ticketId: string;\n        assignmentId: string;\n        reason: string;\n    };\n    \'thread.subscribed\': {\n        threadKey: string;\n        ticketId: string;\n    };\n    \'thread.unsubscribed\': {\n        threadKey: string;\n        ticketId: string;\n        by: \'person\' | \'executor\';\n        reason?: string;\n    };\n    \'trigger.requeued\': {\n        triggerId: string;\n    };\n    \'trigger.followup\': {\n        triggerId: string;\n    };\n    \'policy.changed\': {\n        from: string;\n        to: string;\n    };\n}',
+  },
+  {
     name: 'DomainGlobal',
     declaration: 'export interface DomainGlobal<G> {\n    get(): G;\n    set(value: G): Promise<void>;\n}',
   },
@@ -8850,6 +9143,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type DraftProblem = \'name-invalid\' | \'name-taken\' | \'url-invalid\' | \'command-missing\' | \'token-missing\' | \'row-key-missing\' | \'row-key-duplicate\' | \'row-key-reserved\' | \'row-secret-missing\' | \'authorization-header\' | \'name-oauth\';',
   },
   {
+    name: 'DraftRequest',
+    declaration: 'export interface DraftRequest {\n    topicId: TopicId;\n    paperIds: PaperId[];\n    sessionId: SessionId;\n    expectedVersion: number;\n    ideaIndex?: number | undefined;\n}',
+  },
+  {
     name: 'DraftRow',
     declaration: 'export interface DraftRow {\n    readonly key: string;\n    readonly value: string;\n    readonly secret: boolean;\n    readonly ref?: string | undefined;\n}',
   },
@@ -8860,6 +9157,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DshEnvironmentKey',
     declaration: 'export type DshEnvironmentKey = `${typeof DSH_ENV_PREFIX}${string}`;',
+  },
+  {
+    name: 'DshExecutor',
+    declaration: 'export class DshExecutor implements Executor {\n    constructor(private readonly host: ExecutorHost);\n    prepare(ticket: Ticket, outcome: Extract<AssessmentOutcome, {\n        kind: \'accept\';\n    }>): Ticket;\n    start(ticket: Ticket, assignment: Assignment): void;\n    deliver(ticket: Ticket, _assignment: Assignment): void;\n    stop(ticket: Ticket, assignment: Assignment, reason: string): void;\n    async shutdown(): Promise<void>;\n    activeCount(): number;\n    install(): void;\n    dispose(): void;\n    resume(): void;\n}',
   },
   {
     name: 'DynamicCordisPackage',
@@ -8882,6 +9183,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface EditGoalRequest {\n    readonly objective?: string;\n    readonly maxGoalRounds?: number;\n}',
   },
   {
+    name: 'EffectKind',
+    declaration: 'export type EffectKind = keyof EffectPayloads;',
+  },
+  {
+    name: 'EffectPayloads',
+    declaration: 'export interface EffectPayloads {\n    assessment: {\n        triggerId: string;\n    };\n    launch: {\n        ticketId: string;\n        assignmentId: string;\n    };\n    delivery: {\n        ticketId: string;\n    };\n    relay: {\n        text: string;\n    };\n    notice: {\n        value: Record<string, unknown>;\n        summary: string;\n    };\n    reply: Record<string, never>;\n    governedMerge: Record<string, never>;\n}',
+  },
+  {
+    name: 'Effects',
+    declaration: 'export class Effects {\n    constructor(private readonly store: Store, private readonly board: Pick<HealthBoard, \'claim\'>, private readonly now = () => Date.now());\n    enqueue<K extends EffectKind>(kind: K, key: string, payload: EffectPayloads[K]): void;\n    handle<K extends EffectKind>(kind: K, run: (payload: EffectPayloads[K], key: string) => Promise<void>, options: Options = {}): void;\n    pending(kind: EffectKind, key?: string): boolean;\n    cancel(kind: EffectKind, key: string): void;\n    start(): void;\n    kick(): void;\n    async idle(kind?: EffectKind): Promise<void>;\n    async drain(): Promise<void>;\n}',
+  },
+  {
     name: 'EncodedFileAttachment',
     declaration: 'export interface EncodedFileAttachment {\n    data: string;\n    name?: string;\n}',
   },
@@ -8894,6 +9207,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface EncodedImageAttachment {\n    mediaType: ImageMediaType;\n    data: string;\n    name?: string;\n}',
   },
   {
+    name: 'Engine',
+    declaration: 'export class Engine {\n    constructor(private readonly options: EngineOptions);\n    receive(trigger: Trigger): ReceiveResult;\n    bindThread(ticketId: string, thread: ThreadRef, own: boolean): Ticket;\n    threadClosed(thread: ThreadRef, outcome: \'merged\' | \'closed\', at: string): void;\n    evaluateDue(): void;\n    candidate(triggerId: string): Candidate | undefined;\n    decide(triggerId: string, outcome: Outcome): Decision;\n    attach(ticketId: string, triggerId: string, note?: string): Ticket;\n    requestStatus(ticketId: string): boolean;\n    reply(request: ReplyRequest): Reply;\n    candidateDelivered(evalId: string): void;\n    reevaluate(triggerId: string): boolean;\n    dismiss(decisionId: string): Decision;\n    unsubscribe(thread: string): boolean;\n    stopTicket(ticketId: string, reason?: string): Ticket;\n    retryTicket(ticketId: string): Ticket;\n    assignmentStarted(ticketId: string, assignmentId: string): void;\n    inputsDelivered(ticketId: string, assignmentId: string, inputIds: string[]): void;\n    inputsRead(ticketId: string, inputIds: string[]): void;\n    turnEnded(ticketId: string, assignmentId: string): void;\n    deliveryFailed(ticketId: string, assignmentId: string, error: string): void;\n    markUnrelated(ticketId: string, thread: string, reason: string): void;\n    followForContext(ticketId: string, thread: ThreadRef): boolean;\n    note(ticketId: string, text: string): Ticket;\n    handback(ticketId: string, triggerId: string, reason: string): boolean;\n    report /* …truncated — full shape in source */',
+  },
+  {
+    name: 'EngineForExecutor',
+    declaration: 'export type EngineForExecutor = Pick<Engine, \'assignmentStarted\' | \'inputsDelivered\' | \'inputsRead\' | \'turnEnded\' | \'deliveryFailed\' | \'assignmentInterrupted\' | \'report\' | \'markUnrelated\' | \'handback\' | \'followForContext\' | \'reply\'>;',
+  },
+  {
+    name: 'EngineForMainSession',
+    declaration: 'export type EngineForMainSession = Pick<Engine, \'candidate\' | \'candidateDelivered\' | \'decide\' | \'attach\' | \'reply\' | \'requestStatus\' | \'note\'>;',
+  },
+  {
+    name: 'EngineOptions',
+    declaration: 'export interface EngineOptions {\n    repo: Repositories;\n    policy: () => Policy;\n    scope: SourceScope;\n    assessor: Assessor;\n    executor: Executor;\n    outbox: Outbox;\n    prepareTicket?: (ticket: Ticket, outcome: Extract<AssessmentOutcome, {\n        kind: \'accept\';\n    }>) => Ticket;\n    now?: () => string;\n    emit?: (event: DomainEvent) => void;\n}',
+  },
+  {
     name: 'EnteredWorktree',
     declaration: 'export interface EnteredWorktree {\n    path: string;\n    branch?: string;\n    repositoryRoot: string;\n}',
   },
@@ -8902,8 +9231,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface EnterWorktreeRequest {\n    name: string;\n}',
   },
   {
+    name: 'EnvironmentInput',
+    declaration: 'export interface EnvironmentInput<C> {\n    deployment: Deployment;\n    config: C;\n    trigger?: Trigger;\n}',
+  },
+  {
     name: 'EpochHeader',
     declaration: 'export interface EpochHeader {\n    config: LlmCallConfig;\n    adapterDefaults?: LlmCallConfigAdapterDefaults;\n    tools?: ToolSchema[];\n    system?: never;\n}',
+  },
+  {
+    name: 'EvalRead',
+    declaration: 'export type EvalRead = z.infer<typeof EvalReadSchema>;',
+  },
+  {
+    name: 'Evaluation',
+    declaration: 'export interface Evaluation {\n    id: string;\n    threadKey: string;\n    triggerIds: string[];\n    primary?: string;\n    strength: Strength;\n    actor: ActorRef;\n    basis: MandateBasis;\n    policyVersion: string;\n    startedAt: string;\n    delivered?: string;\n    deadline: string;\n    pausedAt?: string;\n}',
   },
   {
     name: 'EventLogOptions',
@@ -8916,6 +9257,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'EveryScheduleRecord',
     declaration: 'export interface EveryScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'every\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly everySeconds: number;\n    readonly scheduledAt: string;\n}',
+  },
+  {
+    name: 'EvidenceRef',
+    declaration: 'export interface EvidenceRef {\n    paperId: PaperId;\n    versionId: ContentVersionId;\n    page: number;\n    quote: string;\n}',
   },
   {
     name: 'ExecHostCapabilities',
@@ -9046,16 +9391,48 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ExecHostValue = undefined | null | boolean | number | bigint | string | object;',
   },
   {
+    name: 'Execution',
+    declaration: 'export interface Execution {\n    name: string;\n    directory: string;\n    assignment: string;\n}',
+  },
+  {
     name: 'ExecutionEnvironmentSnapshot',
     declaration: 'export interface ExecutionEnvironmentSnapshot {\n    readonly shellImpl?: ShellImplementation;\n    readonly shellVersion?: string;\n    readonly sandboxMode?: SandboxMode;\n    readonly sandboxRunner?: SandboxRunner;\n    readonly sandboxEnforcement?: SandboxEnforcement;\n}',
+  },
+  {
+    name: 'Executor',
+    declaration: 'export interface Executor {\n    start(ticket: Ticket, assignment: Assignment): void;\n    deliver(ticket: Ticket, assignment: Assignment): void;\n    stop(ticket: Ticket, assignment: Assignment, reason: string): void;\n}',
+  },
+  {
+    name: 'ExecutorHost',
+    declaration: 'export interface ExecutorHost {\n    readonly context: Context;\n    readonly processEnvironment: NodeJS.ProcessEnv;\n    readonly engine: Pick<EngineForExecutor, \'assignmentStarted\' | \'inputsDelivered\' | \'inputsRead\' | \'turnEnded\' | \'deliveryFailed\' | \'report\' | \'assignmentInterrupted\'>;\n    readonly store: Pick<Store, \'tickets\' | \'triggers\' | \'set\' | \'settings\' | \'atomic\' | \'afterCommit\'>;\n    readonly effects: Pick<Effects, \'enqueue\' | \'handle\'>;\n    readonly health: HealthEntry;\n    readonly machine: Pick<Machine, \'stateDir\'>;\n    readonly lifetime: AbortSignal;\n    readonly sessions: Pick<Sessions, \'ensure\' | \'prompt\' | \'promptedId\' | \'relay\' | \'holds\'>;\n    closing(): boolean;\n    paused(): boolean;\n    environment(ticket: Ticket): Variable[];\n    sourceLink(trigger: Trigger, signal?: AbortSignal): Promise<{\n        source_url?: string;\n        source_url_read?: string;\n    }>;\n    repliedTo(trigger: Trigger): Trigger | undefined;\n}',
+  },
+  {
+    name: 'ExternalSource',
+    declaration: 'export type ExternalSource = z.infer<typeof externalSourceSchema>;',
+  },
+  {
+    name: 'Family',
+    declaration: 'export type Family<V, A extends unknown[]> = ((...name: A) => Key<V>) & {\n    readonly prefix: string;\n};',
   },
   {
     name: 'FeedbackCategory',
     declaration: 'export type FeedbackCategory = \'task-result\' | \'instruction-following\' | \'product-interaction\' | \'service-stability\' | \'resource-cost\' | \'security-privacy-permission\' | \'other\';',
   },
   {
+    name: 'FeishuBot',
+    declaration: 'export interface FeishuBot {\n    cli: string;\n    appId: string;\n    brand: \'feishu\' | \'lark\';\n    botId: string;\n    name: string;\n}',
+  },
+  {
+    name: 'FeishuConfig',
+    declaration: 'export type FeishuConfig = z.infer<typeof FeishuConfigSchema>;',
+  },
+  {
     name: 'FiberState',
     declaration: 'export const enum FiberState {\n    PENDING,\n    LOADING,\n    ACTIVE,\n    FAILED,\n    DISPOSED,\n    UNLOADING\n}',
+  },
+  {
+    name: 'FieldSpec',
+    declaration: 'export type FieldSpec = (FieldBase & {\n    type: \'switch\';\n}) | (FieldBase & {\n    type: \'select\';\n    options: {\n        value: string;\n        label: Localized;\n    }[];\n}) | (FieldBase & {\n    type: \'number\';\n    min: number;\n    max: number;\n}) | (FieldBase & {\n    type: \'text\';\n    pattern?: string;\n    readonly?: boolean;\n    choose?: Localized;\n}) | (FieldBase & {\n    type: \'fact\';\n    settings?: \'deployment\';\n}) | (FieldBase & {\n    type: \'rows\';\n    columns: ({\n        key: string;\n        label: Localized;\n        type: \'text\';\n        pattern?: string;\n        optional?: boolean;\n        choose?: Localized;\n        refresh?: Localized;\n    } | {\n        key: string;\n        label: Localized;\n        type: \'select\';\n        options: {\n            value: string;\n            label: Localized;\n        }[];\n    })[];\n});',
   },
   {
     name: 'FileAttachmentRef',
@@ -9096,6 +9473,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'FinishReasonMap',
     declaration: 'export interface FinishReasonMap {\n    \'stop\': {\n        kind: \'stop\';\n    };\n    \'tool-calls\': {\n        kind: \'tool-calls\';\n    };\n    \'max-tokens\': {\n        kind: \'max-tokens\';\n    };\n    \'aborted\': {\n        kind: \'aborted\';\n        failure: LlmFailure;\n    };\n    \'error\': {\n        kind: \'error\';\n        failure: LlmFailure;\n    };\n}',
+  },
+  {
+    name: 'Follow',
+    declaration: 'export interface Follow {\n    thread: string;\n    own: boolean;\n    closed?: {\n        at: string;\n        outcome: \'merged\' | \'closed\';\n    };\n}',
   },
   {
     name: 'ForgeActionFailure',
@@ -9562,6 +9943,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface FsWriteOutcome {\n    operation: \'create\' | \'update\';\n    version: FsVersion;\n    before: string | null;\n    after: string;\n}',
   },
   {
+    name: 'GateResult',
+    declaration: 'export type GateResult = {\n    admissible: false;\n    reason: string;\n} | {\n    admissible: true;\n    strength: Strength;\n    basis: MandateBasis;\n};',
+  },
+  {
     name: 'GenerateOptions',
     declaration: 'export interface GenerateOptions<Purpose extends string = LlmRequestPurpose> {\n    provider: string;\n    model: string;\n    reasoningEffort?: ReasoningEffortId;\n    messages: RequestMessage[];\n    system?: string;\n    tools?: ToolSchema[];\n    toolHistory?: ToolHistory;\n    temperature?: number;\n    maxTokens?: number;\n    stop?: string[];\n    signal?: AbortSignal;\n    sessionId?: Branded<\'SessionId\'>;\n    purpose?: Purpose;\n}',
   },
@@ -9572,6 +9957,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'GenericResultView',
     declaration: 'export interface GenericResultView {\n    card: \'generic\';\n    title?: string;\n    content?: ContentBlock[];\n}',
+  },
+  {
+    name: 'GithubConfig',
+    declaration: 'export type GithubConfig = z.infer<typeof GithubConfigSchema>;',
   },
   {
     name: 'GoalActivation',
@@ -9614,12 +10003,40 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface GoalView extends GoalSnapshot {\n    readonly roundsStarted: number;\n    readonly createdAt: number;\n    readonly updatedAt: number;\n    readonly activation: GoalActivation;\n}',
   },
   {
+    name: 'GovernedMerge',
+    declaration: 'export class GovernedMerge {\n    readonly reviewers: readonly string[];\n    constructor(private readonly store: MergeStore, private readonly options: Options);\n    get enabled(): boolean;\n    forTicket(ticketId: string): GovernedMergeRecord[];\n    pending(): GovernedMergeRecord[];\n    async request(ticketId: string, pullNumber: number, signal?: AbortSignal): Promise<GovernedMergeRecord>;\n    async advance(id: string, signal?: AbortSignal): Promise<GovernedMergeRecord>;\n    async recover(signal?: AbortSignal): Promise<void>;\n    async reconcileOperation(ticketId: string, id: string, signal?: AbortSignal): Promise<GovernedMergeRecord | undefined>;\n}',
+  },
+  {
+    name: 'GovernedMergeRecord',
+    declaration: 'export interface GovernedMergeRecord {\n    id: string;\n    ticketId: string;\n    repository: string;\n    pullNumber: number;\n    head: string;\n    state: GovernedMergeState;\n    requestedAt: string;\n    reviewer?: string;\n    reviewId?: number;\n    approvedAt?: string;\n    startedAt?: string;\n    finishedAt?: string;\n    attempts?: number;\n    detail?: string;\n    mergeSha?: string;\n}',
+  },
+  {
+    name: 'GovernedMergeState',
+    declaration: 'export type GovernedMergeState = WaitingState | \'in_flight\' | \'merged\' | \'unknown\' | \'rejected\';',
+  },
+  {
     name: 'GrantRecord',
     declaration: 'export interface GrantRecord {\n    readonly kind: \'grant\';\n    readonly payload: unknown;\n}',
   },
   {
     name: 'HarnessError',
     declaration: 'export class HarnessError extends Error {\n    readonly code: string;\n    constructor(message: string, code: string, options?: ErrorOptions);\n}',
+  },
+  {
+    name: 'Health',
+    declaration: 'export type Health = {\n    state: \'starting\' | \'ready\' | \'paused\' | \'error\';\n    detail: string;\n    at?: string;\n    code?: HealthCode;\n    values?: Record<string, string>;\n};',
+  },
+  {
+    name: 'HealthBoard',
+    declaration: 'export class HealthBoard {\n    claim(name: string, initial?: Health): HealthEntry;\n    get all(): Readonly<Record<string, Health>>;\n}',
+  },
+  {
+    name: 'HealthCode',
+    declaration: 'export type HealthCode = keyof typeof HEALTH_TEXT;',
+  },
+  {
+    name: 'HealthEntry',
+    declaration: 'export interface HealthEntry {\n    get(): Health | undefined;\n    set(health: Health): void;\n    release(): void;\n}',
   },
   {
     name: 'HookBudget',
@@ -10250,6 +10667,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type JsonValue = null | boolean | number | string | JsonValue[] | {\n    [key: string]: JsonValue;\n};',
   },
   {
+    name: 'Key',
+    declaration: 'export type Key<V> = string & {\n    readonly __value?: V;\n};',
+  },
+  {
     name: 'KnownSubagentCatalogFields',
     declaration: 'export type KnownSubagentCatalogFields = {\n    readonly mode: \'one-shot\';\n    readonly label?: string;\n} | {\n    readonly mode: \'external\';\n    readonly label?: string;\n    readonly name?: string;\n} | {\n    readonly mode: \'continuable\';\n    readonly label: string;\n    readonly name?: string;\n};',
   },
@@ -10268,6 +10689,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'KvUnitDescriptor',
     declaration: 'export interface KvUnitDescriptor {\n    readonly name: string;\n    readonly version: number;\n    readonly tables: readonly string[];\n    readonly hasGlobal: boolean;\n    readonly layout?: \'single\' | \'per-record\';\n    readonly compatibleVersions?: readonly number[];\n}',
+  },
+  {
+    name: 'LibraryPaper',
+    declaration: 'export interface LibraryPaper extends Paper {\n    summary?: Pick<PaperSummary, \'id\' | \'coverage\' | \'tldr\' | \'versionId\'> | undefined;\n    read?: boolean | undefined;\n    noteCount?: number | undefined;\n    currentVersionId?: ContentVersionId | undefined;\n}',
+  },
+  {
+    name: 'LibraryView',
+    declaration: 'export interface LibraryView {\n    collection?: ZoteroCollection | undefined;\n    papers: LibraryPaper[];\n    lastReading?: ReadingPosition | undefined;\n}',
+  },
+  {
+    name: 'LinkTarget',
+    declaration: 'export type LinkTarget = (channel: ChannelRef) => ChannelLink;',
   },
   {
     name: 'ListBundlesOptions',
@@ -10370,12 +10803,48 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export class LlmRuntime extends TypertRemoteService {\n    constructor(ctx: Context);\n    registerAdapter(providers: string[], adapter: LlmAdapter): AdapterRegistrationHandle;\n    @Remote\n    listProviders(): LlmProviderInfo[];\n    registerConfigurableProviders(entries: readonly LlmConfigurableProvider[]): DirectoryRegistrationHandle;\n    @Remote\n    listConfigurableProviders(): LlmConfigurableProvider[];\n    registerModelDiscovery(settingsNs: string, discover: (request: LlmModelDiscoveryRequest, signal?: AbortSignal) => Promise<readonly LlmDiscoveredModel[]>): () => void;\n    async discoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal?: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    @Remote(\'discoverModels\')\n    async remoteDiscoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    providerRetryPolicy(provider: string): ResolvedRetryPolicy;\n    imageRequestPricing(provider: string, model: string): LlmImageRequestPricing | undefined;\n    imageRequestTarget(provider: string, model: string, image: ImageAttachmentRef): ImageRequestTarget;\n    fileRequestText(ref: FileAttachmentRef): string;\n    async listModels(provider: string): Promise<LlmModelInfo[]>;\n    async isModelInCatalog(provider: string, model: string): Promise<boolean>;\n    async resolveModelInfo(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo>;\n    async resolveCallConfig(config: LlmCallCo /* …truncated — full shape in source */',
   },
   {
+    name: 'LocalApproval',
+    declaration: 'export interface LocalApproval {\n    readonly id: string;\n    readonly taskId: string;\n    readonly action: string;\n    readonly detail: string;\n}',
+  },
+  {
     name: 'LocalAtInput',
     declaration: 'export interface LocalAtInput {\n    readonly date: string;\n    readonly time: string;\n    readonly time_zone: string;\n}',
   },
   {
+    name: 'LocalDraft',
+    declaration: 'export type LocalDraft = z.infer<typeof draftSchema>;',
+  },
+  {
+    name: 'LocalFailure',
+    declaration: 'export type LocalFailure = typeof localFailures[number];',
+  },
+  {
+    name: 'Localized',
+    declaration: 'export interface Localized {\n    zh: string;\n    en: string;\n}',
+  },
+  {
     name: 'LocalizedText',
     declaration: 'export type LocalizedText = string | {\n    readonly en: string;\n    readonly [locale: string]: string;\n};',
+  },
+  {
+    name: 'LocalMessage',
+    declaration: 'export interface LocalMessage {\n    readonly taskIds?: readonly string[];\n    readonly receiptId?: string;\n    readonly id: string;\n    readonly role: \'user\' | \'assistant\' | \'status\';\n    readonly text: string;\n}',
+  },
+  {
+    name: 'LocalQuestion',
+    declaration: 'export interface LocalQuestion {\n    readonly id: string;\n    readonly taskId: string;\n    readonly questions: readonly {\n        id: string;\n        question: string;\n        options?: readonly string[];\n    }[];\n}',
+  },
+  {
+    name: 'LocalTask',
+    declaration: 'export interface LocalTask extends LocalDraft {\n    readonly managed?: {\n        readonly projectId: string;\n        readonly projectName: string;\n        readonly parentId?: string;\n        readonly automatic?: true;\n    };\n    readonly expectedTurnId?: string;\n    readonly activityAt?: number;\n    readonly responseAt?: number;\n    readonly progress?: readonly TaskProgress[];\n    readonly separateFrom?: AnalysisSessionRef;\n    readonly transfer?: {\n        readonly from: AnalysisSessionRef;\n        readonly parentId?: string | undefined;\n    };\n    readonly forwardedTo?: string;\n    readonly artifacts?: readonly string[];\n    readonly sharedAccess?: true;\n    readonly id: string;\n    readonly createdAt: number;\n    readonly supervisor: boolean;\n    readonly cwd: string;\n    readonly title?: string;\n    readonly session?: AnalysisSession;\n    readonly status: \'draft\' | \'queued\' | \'running\' | \'completed\' | \'failed\' | \'stopped\' | \'unknown\' | \'released\' | \'forwarded\';\n    readonly response?: string;\n    readonly failure?: LocalFailure;\n}',
+  },
+  {
+    name: 'LocalTaskView',
+    declaration: 'export interface LocalTaskView {\n    readonly canOpenCodex?: boolean;\n    readonly tasks: readonly LocalTask[];\n    readonly approvals: readonly LocalApproval[];\n    readonly questions?: readonly LocalQuestion[];\n    readonly controls: readonly {\n        id: string;\n        canSteer: boolean;\n        canStop: boolean;\n        shared: boolean;\n    }[];\n    readonly canShareCodex: boolean;\n}',
+  },
+  {
+    name: 'LocalView',
+    declaration: 'export interface LocalView extends LocalTaskView {\n    readonly managedCodex?: boolean;\n    readonly supervisorId?: string;\n    readonly chatting: boolean;\n    readonly messages: readonly LocalMessage[];\n}',
   },
   {
     name: 'LogExporterOptions',
@@ -10430,8 +10899,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface LspRange {\n    readonly start: LspPosition;\n    readonly end: LspPosition;\n}',
   },
   {
+    name: 'Machine',
+    declaration: 'export interface Machine {\n    stateDir: string;\n    enableFeishu?: boolean;\n    analysisCodexCli?: string;\n    localCodexSocket?: string;\n    desktopCodexProjects?: true;\n    localCodexProjectRoot: Volatile<string>;\n    localCodexIdleMs: Volatile<number>;\n    localClaudeCli?: string;\n    localClaudeUseUserConnection: Volatile<boolean>;\n    localClaudeModel: Volatile<string | undefined>;\n    localAgyCli?: string;\n    workerPermissionMode?: \'workspace-write\' | \'legacy\';\n    governedMergeReviewers?: readonly string[];\n    promptMaxChars: Volatile<number>;\n    admissionContextMaxPages: Volatile<number>;\n    admissionContextTimeoutMs: Volatile<number>;\n}',
+  },
+  {
     name: 'ManagementError',
     declaration: 'export interface ManagementError {\n    code: ReadOnlyReason | \'unknown-plugin\' | \'invalid-spec\' | \'already-installed\' | \'ambiguous-install\' | \'not-bundle\' | \'not-removable\' | \'stop-profile\' | \'bundle-in-use\' | \'stale-approval\' | \'incompatible-version\' | \'unsupported-platform\' | \'unexpected-package\' | \'operation-error\';\n    diagnostic?: string;\n    incompatible?: IncompatiblePlugin[];\n    platforms?: string[];\n}',
+  },
+  {
+    name: 'Mandate',
+    declaration: 'export interface Mandate {\n    strength: Strength;\n    policyVersion: string;\n    basis: MandateBasis;\n    actor: ActorRef;\n    scope: string;\n}',
+  },
+  {
+    name: 'MandateBasis',
+    declaration: 'export type MandateBasis = Received & {\n    sender?: string;\n    rules?: string[];\n} & ({\n    via: \'addressed\';\n    addressed: \'mention\' | \'direct\';\n} | {\n    via: \'followup\';\n    authority?: string;\n} | {\n    via: \'admission\';\n    cell: AdmissionCell;\n    addressed?: \'mention\' | \'direct\';\n    observation?: {\n        mode: AcceptMode;\n    };\n} | {\n    via: \'listed\';\n    addressed?: \'mention\' | \'direct\';\n    observation?: {\n        mode?: AcceptMode;\n    };\n    authority?: string;\n} | {\n    via: \'bot\';\n    addressed?: \'mention\' | \'direct\';\n    observation: {\n        mode: AcceptMode;\n    };\n});',
   },
   {
     name: 'ManualCompactAgentContext',
@@ -10512,6 +10993,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'MarketVersion',
     declaration: 'export interface MarketVersion {\n    readonly version: string;\n    readonly publishTimestamp: number;\n    readonly source: MarketSource;\n    readonly engines: MarketEngines;\n}',
+  },
+  {
+    name: 'MasterAssessor',
+    declaration: 'export class MasterAssessor implements Assessor {\n    constructor(private readonly host: AssessorHost);\n    request(candidate: Candidate): void;\n    release(evalId: string): void;\n    async context(triggerId: string, signal?: AbortSignal);\n    async read(agent: Agent, read: EvalRead, signal: AbortSignal);\n    async decide(triggerId: string, result: z.infer<typeof AssessmentSchema>, signal?: AbortSignal): Promise<{\n        state: DecisionKind;\n        ticket_id?: string;\n        reason: string;\n    }>;\n    stop(): void;\n}',
   },
   {
     name: 'MatcherValue',
@@ -10786,6 +11271,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface NormalRetryPolicyConfig {\n    mode: \'normal\';\n    maxRetries?: number;\n    retryableCodes?: string[];\n    backoff?: BackoffConfig;\n}',
   },
   {
+    name: 'NoteId',
+    declaration: 'export type NoteId = Branded<\'ResearchNoteId\'>;',
+  },
+  {
     name: 'NpmFileSource',
     declaration: 'export type NpmFileSource = \'jsdelivr\' | \'unpkg\' | \'npmmirror\';',
   },
@@ -10898,6 +11387,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type OTelEventScalar = string | number | boolean;',
   },
   {
+    name: 'OutboundMessage',
+    declaration: 'export interface OutboundMessage {\n    id: string;\n    channel: ChannelRef;\n    text: string;\n    kind: \'acknowledgement\' | \'reply\' | \'notice\';\n    ticketId?: string;\n}',
+  },
+  {
+    name: 'Outcome',
+    declaration: 'export type Outcome = AssessmentOutcome & {\n    evalId?: string;\n};',
+  },
+  {
     name: 'OwnerIdentityRequest',
     declaration: 'export interface OwnerIdentityRequest {\n    readonly relay?: string;\n}',
   },
@@ -10956,6 +11453,38 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PaneOpenResult',
     declaration: 'export interface PaneOpenResult {\n    id: string;\n    isPlaced: boolean;\n    reason?: string;\n}',
+  },
+  {
+    name: 'Paper',
+    declaration: 'export interface Paper {\n    id: PaperId;\n    collectionIds: CollectionId[];\n    title: string;\n    authors: string[];\n    year?: number | undefined;\n    abstract: string;\n    doi?: string | undefined;\n}',
+  },
+  {
+    name: 'PaperContent',
+    declaration: 'export interface PaperContent {\n    paperId: PaperId;\n    versionId: ContentVersionId;\n    pages: PaperPage[];\n    pageCount?: number | undefined;\n}',
+  },
+  {
+    name: 'PaperId',
+    declaration: 'export type PaperId = Branded<\'ResearchPaperId\'>;',
+  },
+  {
+    name: 'PaperPage',
+    declaration: 'export interface PaperPage {\n    page: number;\n    text: string;\n}',
+  },
+  {
+    name: 'PaperReading',
+    declaration: 'export interface PaperReading {\n    paper: LibraryPaper;\n    content?: PaperContent | undefined;\n    summaries: PaperSummary[];\n    notes: ResearchNote[];\n    sourceErrorCode?: string | undefined;\n}',
+  },
+  {
+    name: 'PaperSummary',
+    declaration: 'export interface PaperSummary extends SummaryDraft {\n    id: SummaryId;\n    paperId: PaperId;\n    versionId?: ContentVersionId | undefined;\n    createdAt: string;\n}',
+  },
+  {
+    name: 'Passes',
+    declaration: 'export class Passes {\n    constructor(private readonly host: PassesHost);\n    start(): void;\n    stop(): Promise<unknown>;\n    receive(trigger: Trigger): ReceiveResult;\n    request(): void;\n    async idle(): Promise<void>;\n    async pump(): Promise<void>;\n}',
+  },
+  {
+    name: 'PassesHost',
+    declaration: 'export interface PassesHost {\n    readonly engine: Pick<Engine, \'receive\' | \'evaluateDue\'>;\n    readonly effects: Pick<Effects, \'kick\' | \'idle\'>;\n    readonly health: HealthEntry;\n    readonly lifetime: AbortSignal;\n    configured(): boolean;\n    closing(): boolean;\n}',
   },
   {
     name: 'PatchHunk',
@@ -11162,6 +11691,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type PluginVersionList = {\n    readonly status: \'listed\';\n    readonly installed: string;\n    readonly registry: Registry;\n    readonly attempts: readonly RegistryAttempt[];\n    readonly versions: readonly PluginVersion[];\n    readonly omitted: number;\n} | {\n    readonly status: \'refused\';\n    readonly problem: \'not-updatable\' | \'not-found\' | \'network\' | \'unknown\';\n    readonly reason: string;\n    readonly attempts: readonly RegistryAttempt[];\n};',
   },
   {
+    name: 'Policy',
+    declaration: 'export interface Policy {\n    version: string;\n    paused: boolean;\n    gate(trigger: Trigger, thread: Thread, tickets: Ticket[]): GateResult;\n    revalidate(mandate: Mandate): boolean;\n    admitsInferred(rules: readonly string[]): boolean;\n    evalTimeoutMs: number;\n}',
+  },
+  {
+    name: 'PolicyEffect',
+    declaration: 'export interface PolicyEffect {\n    rules?: {\n        id: string;\n        name: string;\n        change: \'changed\' | \'disabled\';\n        instruction?: string;\n    }[];\n    proactive?: false;\n    requesterAllowed?: false;\n    requester?: ActorRef;\n}',
+  },
+  {
     name: 'PostToolDecision',
     declaration: 'export type PostToolDecision = {\n    kind: \'accept\';\n    content?: ContentBlock[];\n    value?: never;\n    additionalContexts?: UserMessage[];\n} | {\n    kind: \'accept\';\n    value: JsonValue;\n    content?: never;\n    additionalContexts?: UserMessage[];\n} | {\n    kind: \'block\';\n    feedback: ContentBlock[];\n    info?: ToolErrorInfo;\n    additionalContexts?: UserMessage[];\n};',
   },
@@ -11266,6 +11803,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface PromptAssembly extends PromptPresentation {\n    systemUpdates: (retry: boolean) => readonly SystemUpdate[];\n    tools: ToolSchema[];\n}',
   },
   {
+    name: 'PromptConfig',
+    declaration: 'export type PromptConfig = z.infer<typeof PromptConfigSchema>;',
+  },
+  {
     name: 'PromptContext',
     declaration: 'export interface PromptContext {\n    readonly name: string;\n    readonly order: number;\n    readonly text: string | ((context: AssembleContext) => string);\n    readonly interpolate?: boolean;\n    readonly required?: boolean;\n}',
   },
@@ -11286,6 +11827,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface PromptPresentation {\n    sections: AssembledSection[];\n    contexts: AssembledContext[];\n    variables: Record<string, string | undefined>;\n}',
   },
   {
+    name: 'Prompts',
+    declaration: 'export class Prompts {\n    constructor(private readonly store: Store, private readonly maxChars: () => number, private readonly environment: () => Variable[] | undefined, private readonly feishu: () => boolean);\n    compose(config: PromptConfig, role: Role, variables = this.environment()): string;\n    skills(config: PromptConfig): [\n        string,\n        string\n    ][];\n    current(): PromptVersion;\n    version(revision: number): PromptVersion;\n    validate(value: unknown): PromptConfig;\n    defaultChanged(config: PromptConfig): DefaultChange[];\n    preview(value: unknown);\n    save(value: unknown, baseRevision: number, source: SettingsOrigin): PromptVersion;\n    history(offset = 0, limit = 20);\n}',
+  },
+  {
     name: 'PromptSection',
     declaration: 'export interface PromptSection {\n    readonly name: string;\n    readonly order: number;\n    readonly text: string | ((context: AssembleContext) => string);\n    readonly interpolate?: boolean;\n    readonly complete?: boolean;\n    readonly replacement?: string;\n    readonly retirement?: string;\n}',
   },
@@ -11304,6 +11849,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PromptSubmitResult',
     declaration: 'export type PromptSubmitResult = {\n    text: string;\n    context?: readonly string[];\n    drop?: undefined;\n} | {\n    drop: string;\n    text?: undefined;\n    context?: undefined;\n};',
+  },
+  {
+    name: 'PromptVersion',
+    declaration: 'export interface PromptVersion {\n    revision: number;\n    previousRevision: number | null;\n    savedAt: string;\n    source: string;\n    config: PromptConfig;\n    legacy?: {\n        config: unknown;\n    };\n}',
+  },
+  {
+    name: 'ProposalRevision',
+    declaration: 'export interface ProposalRevision extends ResearchDraft {\n    version: number;\n    createdAt: string;\n    kind: \'generated\' | \'edited\';\n    paperIds: PaperId[];\n    notes?: ResearchNote[] | undefined;\n    selectedIdea?: ResearchIdea | undefined;\n    relatedWork?: RelatedWorkSearch[] | undefined;\n}',
+  },
+  {
+    name: 'ProposalSection',
+    declaration: 'export interface ProposalSection {\n    heading: string;\n    text: string;\n    evidence: EvidenceRef[];\n    noteIds: NoteId[];\n}',
   },
   {
     name: 'ProviderRequestId',
@@ -11386,6 +11943,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ReadingPlan {\n    readonly seq: number;\n    readonly segments: readonly ReadingSegment[];\n    readonly dispatchBelowMs: number;\n    readonly sampleRate: number;\n    readonly voice: string;\n}',
   },
   {
+    name: 'ReadingPosition',
+    declaration: 'export interface ReadingPosition {\n    paperId: PaperId;\n    page: number;\n}',
+  },
+  {
     name: 'ReadingSegment',
     declaration: 'export interface ReadingSegment {\n    readonly start: number;\n    readonly end: number;\n}',
   },
@@ -11406,12 +11967,24 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ReadResultView {\n    card: \'read\';\n    title?: string;\n    path: string;\n    offset: number;\n    lines: ReadFileLine[];\n    totalLines: number;\n    lang?: string;\n    content?: ContentBlock[];\n}',
   },
   {
+    name: 'Reason',
+    declaration: 'export interface Reason {\n    code: ReasonCode | (string & {});\n    values?: Record<string, string>;\n    triggerId?: string;\n}',
+  },
+  {
+    name: 'ReasonCode',
+    declaration: 'export type ReasonCode = keyof typeof REASONS;',
+  },
+  {
     name: 'ReasoningBlock',
     declaration: 'export interface ReasoningBlock {\n    type: \'reasoning\';\n    text: string;\n}',
   },
   {
     name: 'ReasoningEffortId',
     declaration: 'export type ReasoningEffortId = Branded<\'ReasoningEffortId\'>;',
+  },
+  {
+    name: 'ReceiveResult',
+    declaration: 'export type ReceiveResult = \'stored\' | \'duplicate\' | \'filtered\';',
   },
   {
     name: 'RecommendationDetails',
@@ -11440,6 +12013,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'RegistryAttempt',
     declaration: 'export interface RegistryAttempt {\n    readonly registry: Registry;\n    readonly problem?: \'not-found\' | \'network\' | \'unknown\';\n    readonly reason?: string;\n}',
+  },
+  {
+    name: 'RelatedWorkResult',
+    declaration: 'export interface RelatedWorkResult {\n    url: string;\n    title?: string | undefined;\n    snippet?: string | undefined;\n}',
+  },
+  {
+    name: 'RelatedWorkSearch',
+    declaration: 'export interface RelatedWorkSearch {\n    query: string;\n    provider: string;\n    queriedAt: string;\n    elapsedMs: number;\n    results: RelatedWorkResult[];\n}',
   },
   {
     name: 'RelayConnectivityView',
@@ -11574,6 +12155,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ReplayEnvelope {\n    response: unknown;\n    blocks?: readonly unknown[];\n}',
   },
   {
+    name: 'Reply',
+    declaration: 'export interface Reply {\n    id: string;\n    status: ReplyStatus;\n    reused: boolean;\n}',
+  },
+  {
+    name: 'ReplyRequest',
+    declaration: 'export type ReplyRequest = {\n    purpose: \'acknowledgement\';\n    ticketId: string;\n    triggerId: string;\n    text: string;\n} | {\n    purpose: \'answer\' | \'result\' | \'attention\';\n    ticketId?: string;\n    triggerId?: string;\n    question?: string;\n    text: string;\n};',
+  },
+  {
+    name: 'ReplyStatus',
+    declaration: 'export type ReplyStatus = \'pending\' | \'sent\' | \'dropped\';',
+  },
+  {
+    name: 'ReportState',
+    declaration: 'export type ReportState = \'progress\' | \'waiting\' | \'ready\' | \'blocked\' | \'failed\' | \'dropped\';',
+  },
+  {
+    name: 'Repositories',
+    declaration: 'export interface Repositories {\n    atomic<T>(work: () => T): T;\n    triggers: {\n        get(id: string): Trigger | undefined;\n        save(trigger: Trigger): void;\n        disposition(id: string): import(\'./model.ts\').TriggerDisposition | undefined;\n        saveDisposition(id: string, value: import(\'./model.ts\').TriggerDisposition): void;\n    };\n    threads: {\n        get(key: string): Thread | undefined;\n        save(thread: Thread): void;\n        list(): Thread[];\n        active(): Thread[];\n    };\n    tickets: {\n        get(id: string): Ticket | undefined;\n        save(ticket: Ticket): void;\n        list(): Ticket[];\n        open(): Ticket[];\n        active(): Ticket[];\n    };\n    decisions: {\n        get(id: string): Decision | undefined;\n        save(decision: Decision): void;\n        byThread(key: string): Decision[];\n    };\n}',
+  },
+  {
     name: 'RequestContext',
     declaration: 'export interface RequestContext {\n    provider: string;\n    model: string;\n    contextWindow?: number;\n    systemPromptUpdate?: SystemPromptUpdate;\n}',
   },
@@ -11600,6 +12201,38 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'RequestUserInput',
     declaration: 'export interface RequestUserInput {\n    readonly role: \'user\';\n    readonly content: UserMessage[\'content\'];\n    readonly id?: never;\n    readonly source?: never;\n}',
+  },
+  {
+    name: 'ResearchDraft',
+    declaration: 'export interface ResearchDraft {\n    comparison: ComparisonRow[];\n    ideas: ResearchIdea[];\n    proposal: string;\n    proposalEvidence: EvidenceRef[];\n    draftEvidence?: EvidenceRef[] | undefined;\n    sources?: ResearchSource[] | undefined;\n    proposalSections?: ProposalSection[] | undefined;\n    openQuestions: string[];\n}',
+  },
+  {
+    name: 'ResearchIdea',
+    declaration: 'export interface ResearchIdea {\n    title: string;\n    hypothesis: string;\n    reasoning: string;\n    evidence: EvidenceRef[];\n    uncertainty: string;\n    origin?: \'researcher\' | undefined;\n}',
+  },
+  {
+    name: 'ResearchJob',
+    declaration: 'export interface ResearchJob {\n    id: ResearchJobId;\n    kind: \'summary\' | \'research\';\n    status: \'queued\' | \'running\' | \'paused\' | \'completed\' | \'interrupted\' | \'failed\';\n    items: ResearchJobItem[];\n    sources?: ResearchSource[] | undefined;\n    topicId?: TopicId | undefined;\n    createdAt: string;\n}',
+  },
+  {
+    name: 'ResearchJobId',
+    declaration: 'export type ResearchJobId = Branded<\'ResearchJobId\'>;',
+  },
+  {
+    name: 'ResearchJobItem',
+    declaration: 'export interface ResearchJobItem {\n    paperId?: PaperId | undefined;\n    title: string;\n    status: \'queued\' | \'running\' | \'completed\' | \'skipped\' | \'failed\';\n    errorCode?: string | undefined;\n}',
+  },
+  {
+    name: 'ResearchNote',
+    declaration: 'export interface ResearchNote {\n    id: NoteId;\n    text: string;\n    evidence?: EvidenceRef | undefined;\n    createdAt: string;\n    kind?: \'note\' | \'highlight\' | undefined;\n}',
+  },
+  {
+    name: 'ResearchSource',
+    declaration: 'export interface ResearchSource {\n    paperId: PaperId;\n    title: string;\n    kind: \'current\' | \'cached\' | \'missing\' | \'quotation\' | \'omitted\';\n    versionId?: ContentVersionId | undefined;\n}',
+  },
+  {
+    name: 'ResearchTopic',
+    declaration: 'export interface ResearchTopic {\n    id: TopicId;\n    question: string;\n    notes: ResearchNote[];\n    versions: ProposalRevision[];\n    updatedAt: string;\n    review?: {\n        changedNotes: NoteId[];\n        changedSources: PaperId[];\n        sections?: {\n            heading: string;\n            noteIds: NoteId[];\n            paperIds: PaperId[];\n        }[] | undefined;\n    } | undefined;\n    relatedWork?: RelatedWorkSearch[] | undefined;\n}',
   },
   {
     name: 'ResolvedAlwaysRetryPolicy',
@@ -11668,6 +12301,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'RunnerFailureRule',
     declaration: 'export interface RunnerFailureRule {\n    allowedExitCodes?: readonly number[];\n    fatalSignatures: readonly string[];\n    informationalLines?: readonly string[];\n}',
+  },
+  {
+    name: 'Runtime',
+    declaration: 'export class Runtime extends Service implements SourceHost {\n    readonly store: Store;\n    readonly setup: Setup;\n    readonly prompts: Prompts;\n    readonly effects: Effects;\n    readonly governedMerge: GovernedMerge;\n    readonly sources: SourceRegistry;\n    readonly commands: Commands;\n    readonly sessions: Sessions;\n    readonly settings: Settings;\n    readonly executor: DshExecutor;\n    readonly assessor: MasterAssessor;\n    readonly outbox: Outbox;\n    readonly engine: Engine;\n    readonly passes: Passes;\n    readonly ready: Promise<void>;\n    readonly masterId: string;\n    constructor(ctx: Context, readonly machine: Machine, restart: () => void);\n    get health(): Readonly<Record<string, Health>>;\n    get lifetime(): AbortSignal;\n    context(kind: {\n        kind: string;\n        health: readonly string[];\n    }): SourceContext;\n    get deployment(): Deployment;\n    configured(): boolean;\n    get setupProblem(): SetupProblem | undefined;\n    get feishuProblem(): SetupProblem | undefined;\n    links(): LinkTarget;\n    ticketEnvironment(ticket: Ticket): Variable[];\n    shellEnvironment(sessionId: string): NodeJS.ProcessEnv;\n    checkSetup(): void;\n    receive(trigger: Trigger): ReceiveResult;\n    idle(): Promise<void>;\n    pump(): Promise<void>;\n    sendReplies(): Promise<void>;\n    stop(): Promise<void>;\n}',
   },
   {
     name: 'SampleRequest',
@@ -11836,6 +12473,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ScopeKey',
     declaration: 'export type ScopeKey = object;',
+  },
+  {
+    name: 'ScopeResult',
+    declaration: 'export type ScopeResult = {\n    listened: true;\n    observed: boolean;\n    row?: string;\n} | {\n    listened: false;\n    reason: string;\n};',
   },
   {
     name: 'SearchFileMatches',
@@ -12430,6 +13071,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionResultRange {\n    from?: number;\n    to?: number;\n}',
   },
   {
+    name: 'Sessions',
+    declaration: 'export class Sessions {\n    constructor(private readonly host: SessionsHost);\n    install(): void;\n    async ensure(id: string, cwd: string, title: string, role: \'orchestrator\' | \'worker\'): Promise<Agent>;\n    async holds(sessionId: string, requestId: string): Promise<boolean>;\n    async prompt(sessionId: string, requestId: string, text: string, mode: \'queue\' | \'steer\' | {\n        inject: string;\n    }, authorize?: () => void, accepted?: () => void): Promise<void>;\n    promptedId(requestId: string): MessageId;\n    relay(requestId: string, text: string): void;\n    notify(name: string, value: Record<string, unknown>, summary: string): void;\n    async delivery(name: string): Promise<\'injected\' | \'pending\'>;\n    status();\n    promptVersion(sessionId: string): PromptVersion;\n    mayRead(sessionId: string, revision: number): boolean;\n    modelRetry(sessionId: string | undefined);\n    executionTicket(agent: Agent): Ticket | undefined;\n    dispose(): void;\n}',
+  },
+  {
     name: 'SessionSearchCursor',
     declaration: 'export type SessionSearchCursor = Branded<\'SessionSearchCursor\'>;',
   },
@@ -12472,6 +13117,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionSeqCursor',
     declaration: 'export type SessionSeqCursor = SessionSeq | -1;',
+  },
+  {
+    name: 'SessionsHost',
+    declaration: 'export interface SessionsHost {\n    readonly context: Context;\n    readonly store: Pick<Store, \'tickets\' | \'settings\' | \'get\' | \'set\' | \'keys\'>;\n    readonly prompts: Pick<Prompts, \'current\' | \'version\' | \'compose\' | \'skills\'>;\n    readonly effects: Pick<Effects, \'enqueue\' | \'handle\' | \'idle\' | \'pending\'>;\n    readonly health: HealthEntry;\n    readonly masterId: string;\n    readonly workerPermissionMode?: \'workspace-write\' | \'legacy\';\n    readonly lifetime: AbortSignal;\n    closing(): boolean;\n    environment(ticket: Ticket): Variable[];\n    tools(agent: Agent, ticket?: Ticket): Tool[];\n}',
   },
   {
     name: 'SessionStartInput',
@@ -12638,6 +13287,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SetSharePrimarySessionRequest {\n    readonly shareId: string;\n    readonly sessionId: string;\n}',
   },
   {
+    name: 'SettingsBlock',
+    declaration: 'export type SettingsBlock = \'policy\' | \'eval\' | \'executor\' | `source:${string}`;',
+  },
+  {
     name: 'SettingsDescribeOptions',
     declaration: 'export interface SettingsDescribeOptions {\n    redactSecrets?: boolean;\n}',
   },
@@ -12662,6 +13315,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SettingsNamespaceView {\n    autoGenerate: boolean;\n    ns: string;\n    schema: JsonValue;\n    value: JsonValue;\n    base?: JsonValue;\n    user?: JsonValue;\n    applies: \'live\';\n    secrets: SettingsSecretView[];\n    revision: number;\n}',
   },
   {
+    name: 'SettingsOrigin',
+    declaration: 'export type SettingsOrigin = \'panel\' | \'tool\' | \'sync\';',
+  },
+  {
     name: 'SettingsPathOp',
     declaration: 'export type SettingsPathOp = {\n    op: \'set\';\n    path: readonly string[];\n    value: unknown;\n} | {\n    op: \'unset\';\n    path: readonly string[];\n};',
   },
@@ -12670,8 +13327,36 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SettingsPathOpView = {\n    op: \'set\';\n    path: string[];\n    value: JsonValue;\n} | {\n    op: \'unset\';\n    path: string[];\n};',
   },
   {
+    name: 'SettingsSave',
+    declaration: 'export type SettingsSave = SettingsBlock | \'pause\';',
+  },
+  {
     name: 'SettingsSecretView',
     declaration: 'export interface SettingsSecretView {\n    path: string[];\n    set: boolean;\n}',
+  },
+  {
+    name: 'SettingsVersion',
+    declaration: 'export interface SettingsVersion {\n    revision: number;\n    savedAt: string;\n    source: SettingsOrigin | \'internal\';\n    block?: SettingsSave;\n    policyVersion: string;\n    policyChanged: boolean;\n    notified: string[];\n    settings: Settings;\n}',
+  },
+  {
+    name: 'Setup',
+    declaration: 'export class Setup {\n    problem?: SetupProblem;\n    feishuProblem?: SetupProblem;\n    constructor(private readonly host: SetupHost);\n    get commandEnvironment(): Record<string, string | undefined>;\n    get workerEnvironment(): NodeJS.ProcessEnv;\n    get deployment(): Deployment;\n    configured(): boolean;\n    async run(settings: Settings): Promise<boolean>;\n    check(): void;\n    restart(): void;\n    async checkAccounts(block: SettingsBlock, settings: Settings): Promise<void>;\n    async blockCommands(blocked: readonly string[]): Promise<void>;\n}',
+  },
+  {
+    name: 'SetupCode',
+    declaration: 'export type SetupCode = keyof typeof SETUP_PROBLEMS;',
+  },
+  {
+    name: 'SetupHost',
+    declaration: 'export interface SetupHost {\n    readonly context: Context;\n    readonly machine: Machine;\n    readonly lifetime: AbortSignal;\n    restart(): void;\n}',
+  },
+  {
+    name: 'SetupPlace',
+    declaration: 'export type SetupPlace = \'deployment\' | \'github\' | \'feishu\';',
+  },
+  {
+    name: 'SetupProblem',
+    declaration: 'export interface SetupProblem {\n    place: SetupPlace;\n    code: SetupCode;\n    values: Record<string, string>;\n    detail: string;\n}',
   },
   {
     name: 'ShareAccess',
@@ -12866,6 +13551,42 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SkillViewOptions extends SkillLookupOptions {\n    readonly scope?: ScopeKey | undefined;\n}',
   },
   {
+    name: 'SourceChannel',
+    declaration: 'export interface SourceChannel<C> {\n    allowed?(address: Record<string, string>, config: C): boolean;\n    send(host: Pick<SourceContext, \'commands\'>, message: OutboundMessage): Promise<\'sent\' | \'gone\'>;\n    link(address: Record<string, string>, links: ChannelLinks): ChannelLink;\n}',
+  },
+  {
+    name: 'SourceConfig',
+    declaration: 'export interface SourceConfig {\n    [kind: string]: Record<string, unknown>;\n    feishu: FeishuConfig;\n    github: GithubConfig;\n}',
+  },
+  {
+    name: 'SourceContext',
+    declaration: 'export interface SourceContext {\n    readonly deployment: Deployment;\n    readonly commands: Commands;\n    readonly ready: Promise<void>;\n    configured(): boolean;\n    readonly problem?: SetupProblem | undefined;\n    config<Kind extends string>(kind: Kind): SourceConfig[Kind] | undefined;\n    receive(trigger: Trigger): ReceiveResult | Promise<ReceiveResult>;\n    atomic<T>(work: () => T): T;\n    state: {\n        get<V>(key: Key<V>): V | undefined;\n        set<V>(key: Key<V>, value: V | undefined): void;\n        keys<V>(family: Family<V, never>): Key<V>[];\n    };\n    threads: {\n        get(key: string): Thread | undefined;\n        subscribed(source: string): Thread[];\n        describe(key: string, description: ThreadDescription): void;\n        patch(key: string, meta: Record<string, unknown>): void;\n    };\n    tickets: {\n        get(id: string): Ticket | undefined;\n        open(): Ticket[];\n        bindThread(id: string, thread: ThreadRef, own: boolean): void;\n        threadClosed(thread: ThreadRef, outcome: \'merged\' | \'closed\', at: string): void;\n    };\n    triggers: {\n        get(id: string): Trigger | undefined;\n        latest(thread: string): Trigger | undefined;\n    };\n    notify(message: OutboundMessage): void;\n    report(entry: string, health: Health): void;\n}',
+  },
+  {
+    name: 'SourceHost',
+    declaration: 'export interface SourceHost {\n    readonly sources: SourceRegistry;\n    context(kind: {\n        kind: string;\n        health: readonly string[];\n    }): SourceContext;\n}',
+  },
+  {
+    name: 'SourceInstance',
+    declaration: 'export interface SourceInstance<C extends Record<string, unknown> = Record<string, unknown>> {\n    id: string;\n    kind: string;\n    enabled: boolean;\n    config: C;\n}',
+  },
+  {
+    name: 'SourceKind',
+    declaration: 'export interface SourceKind<C extends Record<string, unknown> = Record<string, unknown>> {\n    kind: string;\n    title: Localized;\n    description: Localized;\n    facts?(deployment: Deployment | undefined): Record<string, Localized | string>;\n    schema: z.ZodType<C>;\n    fields: FieldSpec[];\n    health: string[];\n    scope?(input: {\n        meta: Record<string, unknown>;\n    }, config: C): ScopeResult;\n    channel?: SourceChannel<C>;\n    threadContext?: ThreadContext<C>;\n    find?(query: string): {\n        threads: string[];\n        terms: string[];\n    };\n    repliesTo?(trigger: Trigger): string | undefined;\n    policy?: SourcePolicyPart<Record<string, unknown> & {\n        allowed: {\n            id: string;\n            name?: string | undefined;\n        }[];\n    }>;\n    refreshLabels?(host: SourceHost, signal?: AbortSignal): Promise<Record<string, string>>;\n    environment?: {\n        variables: readonly VariableSpec[];\n        values(input: EnvironmentInput<C>): Record<string, string>;\n    };\n}',
+  },
+  {
+    name: 'SourcePolicyPart',
+    declaration: 'export interface SourcePolicyPart<P extends Record<string, unknown>> {\n    schema: z.ZodType<P>;\n    fields: FieldSpec[];\n    explicit: Localized;\n    unnamed?: {\n        person: Localized;\n        bot: Localized;\n    };\n    rows?(config: Record<string, unknown>): AdmissionRowView[];\n    sync?: {\n        label: Localized;\n        ready(part: P): boolean;\n        run(host: SourceHost, part: P, signal: AbortSignal): Promise<P>;\n    };\n}',
+  },
+  {
+    name: 'SourceRegistry',
+    declaration: 'export class SourceRegistry implements SourceScope {\n    constructor(private readonly settings: () => Settings, private readonly board: Pick<HealthBoard, \'claim\'> = new HealthBoard(), private readonly registered: (kind: SourceKind) => () => void = () => () => { });\n    register<C extends Record<string, unknown>>(kind: SourceKind<C>): () => void;\n    healthEntries(names: readonly string[]): Map<string, HealthEntry>;\n    kind(id: string): SourceKind | undefined;\n    instances(settings = this.settings()): (SourceInstance & {\n        installed: boolean;\n    })[];\n    instance<C extends Record<string, unknown>>(id: string, settings = this.settings()): SourceInstance<C> | undefined;\n    validate(id: string, value: {\n        enabled: boolean;\n        config: unknown;\n    }): {\n        enabled: boolean;\n        config: Record<string, unknown>;\n    };\n    validatePolicy(parts: Record<string, Record<string, unknown>>): Record<string, Record<string, unknown> & {\n        allowed: {\n            id: string;\n            name?: string | undefined;\n        }[];\n    }>;\n    policyPart(id: string, settings = this.settings());\n    channelAllowed(channel: {\n        source: string;\n        address: Record<string, string>;\n    }, settings = this.settings()): boolean;\n    declarations(): {\n        kind: string;\n        variables: readonly VariableSpec[];\n    }[];\n    environments(settings = this.settings());\n    async send(message: OutboundMessage, commands: Commands): Promise<\'sent\' | \'gone\' | \'wai /* …truncated — full shape in source */',
+  },
+  {
+    name: 'SourceScope',
+    declaration: 'export interface SourceScope {\n    scope(input: {\n        source: string;\n        meta: Record<string, unknown>;\n    }): ScopeResult;\n}',
+  },
+  {
     name: 'SpeechAutomaticChoice',
     declaration: 'export type SpeechAutomaticChoice = \'auto\';',
   },
@@ -12994,6 +13715,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface StorageForms {\n}',
   },
   {
+    name: 'Store',
+    declaration: 'export class Store implements Repositories {\n    readonly db: DatabaseSync;\n    constructor(path: string, private readonly report: (error: unknown) => void = () => { });\n    close(): void;\n    atomic<T>(operation: () => T): T;\n    afterCommit(action: () => void): void;\n    get<V>(name: Key<V>): V | undefined;\n    set<V>(name: Key<V>, value: V): void;\n    delete(name: string): void;\n    keys<V>(family: Family<V, never>): Key<V>[];\n    keys(prefix: string): string[];\n    settings(): Settings;\n    blockRevision(block: SettingsSave): number;\n    saveSettings(value: unknown, record: Omit<SettingsVersion, \'revision\' | \'savedAt\' | \'settings\'> = {\n        source: \'internal\',\n        policyVersion: \'\',\n        policyChanged: false,\n        notified: [],\n    }): Settings;\n    settingsHistory(limit = 20): SettingsVersion[];\n    readonly triggers;\n    readonly threads;\n    readonly tickets;\n    readonly decisions;\n    readonly read: ReturnType<typeof storeReads>;\n    replyStatus(id: string): ReplyStatus | undefined;\n    readonly receipts;\n}',
+  },
+  {
     name: 'StoredEvent',
     declaration: 'export interface StoredEvent {\n    digest: string;\n    message?: ImMessageKey;\n    receivedAt: number;\n}',
   },
@@ -13008,6 +13733,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'StreamChunk',
     declaration: 'export type StreamChunk = {\n    type: \'block-start\';\n    index: number;\n    blockType: ContentBlockType;\n} | {\n    type: \'text-delta\';\n    index: number;\n    text: string;\n} | {\n    type: \'reasoning-delta\';\n    index: number;\n    text: string;\n} | {\n    type: \'tool-call-delta\';\n    index: number;\n    id: ToolCallId;\n    name?: string;\n    argumentsDelta: string;\n} | {\n    type: \'block-end\';\n    index: number;\n    block: ContentBlock;\n} | {\n    type: \'usage\';\n    usage: TokenUsage;\n} | {\n    type: \'finish\';\n    reason: FinishReason;\n    replayState?: ReplayEnvelope;\n};',
+  },
+  {
+    name: 'Strength',
+    declaration: 'export type Strength = \'explicit\' | \'inferred\';',
   },
   {
     name: 'SubagentActivation',
@@ -13182,6 +13911,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SubprocessTerminalSpawnSpec {\n    argv: readonly string[];\n    cwd: string;\n    env?: Record<string, string> | undefined;\n    rows: number;\n    cols: number;\n    terminalType: string;\n    shellActivity?: boolean | undefined;\n    graceMs: number;\n    signal?: AbortSignal | undefined;\n}',
   },
   {
+    name: 'SummaryCoverage',
+    declaration: 'export type SummaryCoverage = \'abstract\' | \'fulltext\' | \'partial\';',
+  },
+  {
+    name: 'SummaryDraft',
+    declaration: 'export interface SummaryDraft {\n    tldr: string;\n    sections: SummarySection[];\n    coverage: SummaryCoverage;\n    coveredPages?: number[] | undefined;\n    totalPages?: number | undefined;\n}',
+  },
+  {
+    name: 'SummaryId',
+    declaration: 'export type SummaryId = Branded<\'ResearchSummaryId\'>;',
+  },
+  {
+    name: 'SummaryRequest',
+    declaration: 'export interface SummaryRequest {\n    paperIds: PaperId[];\n    sessionId: SessionId;\n    force?: boolean | undefined;\n}',
+  },
+  {
+    name: 'SummarySection',
+    declaration: 'export interface SummarySection {\n    title: string;\n    text: string;\n    evidence: EvidenceRef[];\n}',
+  },
+  {
     name: 'SurfaceEvent',
     declaration: 'export type SurfaceEvent = SessionEvent<SurfaceEventType>;',
   },
@@ -13306,6 +14055,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type TableValueOf<S extends DomainSpec, N extends keyof S[\'tables\']> = S[\'tables\'][N] extends DomainTableSpec<string, infer V> ? V : never;',
   },
   {
+    name: 'Tally',
+    declaration: 'export interface Tally {\n    skipped: number;\n}',
+  },
+  {
+    name: 'TaskProgress',
+    declaration: 'export interface TaskProgress {\n    readonly at: number;\n    readonly kind: \'started\' | \'message\' | \'instruction\' | \'approval\' | \'approved\' | \'denied\' | \'files\' | \'command\' | \'question\';\n    readonly text?: string;\n}',
+  },
+  {
     name: 'TeamTaskAction',
     declaration: 'export type TeamTaskAction = \'claim\' | \'release\' | \'edit\' | \'set_dependencies\' | \'complete\' | \'reopen\' | \'reassign\' | \'delete\';',
   },
@@ -13360,6 +14117,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TerminalParty',
     declaration: 'export type TerminalParty = \'user\' | \'agent\';',
+  },
+  {
+    name: 'TerminalProcess',
+    declaration: 'export type TerminalProcess = z.infer<typeof terminalProcessSchema>;',
   },
   {
     name: 'TerminalReadRequest',
@@ -13458,12 +14219,52 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface TestPublishRequest {\n    readonly sessionId: string;\n}',
   },
   {
+    name: 'Text',
+    declaration: 'export type Text = string | {\n    zh: string;\n    en: string;\n};',
+  },
+  {
     name: 'TextBlock',
     declaration: 'export interface TextBlock {\n    type: \'text\';\n    text: string;\n}',
   },
   {
     name: 'TextProps',
     declaration: 'export interface TextProps {\n    readonly color?: string | undefined;\n    readonly bold?: boolean | undefined;\n    readonly dimColor?: boolean | undefined;\n    readonly italic?: boolean | undefined;\n    readonly underline?: boolean | undefined;\n    readonly children?: UiNode | undefined;\n}',
+  },
+  {
+    name: 'Thread',
+    declaration: 'export interface Thread {\n    key: string;\n    ref: ThreadRef;\n    createdAt: string;\n    lastAt?: string;\n    subscriptions: string[];\n    context?: string[];\n    correlated: string[];\n    pending: string[];\n    evaluating?: Evaluation;\n    expired?: number;\n    meta: Record<string, unknown>;\n}',
+  },
+  {
+    name: 'ThreadContext',
+    declaration: 'export interface ThreadContext<C> {\n    messageId(trigger: Trigger): string;\n    read(commands: Commands, trigger: Trigger, part: ContextPartName, cursor: string | undefined, config: C): Promise<ContextPart>;\n    images?(text: string): string[];\n    image?(agent: Agent, commands: Commands, trigger: Trigger, message: {\n        id: string;\n        text: string;\n    }, key: string, stateDir: string, signal: AbortSignal): Promise<unknown>;\n}',
+  },
+  {
+    name: 'ThreadDescription',
+    declaration: 'export interface ThreadDescription {\n    label?: string;\n    url?: string;\n    facts?: Record<string, ThreadFact | null>;\n}',
+  },
+  {
+    name: 'ThreadFact',
+    declaration: 'export interface ThreadFact {\n    label?: Text;\n    value: Text;\n    problem?: true;\n}',
+  },
+  {
+    name: 'ThreadRef',
+    declaration: 'export interface ThreadRef {\n    source: string;\n    id: string;\n}',
+  },
+  {
+    name: 'Ticket',
+    declaration: 'export interface Ticket {\n    id: string;\n    title: string;\n    decisionId: string;\n    mandate: Mandate;\n    channels: ChannelRef[];\n    ended?: {\n        at: string;\n        by: TicketEndBy;\n        outcome: TicketOutcome;\n        reason?: string;\n    };\n    attention?: Attention;\n    assignments: Assignment[];\n    inputs: TicketInput[];\n    undelivered: string[];\n    follows?: Follow[];\n    answers?: string[];\n    createdAt: string;\n    updatedAt: string;\n    origin: {\n        triggerId: string;\n        triggerIds: string[];\n    };\n    execution?: Execution;\n    delivery?: {\n        error: string;\n        at: string;\n    };\n}',
+  },
+  {
+    name: 'TicketEndBy',
+    declaration: 'export type TicketEndBy = \'executor\' | \'human\';',
+  },
+  {
+    name: 'TicketInput',
+    declaration: 'export type TicketInput = {\n    id: string;\n    kind: \'trigger\';\n    triggerId: string;\n    at: string;\n    note?: string;\n    human?: true;\n    context?: true;\n    readAt?: string | null;\n    deliveredTo?: string;\n    deliveredAt?: string;\n} | {\n    id: string;\n    kind: \'policy-changed\';\n    from: string;\n    to: string;\n    at: string;\n    effect?: PolicyEffect;\n} | {\n    id: string;\n    kind: \'reopen\';\n    decisionId: string;\n    at: string;\n} | {\n    id: string;\n    kind: \'resumed\';\n    triggerId: string;\n    at: string;\n} | {\n    id: string;\n    kind: \'text\';\n    text: string;\n    at: string;\n} | {\n    id: string;\n    kind: \'note\';\n    text: string;\n    at: string;\n};',
+  },
+  {
+    name: 'TicketOutcome',
+    declaration: 'export type TicketOutcome = \'completed\' | \'merged\' | \'closed\' | \'dropped\' | \'stopped\';',
   },
   {
     name: 'TimedUserQuestionResult',
@@ -13492,6 +14293,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TokenUsage',
     declaration: 'export interface TokenUsage {\n    inputTokens: number;\n    outputTokens: number;\n    totalTokens?: number;\n    cacheReadTokens?: number;\n    cacheWriteTokens?: number;\n    reasoningTokens?: number;\n}',
+  },
+  {
+    name: 'Tool',
+    declaration: 'export interface Tool<S extends z.ZodType = z.ZodType> {\n    name: string;\n    description: string;\n    schema: S;\n    execute: (args: z.infer<S>, signal: AbortSignal) => Promise<unknown>;\n}',
   },
   {
     name: 'ToolAdditionBlock',
@@ -13674,6 +14479,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ToolUseSummary {\n    tool_use_id: string;\n    tool: string;\n    input: Record<string, unknown>;\n}',
   },
   {
+    name: 'TopicId',
+    declaration: 'export type TopicId = Branded<\'ResearchTopicId\'>;',
+  },
+  {
     name: 'Transcript',
     declaration: 'export interface Transcript {\n    readonly text: string;\n    readonly audioSeconds: number;\n    readonly inferenceSeconds: number;\n}',
   },
@@ -13696,6 +14505,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'Transport',
     declaration: 'export type Transport = \'streamable-http\' | \'stdio\';',
+  },
+  {
+    name: 'Trigger',
+    declaration: 'export interface Trigger {\n    id: string;\n    source: string;\n    threads: ThreadRef[];\n    actor: ActorRef;\n    human: boolean;\n    addressed?: \'mention\' | \'direct\';\n    at: string;\n    text: string;\n    channel?: ChannelRef;\n    url?: string;\n    meta: Record<string, unknown>;\n}',
+  },
+  {
+    name: 'TriggerContext',
+    declaration: 'export interface TriggerContext {\n    readonly messageId: string;\n    read(commands: Commands, part: ContextPartName, cursor?: string): Promise<ContextPart>;\n    images(text: string): string[];\n    image(agent: Agent, commands: Commands, message: {\n        id: string;\n        text: string;\n    }, key: string, stateDir: string, signal: AbortSignal): Promise<unknown>;\n}',
+  },
+  {
+    name: 'TriggerDisposition',
+    declaration: 'export interface TriggerDisposition {\n    filtered?: Reason;\n    evalId?: string;\n    decisionId?: string;\n    fanout: string[];\n    context?: string[];\n    requeued?: true;\n    handbacks?: {\n        ticketId: string;\n        reason: string;\n        at: string;\n    }[];\n    acked?: string[];\n    at: string;\n}',
   },
   {
     name: 'TurnBoundaryProjection',
@@ -13920,6 +14741,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'UserMessage',
     declaration: 'export interface UserMessage extends MessageBase {\n    readonly role: \'user\';\n}',
+  },
+  {
+    name: 'Variable',
+    declaration: 'export interface Variable {\n    key: string;\n    value: string;\n    description: Localized;\n    owner: string;\n}',
+  },
+  {
+    name: 'VariableSpec',
+    declaration: 'export interface VariableSpec {\n    key: string;\n    description: Localized;\n}',
   },
   {
     name: 'VerifiedWebhookDelivery',
@@ -14238,6 +15067,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorkspaceDirectoryListing {\n    readonly path: string;\n    readonly entries: readonly WorkspaceDirectoryEntry[];\n    readonly truncated: boolean;\n}',
   },
   {
+    name: 'WorkspaceDirectoryTarget',
+    declaration: 'export interface WorkspaceDirectoryTarget {\n    readonly root: string;\n    readonly path: string;\n}',
+  },
+  {
     name: 'WorkspaceFileBytes',
     declaration: 'export interface WorkspaceFileBytes<Data extends Uint8Array = Uint8Array> extends WorkspaceFileStat {\n    readonly offset: number;\n    readonly data: Data;\n    readonly eof: boolean;\n}',
   },
@@ -14332,6 +15165,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorktreeCleanup',
     declaration: 'export interface WorktreeCleanup {\n    readonly revision: number;\n    readonly status: \'scheduled\' | \'retained\' | \'removed\' | \'failed\';\n}',
+  },
+  {
+    name: 'ZoteroCollection',
+    declaration: 'export interface ZoteroCollection {\n    id: CollectionId;\n    title: string;\n    parentId?: CollectionId | undefined;\n}',
   },
 ]
 

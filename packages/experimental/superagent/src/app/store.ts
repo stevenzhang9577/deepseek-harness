@@ -310,7 +310,7 @@ export class Store implements Repositories {
       const row = this.db.prepare('SELECT value FROM trigger WHERE id=?').get(id)
       return row ? (JSON.parse(String(row.value)) as Trigger) : undefined
     },
-    save: (trigger: Trigger): void =>
+    save: (trigger: Trigger): void => {
       this.atomic(() => {
         this.db
           .prepare(
@@ -318,7 +318,7 @@ export class Store implements Repositories {
           )
           .run(trigger.id, JSON.stringify(trigger), trigger.at)
         this.indexThreads(trigger)
-      }),
+      }) },
     disposition: (id: string): TriggerDisposition | undefined => {
       const row = this.db.prepare('SELECT value FROM disposition WHERE id=?').get(id)
       return row ? (JSON.parse(String(row.value)) as TriggerDisposition) : undefined
@@ -372,7 +372,7 @@ export class Store implements Repositories {
      * Atomically sets or removes (`undefined`) source-specific metadata keys on a thread after re-reading it; no-op if the thread
      * does not exist.
      */
-    patchMeta: (keyValue: string, patch: Record<string, unknown>): void =>
+    patchMeta: (keyValue: string, patch: Record<string, unknown>): void => {
       this.atomic(() => {
         const thread = this.threads.get(keyValue)
         if (!thread) return
@@ -382,7 +382,7 @@ export class Store implements Repositories {
           else meta[name] = value
         }
         if (JSON.stringify(meta) !== JSON.stringify(thread.meta)) this.threads.save({ ...thread, meta })
-      }),
+      }) },
   }
   readonly tickets = {
     get: (id: string): Ticket | undefined => {

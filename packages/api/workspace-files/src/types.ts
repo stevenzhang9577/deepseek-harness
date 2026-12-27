@@ -126,6 +126,12 @@ export interface WorkspaceDirectoryListing {
   readonly truncated: boolean
 }
 
+/** A file tree's selected Session or attached root and one absolute or root-relative node. */
+export interface WorkspaceDirectoryTarget {
+  readonly root: string
+  readonly path: string
+}
+
 /** One workspace-wide search by entry name or workspace-relative path. */
 export interface WorkspaceFileSearchRequest {
   /** The attached directory to search. Omit for the Session's current directory. */

@@ -1,4 +1,5 @@
 /** Main-session assessor per-eval state and context loading. */
+import { matching } from './fixtures/matching.ts'
 import { requireValue } from '../src/core/errors.ts'
 import { expect, it, vi } from 'vitest'
 import { AssessmentSchema, EvalReadSchema, MasterAssessor, type AssessorHost } from '../src/app/assessment.ts'
@@ -70,7 +71,7 @@ async function setup(
     revalidate: () => true,
     admitsInferred: rules => rules.length > 0,
   }
-  const executor: Executor = { start: async () => {}, deliver: async () => {}, stop: async () => {} }
+  const executor: Executor = { start: () => {}, deliver: () => {}, stop: () => {} }
   const scope = { scope: () => ({ listened: true as const, observed: true }) }
   const outbox = { send: () => {}, status: () => undefined, withdraw: () => {} }
   const engine = new Engine({ repo, policy: () => policy, scope, assessor, executor, outbox })
@@ -158,7 +159,7 @@ it('reads the context of a Trigger through its Source, and none for a Source tha
   )) as { text: string }
   expect(JSON.parse(page.text)).toMatchObject({
     next_read: null,
-    messages: expect.arrayContaining([expect.objectContaining({ text: 'comment 0' })]),
+    messages: matching.arrayContaining([matching.objectContaining({ text: 'comment 0' })]),
   })
   const other: Trigger = {
     ...issue(2),
@@ -170,7 +171,7 @@ it('reads the context of a Trigger through its Source, and none for a Source tha
   s.engine.receive(other)
   s.engine.evaluateDue()
   expect((await s.assessor.context('other-2', signal)).thread).toMatchObject({
-    error: expect.stringContaining('gives no Thread context'),
+    error: matching.stringContaining('gives no Thread context'),
   })
   await expect(
     requireValue(s.tools.orchestrator_eval_read).bind(s.tools)({ trigger_id: 'other-2', resource: 'thread', offset: 0 }, signal),
@@ -257,13 +258,13 @@ it('loads a window without the assessment instructions: the trigger once, cut me
   const messages = new Map(result.thread.messages.map(message => [message.id as string, message]))
   const at = (i: number) => requireValue(messages.get(`https://github.com/acme/widgets/issues/1#c${i}`))
   // The trigger's own text is given once at top level; its two nearest neighbours keep more text than the rest of the window.
-  expect(at(15)).toEqual({ id: expect.any(String), from: 'bob', at: expect.any(String), trigger: true })
+  expect(at(15)).toEqual({ id: matching.any(String), from: 'bob', at: matching.any(String), trigger: true })
   expect(at(16)).toMatchObject({ chars: requireValue(bodies[16]).length, text: `${requireValue(bodies[16]).slice(0, 1200)}…` })
   expect(at(12)).toMatchObject({ chars: requireValue(bodies[12]).length, text: `${requireValue(bodies[12]).slice(0, 400)}…` })
   expect(at(14)).toMatchObject({ text: bodies[14] })
   expect(at(14)).not.toHaveProperty('chars')
   // Messages outside the window are stubs that orchestrator_eval_read can read in full.
-  expect(at(8)).toEqual({ id: expect.any(String), from: 'bob', preview: requireValue(bodies[8]).slice(0, 50) })
+  expect(at(8)).toEqual({ id: matching.any(String), from: 'bob', preview: requireValue(bodies[8]).slice(0, 50) })
   const whole = await requireValue(s.tools.orchestrator_eval_read).bind(s.tools)(
     { trigger_id: 'c15', resource: 'message', message_id: at(8).id },
     signal,
@@ -308,13 +309,13 @@ it('lets the main Session read on from the cursor its loaded window ends with, a
   )
   expect(JSON.stringify(more)).toContain('message 10')
   const shorter = { trigger_id: 'issue-1' }
-  expect(result.batch).toEqual([expect.objectContaining(shorter)])
+  expect(result.batch).toEqual([matching.objectContaining(shorter)])
   const s2 = await setup('inferred', undefined, () => context)
   s2.engine.receive(long)
   s2.engine.receive({ ...issue(3), threads: issue(1).threads })
   s2.engine.evaluateDue()
   const other = (await s2.assessor.context('issue-3', signal)) as { batch: Record<string, unknown>[] }
   expect(other.batch).toEqual([
-    expect.objectContaining({ trigger_id: 'long', chars: long.text.length, read: 'trigger/long' }),
+    matching.objectContaining({ trigger_id: 'long', chars: long.text.length, read: 'trigger/long' }),
   ])
 })

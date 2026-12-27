@@ -1,3 +1,4 @@
+import { matching } from './fixtures/matching.ts'
 import { requireValue } from '../src/core/errors.ts'
 import { Context } from '@deepseek-ai/cordis'
 import { bindScopeParent } from '@deepseek-ai/dsh-scope'
@@ -61,7 +62,7 @@ let directory: string
 let controller: {
   create: ReturnType<typeof vi.fn>
   selectModel: ReturnType<typeof vi.fn>
-  resolveAgent: ReturnType<typeof vi.fn>
+  resolveAgent: ReturnType<typeof vi.fn<(id: string) => Promise<unknown>>>
   rename: ReturnType<typeof vi.fn>
   prompt: ReturnType<typeof vi.fn>
   inspect: ReturnType<typeof vi.fn>
@@ -112,6 +113,7 @@ let agents: Map<
       id: string
       header: { agentPreset?: string; cwd?: string; parentSession?: string }
       snapshotEvents: () => { type: string; data: unknown }[]
+      readEvents: () => Promise<{ type: string; data: unknown }[]>
       requestHeader: () => undefined
       append: ReturnType<typeof vi.fn<(type: string, data: unknown) => void>>
     }
@@ -218,7 +220,7 @@ const relays = (sessionId: string) =>
       try {
         return JSON.parse(call.text) as Record<string, unknown>
       } catch {
-        return { text: call.text } as Record<string, unknown>
+        return { text: call.text }
       }
     })
 const MEMBER = 'ou_alice'
@@ -271,7 +273,7 @@ beforeEach(async () => {
         ? {
           state: 'open',
           user: { login: 'agent-bot' },
-          html_url: 'https://github.com/acme/widgets/pull/' + args[1].split('/').at(-1),
+          html_url: `https://github.com/acme/widgets/pull/${args[1].split('/').at(-1)}`,
           head: {
             ref: `agent/${String(runtime.store.tickets.list()[0]?.execution?.name)}`,
             sha: 'head-1',
@@ -315,7 +317,7 @@ beforeEach(async () => {
   restricts = new Map()
   deliveries = vi.fn()
   controller = {
-    create: vi.fn(async ({ sessionId, agentPreset, workspaceId }) => {
+    create: vi.fn(async ({ sessionId, agentPreset, workspaceId }: { sessionId: string; agentPreset: string; workspaceId: string }) => {
       if (agents.has(sessionId)) return
       const agentCtx = new Context()
       const preset = {}
@@ -404,6 +406,7 @@ beforeEach(async () => {
           id: sessionId,
           header: { agentPreset, cwd: workspaceId },
           snapshotEvents: () => modelEvents,
+          readEvents: async () => modelEvents.slice(),
           requestHeader: () => undefined,
           append: vi.fn((type: string, data: unknown) => {
             modelEvents.push({ type, data })
@@ -415,7 +418,7 @@ beforeEach(async () => {
       bindScopeParent(requireValue(agents.get(sessionId)), preset)
     }),
     selectModel: vi.fn(async () => {}),
-    resolveAgent: vi.fn(async id =>
+    resolveAgent: vi.fn(async (id: string) =>
       agents.has(id) ? { agent: agents.get(id) } : { error: { code: 'session/not-found' } },
     ),
     rename: vi.fn(async () => {}),
@@ -427,7 +430,7 @@ beforeEach(async () => {
   jobs = jobRegistry()
   services = {
     agents: { get: (id: string) => agents.get(id), list: () => Array.from(agents.values()) },
-    llm: { resolveCallConfig: vi.fn(async value => value) },
+    llm: { resolveCallConfig: vi.fn(async (value: unknown) => value) },
     sessionController: controller,
     sessionPersistence: {
       flush: vi.fn(async () => {}),
@@ -495,16 +498,16 @@ it('relays an explicit member mention as a candidate and creates the ticket, ack
     title: '修复回归',
     mandate: {
       strength: 'explicit',
-      basis: expect.objectContaining({
+      basis: matching.objectContaining({
         via: 'addressed',
         source: 'feishu',
         sender: 'Alice',
         addressed: 'mention',
-        scope: expect.objectContaining({ chatId: CHAT }),
+        scope: matching.objectContaining({ chatId: CHAT }),
       }),
     },
-    execution: expect.objectContaining({ name: expect.stringMatching(/^fix-regression-/) }),
-    origin: expect.objectContaining({ triggerId: trigger.id }),
+    execution: matching.objectContaining({ name: matching.stringMatching(/^fix-regression-/) }),
+    origin: matching.objectContaining({ triggerId: trigger.id }),
   })
   expect(ticket).not.toHaveProperty('ended')
   // The ticket's execution environment is fixed at accept time: its directory under the execution root, and the Sources' values
@@ -521,20 +524,20 @@ it('relays an explicit member mention as a candidate and creates the ticket, ack
     DSH_SUPERAGENT_GITHUB_ACCOUNT: 'agent-bot',
     DSH_SUPERAGENT_GITHUB_NUMBER: '',
   })
-  expect(ticket.assignments).toEqual([expect.objectContaining({ state: 'running', startedAt: expect.any(String) })])
+  expect(ticket.assignments).toEqual([matching.objectContaining({ state: 'running', startedAt: matching.any(String) })])
   expect(sessionId).toBe(`worker-${ticket.id}`)
   expect(runtime.store.threads.get(`feishu:${CHAT}:om_1`)?.subscriptions).toEqual([ticket.id])
   expect(runtime.store.replyStatus(key('ack', trigger.id))).toBe('sent')
-  const larkCalls = vi.mocked(Commands.prototype.lark).mock.calls.map(([args]) => args)
+  const larkCalls = vi.spyOn(Commands.prototype, 'lark').mock.calls.map(([args]) => args)
   expect(larkCalls.find(args => args[1] === '+messages-reply')).toEqual(
-    expect.arrayContaining(['--message-id', 'om_1', '--markdown', '收到，修复回归。']),
+    matching.arrayContaining(['--message-id', 'om_1', '--markdown', '收到，修复回归。']),
   )
   // The first message holds the request itself: an explicit ticket has no assignment text beyond it, and nothing to read first.
   const first = requireValue(relays(sessionId)[0])
   expect(first).toEqual({
     ticket_id: ticket.id,
     title: '修复回归',
-    trigger: expect.objectContaining({
+    trigger: matching.objectContaining({
       trigger_id: trigger.id,
       from: MEMBER,
       thread: `feishu:${CHAT}:om_1`,
@@ -569,7 +572,7 @@ it("fans a person's later thread message out to the live worker as context and t
   ).toEqual(worker[0])
   expect(runtime.store.get(resource)).toBeUndefined()
   expect(requireValue(runtime.store.tickets.get(ticket.id)).inputs).toEqual([
-    expect.objectContaining({ kind: 'trigger', triggerId: followup.id }),
+    matching.objectContaining({ kind: 'trigger', triggerId: followup.id }),
   ])
   expect(relays(runtime.masterId)).toEqual([
     {
@@ -580,7 +583,7 @@ it("fans a person's later thread message out to the live worker as context and t
       at: followup.at,
       text: '顺便看看日志',
       delivered_to: [{ ticket_id: ticket.id, title: '修复回归', state: 'working' }],
-      note: expect.stringContaining('worker has it and decides'),
+      note: matching.stringContaining('worker has it and decides'),
     },
   ])
   expect(runtime.store.decisions.byThread(`feishu:${CHAT}:om_1`).map(decision => decision.triggerIds)).toEqual([
@@ -588,7 +591,7 @@ it("fans a person's later thread message out to the live worker as context and t
   ])
   expect(await runTool(sessionId, 'orchestrator_read', { resource: `trigger/${followup.id}` })).toMatchObject({
     trigger_id: followup.id,
-    around: { before: expect.objectContaining({ read: `trigger/${key('feishu', 'om_1')}` }) },
+    around: { before: matching.objectContaining({ read: `trigger/${key('feishu', 'om_1')}` }) },
   })
 })
 
@@ -608,7 +611,7 @@ it('assesses a proactive observation in the orchestrator Session and creates the
     kind: 'candidate',
     strength: 'inferred',
     mode: 'observe',
-    next_action: expect.stringContaining('orchestrator_eval'),
+    next_action: matching.stringContaining('orchestrator_eval'),
   })
   vi.spyOn(Commands.prototype, 'lark').mockResolvedValue({ items: [{ message_id: 'om_3', chat_id: CHAT }] })
   const details = await runTool(runtime.masterId, 'orchestrator_eval', { trigger_id: trigger.id })
@@ -618,7 +621,7 @@ it('assesses a proactive observation in the orchestrator Session and creates the
     trigger_id: trigger.id,
     strength: 'inferred',
     policy_version: policyVersion(runtime.store.settings()),
-    thread: expect.objectContaining({ complete: true, loaded_messages: 0 }),
+    thread: matching.objectContaining({ complete: true, loaded_messages: 0 }),
   })
   const decision = (id: string) => ({
     trigger_id: id,
@@ -642,7 +645,7 @@ it('assesses a proactive observation in the orchestrator Session and creates the
   })
   expect(await runTool(runtime.masterId, 'orchestrator_eval_decide', decision(trigger.id))).toMatchObject({
     decision: 'ignore',
-    reason: expect.stringContaining('Observe mode'),
+    reason: matching.stringContaining('Observe mode'),
   })
   expect(runtime.store.tickets.list()).toEqual([])
   expect(requireValue(runtime.store.decisions.byThread(`feishu:${CHAT}:om_3`)[0]).audit).toMatchObject({
@@ -654,16 +657,16 @@ it('assesses a proactive observation in the orchestrator Session and creates the
   await receive(again)
   await runTool(runtime.masterId, 'orchestrator_eval', { trigger_id: again.id })
   const accepted = await runTool(runtime.masterId, 'orchestrator_eval_decide', decision(again.id))
-  expect(accepted).toMatchObject({ decision: 'accept', ticket: { ticket_id: expect.any(String) } })
+  expect(accepted).toMatchObject({ decision: 'accept', ticket: { ticket_id: matching.any(String) } })
   const ticket = requireValue(runtime.store.tickets.get((accepted.ticket as { ticket_id: string }).ticket_id))
   expect(ticket.mandate).toMatchObject({
     strength: 'inferred',
-    basis: expect.objectContaining({ via: 'admission', rules: ['copy'], observation: { mode: 'auto' } }),
+    basis: matching.objectContaining({ via: 'admission', rules: ['copy'], observation: { mode: 'auto' } }),
   })
   expect(runtime.store.replyStatus(key('ack', again.id))).toBeDefined()
   expect(
     await runTool(`worker-${ticket.id}`, 'orchestrator_read', { resource: `ticket/${ticket.id}/assignment` }),
-  ).toMatchObject({ text: expect.stringContaining('Proactively accepted under copy') })
+  ).toMatchObject({ text: matching.stringContaining('Proactively accepted under copy') })
 })
 
 it('accepts silently under a rule that says so, gives the worker the rule procedure, and closes it as dropped when nothing is left for a human', async () => {
@@ -722,7 +725,7 @@ it('accepts silently under a rule that says so, gives the worker the rule proced
   expect(
     await runTool(`worker-${ticket.id}`, 'orchestrator_read', { resource: `ticket/${ticket.id}/assignment` }),
   ).toMatchObject({
-    text: expect.stringContaining('沉默地复现和修复 (silent-bugfix): Reproduce minimally first; accept silently.'),
+    text: matching.stringContaining('沉默地复现和修复 (silent-bugfix): Reproduce minimally first; accept silently.'),
   })
   await expect(
     runTool(runtime.masterId, 'orchestrator_reply', { ticket_id: ticket.id, purpose: 'result', text: 'x' }),
@@ -737,7 +740,7 @@ it('accepts silently under a rule that says so, gives the worker the rule proced
     summary: 'too complex; recorded in #123',
   })
   expect(runtime.store.tickets.get(ticket.id)).toMatchObject({
-    ended: expect.objectContaining({ by: 'executor', outcome: 'dropped' }),
+    ended: matching.objectContaining({ by: 'executor', outcome: 'dropped' }),
   })
   expect(
     await runTool(runtime.masterId, 'orchestrator_reply', {
@@ -811,9 +814,9 @@ it('records worker reports, binds the task PR, ends the ticket on ready without 
     user: { login: 'agent-bot' },
     head: { sha: 'abc', ref: 'agent/x', repo: { full_name: 'acme/widgets' } },
   }
-  await observePull(runtime.context(githubKind), merged)
+  observePull(runtime.context(githubKind), merged)
   const ended = requireValue(runtime.store.tickets.get(ticket.id))
-  expect(ended).toMatchObject({ ended: expect.objectContaining({ by: 'executor', outcome: 'merged' }) })
+  expect(ended).toMatchObject({ ended: matching.objectContaining({ by: 'executor', outcome: 'merged' }) })
   // The ended ticket keeps its Subscription to the PR, so a later human comment there resumes it.
   expect(runtime.store.threads.get('github:42')?.subscriptions).toEqual([ticket.id])
   // Its worker's last word was its ready report, so its turn is not cancelled: it ends it itself.
@@ -837,7 +840,7 @@ it('lists each ticket with the Threads it subscribes to, as their Sources descri
   })
   expect(line()).not.toHaveProperty('prNumber')
   expect(line().threads).toContainEqual(
-    expect.objectContaining({
+    matching.objectContaining({
       key: 'github:42',
       source: 'github',
       title: '#42 Fix the margin',
@@ -871,7 +874,7 @@ it('ends a ticket on ready when no PR is bound', async () => {
   const { ticket, sessionId } = await acceptedTicket()
   await runTool(sessionId, 'orchestrator_report', { state: 'ready', summary: 'done locally' })
   expect(runtime.store.tickets.get(ticket.id)).toMatchObject({
-    ended: expect.objectContaining({ outcome: 'completed' }),
+    ended: matching.objectContaining({ outcome: 'completed' }),
   })
   await expect(runTool(sessionId, 'orchestrator_report', { state: 'progress', summary: 'late' })).rejects.toThrow(
     'Ticket ended',
@@ -889,7 +892,7 @@ it("stops a ticket on a person's instruction for good, and resumes an ended one 
   })
   // The end says it was a person's stop once: no reason that repeats the outcome, none copied onto the Assignment.
   const stopped = requireValue(runtime.store.tickets.get(ticket.id))
-  expect(stopped.ended).toEqual({ at: expect.any(String), by: 'human', outcome: 'stopped' })
+  expect(stopped.ended).toEqual({ at: matching.any(String), by: 'human', outcome: 'stopped' })
   expect(stopped.assignments[0]).not.toHaveProperty('endedReason')
   expect(requireValue(agents.get(sessionId)).cancel).toHaveBeenCalledWith({ kind: 'user' }, { keepInbox: false })
   // A stop withdraws the mandate: later messages wait as context, and only new work restarts it.
@@ -938,13 +941,13 @@ it('tells live workers about policy changes instead of revoking them and restart
   )
   await runtime.idle()
   expect(requireValue(runtime.store.tickets.get(ticket.id)).inputs).toEqual([
-    expect.objectContaining({
+    matching.objectContaining({
       kind: 'policy-changed',
       effect: { requesterAllowed: false, requester: { source: 'feishu', id: MEMBER } },
     }),
   ])
   expect(requireValue(runtime.store.tickets.get(ticket.id)).ended).toBeUndefined()
-  expect(relays(sessionId)).toEqual([{ text: expect.stringContaining('may no longer start work') }])
+  expect(relays(sessionId)).toEqual([{ text: matching.stringContaining('may no longer start work') }])
   expect(runtime.store.decisions.byThread(`feishu:${CHAT}:om_8`)[0]).toMatchObject({
     kind: 'unavailable',
     reason: [{ code: 'policyChanged' }],
@@ -964,7 +967,7 @@ it('attaches an event to an existing open task through orchestrator_route', asyn
   ).toMatchObject({ ticket: { ticket_id: ticket.id } })
   expect(runtime.store.threads.get(`feishu:${CHAT}:om_9`)?.subscriptions).toEqual([ticket.id])
   expect(runtime.store.decisions.byThread(`feishu:${CHAT}:om_9`)).toEqual([
-    expect.objectContaining({ kind: 'ignore', reason: [{ code: 'routed', values: { ticket: ticket.id } }] }),
+    matching.objectContaining({ kind: 'ignore', reason: [{ code: 'routed', values: { ticket: ticket.id } }] }),
   ])
   expect(relays(sessionId)[0]).toMatchObject({
     trigger_id: other.id,
@@ -1006,7 +1009,7 @@ it('treats GitHub comments through the same gate: mentions by members are explic
   )
   await receive(stranger)
   expect(runtime.store.decisions.byThread('github:7')).toEqual([
-    expect.objectContaining({ kind: 'ignore', reason: [expect.objectContaining({ code: 'not_a_member' })] }),
+    matching.objectContaining({ kind: 'ignore', reason: [matching.objectContaining({ code: 'not_a_member' })] }),
   ])
   const mention = commentTrigger(
     {
@@ -1035,7 +1038,7 @@ it('treats GitHub comments through the same gate: mentions by members are explic
   })
   const ticket = requireValue(runtime.store.tickets.get((result.ticket as { ticket_id: string }).ticket_id))
   expect(ticket.channels).toEqual([
-    expect.objectContaining({ source: 'github', address: expect.objectContaining({ number: '7' }) }),
+    matching.objectContaining({ source: 'github', address: matching.objectContaining({ number: '7' }) }),
   ])
   // The PR's head is a variable of the ticket's execution environment; a prepare command may fetch it.
   expect(
@@ -1047,7 +1050,7 @@ it('treats GitHub comments through the same gate: mentions by members are explic
   })
   const ci = { ...stranger, id: 'ci-1', human: false, text: 'GitHub PR #7 CI: failing', meta: { ci: true } }
   await receive(ci)
-  expect(requireValue(runtime.store.tickets.get(ticket.id)).inputs).toEqual([expect.objectContaining({ triggerId: 'ci-1' })])
+  expect(requireValue(runtime.store.tickets.get(ticket.id)).inputs).toEqual([matching.objectContaining({ triggerId: 'ci-1' })])
 })
 
 it("relays an allowed sender's mention in a new Issue as an explicit candidate from the poll that reads its notification", async () => {
@@ -1121,11 +1124,11 @@ it("ignores an allowed sender's new Issue that does not mention the agent, and a
   }
   const quiet = await poll(12, 'The login page fails after the update', 'alice')
   expect(runtime.store.decisions.byThread('github:12')).toEqual([
-    expect.objectContaining({ kind: 'ignore', reason: [{ code: 'no_mention', triggerId: quiet }] }),
+    matching.objectContaining({ kind: 'ignore', reason: [{ code: 'no_mention', triggerId: quiet }] }),
   ])
   const stranger = await poll(13, '@agent-bot please fix the login', 'mallory')
   expect(runtime.store.decisions.byThread('github:13')).toEqual([
-    expect.objectContaining({ kind: 'ignore', reason: [{ code: 'not_a_member', triggerId: stranger }] }),
+    matching.objectContaining({ kind: 'ignore', reason: [{ code: 'not_a_member', triggerId: stranger }] }),
   ])
   expect(relays(runtime.masterId).filter(item => item.kind === 'candidate')).toEqual([])
 })
@@ -1155,7 +1158,7 @@ it('keeps Issue Triggers stored before Issues arrived through notifications read
   const read = await runTool(runtime.masterId, 'orchestrator_read', { resource: `trigger/${stored.id}` })
   expect(read).toMatchObject({ trigger_id: stored.id, source: 'github-issue', text: 'Bug\n\ndetails' })
   const thread = (await api('GET', 'threads/github:5')).body
-  expect(thread).toMatchObject({ timeline: [expect.objectContaining({ id: stored.id, source: 'github-issue' })] })
+  expect(thread).toMatchObject({ timeline: [matching.objectContaining({ id: stored.id, source: 'github-issue' })] })
 })
 
 it('relaunches running assignments after a restart with a recovery note', async () => {
@@ -1164,7 +1167,7 @@ it('relaunches running assignments after a restart with a recovery note', async 
   const recovered = requireValue(runtime.store.tickets.get(ticket.id))
   expect(recovered.assignments.map(item => item.state)).toEqual(['ended', 'pending'])
   expect(recovered.inputs).toEqual([
-    expect.objectContaining({ kind: 'text', text: expect.stringContaining('host restarted') }),
+    matching.objectContaining({ kind: 'text', text: matching.stringContaining('host restarted') }),
   ])
   deliveries.mockClear()
   await runtime.pump()
@@ -1174,7 +1177,7 @@ it('relaunches running assignments after a restart with a recovery note', async 
   // recovery note as it reads.
   expect(relays(`worker-${ticket.id}`)).toEqual([
     { ticket_id: ticket.id, assignment: 2 },
-    { text: expect.stringContaining('host restarted') },
+    { text: matching.stringContaining('host restarted') },
   ])
 })
 
@@ -1187,10 +1190,10 @@ it('projects read models for the management page and removes thread subscription
     flow: { received: 0, accepted: 0, judged: 0 },
   })
   expect(ticketList(viewsOf(runtime), 'working', 0, 20).items).toEqual([
-    expect.objectContaining({ id: ticket.id, stage: 'working' }),
+    matching.objectContaining({ id: ticket.id, stage: 'working' }),
   ])
   expect(ticketList(viewsOf(runtime), 'open', 0, 20).items).toEqual([
-    expect.objectContaining({
+    matching.objectContaining({
       id: ticket.id,
       stage: 'working',
       sessionId: `worker-${ticket.id}`,
@@ -1200,13 +1203,13 @@ it('projects read models for the management page and removes thread subscription
   expect(ticketDetail(viewsOf(runtime), ticket.id)).toMatchObject({
     mandate: { strength: 'explicit' },
     decision: { kind: 'accept' },
-    threads: [expect.objectContaining({ key: threadKeyValue, title: '@bot 修一下回归' })],
-    channels: [expect.objectContaining({ source: 'feishu' })],
+    threads: [matching.objectContaining({ key: threadKeyValue, title: '@bot 修一下回归' })],
+    channels: [matching.objectContaining({ source: 'feishu' })],
   })
   const follow = feishu('20', '补充：日志在这里', { mentions: [], root_id: 'om_1', sender_id: 'ou_guest' })
   await receive(follow)
   expect(threadList(viewsOf(runtime), 'subscribed', 0, 20).items).toEqual([
-    expect.objectContaining({
+    matching.objectContaining({
       key: threadKeyValue,
       lastAt: follow.at,
       tickets: [{ id: ticket.id, title: '修复回归', state: 'open' }],
@@ -1217,10 +1220,10 @@ it('projects read models for the management page and removes thread subscription
   expect(requireValue(detail.timeline[0]).disposition).toMatchObject({ decision: { outcome: 'accept', ticketId: ticket.id } })
   expect(requireValue(detail.timeline[1]).disposition).toMatchObject({ fanout: [ticket.id] })
   expect(search(viewsOf(runtime), '日志在这里', new TextCache(0)).items).toEqual([
-    expect.objectContaining({ id: follow.id, threads: [threadKeyValue], threadTitle: '@bot 修一下回归' }),
+    matching.objectContaining({ id: follow.id, threads: [threadKeyValue], threadTitle: '@bot 修一下回归' }),
   ])
   expect(decisionList(viewsOf(runtime), ['accept'], 0, 10)).toEqual({
-    items: [expect.objectContaining({ kind: 'accept', ticketId: ticket.id, threadTitle: '@bot 修一下回归' })],
+    items: [matching.objectContaining({ kind: 'accept', ticketId: ticket.id, threadTitle: '@bot 修一下回归' })],
     next_offset: null,
   })
   const thread = requireValue(runtime.store.threads.get(threadKeyValue))
@@ -1230,19 +1233,19 @@ it('projects read models for the management page and removes thread subscription
   // The panel reads health from GET state; settings and their revisions have
   // their own route.
   expect((await api('GET', 'state')).body).toMatchObject({
-    health: { runtime: { state: expect.any(String) } },
+    health: { runtime: { state: matching.any(String) } },
     paused: false,
     load: { maxWorkers: 3 },
   })
   expect((await api('GET', 'settings')).body).toMatchObject({
-    sources: expect.arrayContaining([
-      expect.objectContaining({
+    sources: matching.arrayContaining([
+      matching.objectContaining({
         id: 'github',
-        revision: expect.any(Number),
-        value: expect.objectContaining({ enabled: true }),
+        revision: matching.any(Number),
+        value: matching.objectContaining({ enabled: true }),
       }),
     ]),
-    blocks: { policy: { revision: expect.any(Number) } },
+    blocks: { policy: { revision: matching.any(Number) } },
   })
   expect((await api('POST', `threads/${encodeURIComponent(threadKeyValue)}/unsubscribe`)).body).toMatchObject({
     removed: true,
@@ -1267,7 +1270,7 @@ it("lets an Executor drop only its own ticket from a thread it finds unrelated, 
     }),
   ).toEqual({ removed: true, thread: 'feishu:oc_side:om_side' })
   expect(requireValue(runtime.store.threads.get('feishu:oc_side:om_side')).subscriptions).toEqual([other.ticket.id])
-  await vi.waitFor(() => expect(JSON.stringify(vi.mocked(inject).mock.calls)).toContain('thread_unrelated'))
+  await vi.waitFor(() => { expect(JSON.stringify(vi.mocked(inject).mock.calls)).toContain('thread_unrelated') })
   await expect(
     runTool(sessionId, 'orchestrator_thread_unrelated', { thread: 'feishu:oc_side:om_side', reason: 'again' }),
   ).rejects.toThrow('does not follow that thread')
@@ -1307,7 +1310,7 @@ it('reports a Source that was switched on as starting until its next pass report
   await save(false)
   runtime.context(githubKind).report('github', { state: 'paused', detail: 'x', code: 'feishuCliUnset' })
   await save(true)
-  expect(await github()).toEqual([expect.objectContaining({ code: 'feishuCliUnset' })])
+  expect(await github()).toEqual([matching.objectContaining({ code: 'feishuCliUnset' })])
 })
 
 it('records each settings save with its policy change and the open tickets told about it', async () => {
@@ -1347,21 +1350,21 @@ it('records each settings save with its policy change and the open tickets told 
   const history = policyHistory(runtime.store, runtime.sources, policyVersion(runtime.store.settings()))
   expect(history.items.slice(0, 3)).toEqual([
     // Another sender on the list bears on no open ticket, so none is told.
-    expect.objectContaining({
+    matching.objectContaining({
       source: 'panel',
       block: 'policy',
       policyChanged: true,
       notified: [],
-      changes: [expect.objectContaining({ source: 'feishu', field: 'allowed', part: true })],
+      changes: [matching.objectContaining({ source: 'feishu', field: 'allowed', part: true })],
     }),
-    expect.objectContaining({
+    matching.objectContaining({
       source: 'panel',
       block: 'source:feishu',
       policyChanged: false,
       notified: [],
       changes: [{ code: 'sourceField', source: 'feishu', field: 'directMessages', from: true, to: false }],
     }),
-    expect.objectContaining({
+    matching.objectContaining({
       source: 'panel',
       block: 'executor',
       policyChanged: false,
@@ -1383,12 +1386,12 @@ it('refuses an accept through orchestrator_route for inferred candidates so proa
 it("syncs a Source's list once its plugin loads after dsh-superagent started", async () => {
   const next = await restart()
   await next.ready
-  vi.mocked(Commands.prototype.lark).mockResolvedValue({
+  vi.spyOn(Commands.prototype, 'lark').mockResolvedValue({
     users: [{ member_id: MEMBER, name: 'Alice' }],
     has_more: false,
   })
   next.sources.register(feishuKind)
-  await vi.waitFor(() => expect(next.health['sync:feishu']).toMatchObject({ state: 'ready' }))
+  await vi.waitFor(() => { expect(next.health['sync:feishu']).toMatchObject({ state: 'ready' }) })
 })
 
 it('syncs the Feishu part of the Policy from its sync chat in place, and keeps the Policy version when only the order the chat lists changes', async () => {
@@ -1411,7 +1414,7 @@ it('syncs the Feishu part of the Policy from its sync chat in place, and keeps t
     runtime.store.blockRevision('policy'),
     'panel',
   )
-  vi.mocked(Commands.prototype.lark).mockResolvedValue({
+  vi.spyOn(Commands.prototype, 'lark').mockResolvedValue({
     users: [
       { member_id: 'ou_erin', name: 'Erin' },
       { member_id: MEMBER, name: 'Alice Liddell' },
@@ -1432,7 +1435,7 @@ it('syncs the Feishu part of the Policy from its sync chat in place, and keeps t
   ])
   expect(runtime.health['sync:feishu']).toMatchObject({ state: 'ready', detail: '2 allowed' })
   const version = policyVersion(runtime.store.settings())
-  vi.mocked(Commands.prototype.lark).mockResolvedValue({
+  vi.spyOn(Commands.prototype, 'lark').mockResolvedValue({
     users: [
       { member_id: MEMBER, name: 'Alice Liddell' },
       { member_id: 'ou_erin', name: 'Erin' },
@@ -1442,11 +1445,11 @@ it('syncs the Feishu part of the Policy from its sync chat in place, and keeps t
   await runtime.settings.sync('feishu')
   expect(policyVersion(runtime.store.settings())).toBe(version)
   await expect(runtime.settings.sync('github')).rejects.toThrow('nothing to sync from')
-  vi.mocked(Commands.prototype.lark).mockRejectedValue(new Error('rate limited'))
+  vi.spyOn(Commands.prototype, 'lark').mockRejectedValue(new Error('rate limited'))
   await expect(runtime.settings.sync('feishu')).rejects.toThrow('rate limited')
   expect(runtime.health['sync:feishu']).toMatchObject({
     state: 'error',
-    detail: expect.stringContaining('rate limited'),
+    detail: matching.stringContaining('rate limited'),
   })
 })
 
@@ -1508,7 +1511,7 @@ it('retries only a failed, blocked or undelivered ticket with a new assignment, 
   expect(waitsForPerson(requireValue(runtime.store.tickets.get(ticket.id)))).toBe(true)
   // A person may continue a failed worker in its Session; only an ended Ticket locks its tools.
   expect(requireValue(guards.get(`worker-${ticket.id}`))()).toBeUndefined()
-  const retried = await runtime.engine.retryTicket(ticket.id)
+  const retried = runtime.engine.retryTicket(ticket.id)
   await runtime.idle()
   expect(waitsForPerson(requireValue(runtime.store.tickets.get(ticket.id)))).toBe(false)
   expect(requireValue(runtime.store.tickets.get(ticket.id)).assignments.map(item => item.state)).toEqual(['ended', 'running'])
@@ -1518,7 +1521,7 @@ it('retries only a failed, blocked or undelivered ticket with a new assignment, 
   expect(relays(`worker-${ticket.id}`).at(-1)).toEqual({
     ticket_id: ticket.id,
     assignment: 2,
-    note: expect.stringContaining('A person retried this ticket'),
+    note: matching.stringContaining('A person retried this ticket'),
   })
   // A Session someone deleted gets the whole first message again with the next Assignment.
   runtime.store.atomic(() => {
@@ -1530,10 +1533,10 @@ it('retries only a failed, blocked or undelivered ticket with a new assignment, 
   expect(relays(`worker-${ticket.id}`).at(-1)).toMatchObject({
     ticket_id: ticket.id,
     title: '修复回归',
-    trigger: expect.objectContaining({ text: '@bot 修一下回归' }),
+    trigger: matching.objectContaining({ text: '@bot 修一下回归' }),
   })
   expect(search(viewsOf(runtime), '修复', new TextCache(0)).tickets).toEqual([
-    expect.objectContaining({ id: ticket.id }),
+    matching.objectContaining({ id: ticket.id }),
   ])
   expect(decisionList(viewsOf(runtime), [], 0, 10, '2999-01-01T00:00:00Z').items).toEqual([])
   const accepted = requireValue(runtime.store.read.recentDecisions(0, 1)[0])
@@ -1546,8 +1549,8 @@ it('retries only a failed, blocked or undelivered ticket with a new assignment, 
   })
   const unjudged = () => overviewOf(runtime).problems.filter(problem => problem.kind === 'eval-unavailable')
   expect(unjudged()).toEqual([
-    expect.objectContaining({
-      thread: expect.objectContaining({ key: accepted.threadKey }),
+    matching.objectContaining({
+      thread: matching.objectContaining({ key: accepted.threadKey }),
       reason: [{ code: 'timeout' }],
       triggerId: accepted.triggerIds[0],
     }),
@@ -1555,7 +1558,7 @@ it('retries only a failed, blocked or undelivered ticket with a new assignment, 
   // Health shows it as an error for an hour, which `status` reports, and not as a runtime error on the overview.
   expect(evalsHealth(runtime.store)).toMatchObject({
     state: 'error',
-    detail: expect.stringContaining('Assessment timed out'),
+    detail: matching.stringContaining('Assessment timed out'),
   })
   expect(evalsHealth(runtime.store, Date.now() + 3_700_000)).toMatchObject({ state: 'ready' })
   await runtime.pump()
@@ -1592,7 +1595,7 @@ it('links Channels and Threads for people, finds tickets by a bare PR number, an
   expect(requireValue(runtime.store.triggers.get(key('feishu', 'om_1'))).text).toBe('@dsh-superagent 修一下回归')
   const chatLink = `https://applink.feishu.cn/client/chat/open?openChatId=${CHAT}`
   expect(requireValue(ticketDetail(viewsOf(runtime), ticket.id)).channels).toEqual([
-    expect.objectContaining({ source: 'feishu', url: chatLink }),
+    matching.objectContaining({ source: 'feishu', url: chatLink }),
   ])
   expect(requireValue(threadDetail(viewsOf(runtime), home, undefined, 10)).url).toBe(chatLink)
   // A pull request the Ticket opened is a Thread it follows as its own.
@@ -1601,7 +1604,7 @@ it('links Channels and Threads for people, finds tickets by a bare PR number, an
     follows: [{ thread: 'github:4996', own: true }],
   })
   expect(search(viewsOf(runtime), '4996', new TextCache(0)).tickets).toEqual([
-    expect.objectContaining({ id: ticket.id }),
+    matching.objectContaining({ id: ticket.id }),
   ])
   expect(threadList(viewsOf(runtime), 'subscribed', 0, 10).items.map(thread => thread.key)).toEqual([home])
   runtime.engine.stopTicket(ticket.id)
@@ -1609,7 +1612,7 @@ it('links Channels and Threads for people, finds tickets by a bare PR number, an
   expect(threadList(viewsOf(runtime), 'all', 0, 10).items.map(thread => thread.key)).toContain(home)
   await receive(feishu('9', '别的群的消息', { chat_id: 'oc_elsewhere' }))
   expect(search(viewsOf(runtime), '别的群', new TextCache(0)).items).toEqual([
-    expect.objectContaining({ filtered: { code: 'chat_not_allowed' }, threadTitle: undefined }),
+    matching.objectContaining({ filtered: { code: 'chat_not_allowed' }, threadTitle: undefined }),
   ])
 })
 
@@ -1644,7 +1647,7 @@ it('queues a requeued trigger visibly and tells the orchestrator', async () => {
   expect(requireValue(requireValue(threadDetail(viewsOf(runtime), 'github:8', undefined, 50)).timeline[0]).disposition).toMatchObject({
     queued: true,
   })
-  await vi.waitFor(() => expect(requireValue(agents.get(runtime.masterId)).inject).toHaveBeenCalled())
+  await vi.waitFor(() => { expect(requireValue(agents.get(runtime.masterId)).inject).toHaveBeenCalled() })
 })
 
 it("asks a question where the human message that raised it was written, not in the ticket's original conversation", async () => {
@@ -1718,7 +1721,7 @@ it('finds triggers by #PR number, GitHub link prefix and Feishu message id', asy
   )
   await receive(comment)
   expect(search(viewsOf(runtime), '#9', new TextCache(0)).threads).toEqual([
-    expect.objectContaining({ key: 'github:9' }),
+    matching.objectContaining({ key: 'github:9' }),
   ])
   expect(
     search(viewsOf(runtime), 'https://github.com/acme/widgets/pull/9', new TextCache(0)).items.map(item => item.id),
@@ -1734,7 +1737,7 @@ it('keeps pages of Source reads, prompt previews and Feishu message links in mem
   const message = feishu('30', '随便说说', { mentions: [] })
   await receive(message)
   const link = 'https://applink.feishu.cn/client/message/link/open?token=t30'
-  vi.mocked(Commands.prototype.lark).mockResolvedValue({
+  vi.spyOn(Commands.prototype, 'lark').mockResolvedValue({
     messages: [{ message_id: 'om_30', chat_id: CHAT, message_app_link: link }],
   })
   expect(await runTool(runtime.masterId, 'orchestrator_read', { resource: `trigger/${message.id}` })).toMatchObject(
@@ -1742,7 +1745,7 @@ it('keeps pages of Source reads, prompt previews and Feishu message links in mem
   )
   // An AppLink is found by the links read since dsh-superagent started.
   expect((await api('GET', `search?q=${encodeURIComponent(link)}`)).body).toMatchObject({
-    items: [expect.objectContaining({ id: message.id })],
+    items: [matching.objectContaining({ id: message.id })],
   })
   const config = runtime.prompts.current().config
   const { previews } = (await runTool(runtime.masterId, 'orchestrator_prompts_save', {
@@ -1783,7 +1786,7 @@ it('leaves waiting and blocked assignments alone after a restart and keeps block
 it("waits for setup without the agent's GitHub CLI: the panel works, and nothing is polled, assessed or dispatched", async () => {
   const { ticket, sessionId } = await acceptedTicket()
   await runTool(sessionId, 'orchestrator_report', { state: 'failed', summary: 'crashed' })
-  expect(() => runtime.checkSetup()).toThrow('Setup is complete')
+  expect(() => { runtime.checkSetup() }).toThrow('Setup is complete')
   controller.create.mockClear()
   deliveries.mockClear()
   const next = await restart({}, { github: { cli: '' } })
@@ -1803,7 +1806,7 @@ it("waits for setup without the agent's GitHub CLI: the panel works, and nothing
   expect(overviewOf(next).problems[0]).toEqual({ kind: 'setup', ...next.setupProblem })
   await receive(feishu('30', '@bot 修一下'), next)
   // A retry waits for setup instead of launching a worker that cannot run, and no report reaches the orchestrator.
-  await next.engine.retryTicket(ticket.id)
+  next.engine.retryTicket(ticket.id)
   expect(requireValue(next.store.tickets.get(ticket.id)).assignments.map(item => item.state)).toEqual(['ended', 'pending'])
   expect(controller.create).not.toHaveBeenCalled()
   expect(deliveries).not.toHaveBeenCalled()
@@ -1822,9 +1825,9 @@ it("waits for setup without the agent's GitHub CLI: the panel works, and nothing
       'panel',
     ),
   ).toMatchObject({ saved: true, restarting: true })
-  await vi.waitFor(() => expect(restarts).toHaveBeenCalledTimes(1))
+  await vi.waitFor(() => { expect(restarts).toHaveBeenCalledTimes(1) })
   next.checkSetup()
-  await vi.waitFor(() => expect(restarts).toHaveBeenCalledTimes(2))
+  await vi.waitFor(() => { expect(restarts).toHaveBeenCalledTimes(2) })
 })
 
 it('reports each setup problem where the operator fixes it, and checks the agent CLI the way worker shells run it', async () => {
@@ -1866,7 +1869,7 @@ it("reports a failure to write the agent environment as environmentFailed and le
   expect(next.setupProblem).toMatchObject({
     place: 'deployment',
     code: 'environmentFailed',
-    values: { output: expect.stringContaining('EEXIST') },
+    values: { output: matching.stringContaining('EEXIST') },
   })
   expect(process.env).toEqual(environment)
 })
@@ -1906,8 +1909,8 @@ it('lets only the panel change the execution environment, since it decides what 
   }
   expect(await save({ maxWorkers: 2 }, 'tool')).toMatchObject({ saved: true })
   expect(await save({ prepare: 'true' }, 'panel')).toMatchObject({ saved: true })
-  expectTypeOf(runtime.settings.save).parameter(3).toEqualTypeOf<SettingsOrigin>()
-  expectTypeOf(runtime.settings.pause).parameter(1).toEqualTypeOf<SettingsOrigin>()
+  expectTypeOf<typeof runtime.settings.save>().parameter(3).toEqualTypeOf<SettingsOrigin>()
+  expectTypeOf<typeof runtime.settings.pause>().parameter(1).toEqualTypeOf<SettingsOrigin>()
 })
 
 it('checks a changed account CLI before saving it, restarts after the save, and lets only the panel change it', async () => {
@@ -1929,7 +1932,7 @@ it('checks a changed account CLI before saving it, restarts after the save, and 
   answers[`${OTHER()} api repos/acme/widgets --jq {name: .full_name, push: .permissions.push}`] =
     '{"name":"acme/widgets","push":true}\n'
   expect(await save({ cli: OTHER() })).toMatchObject({ saved: true, restarting: true })
-  await vi.waitFor(() => expect(restarts).toHaveBeenCalledTimes(1))
+  await vi.waitFor(() => { expect(restarts).toHaveBeenCalledTimes(1) })
   // Other fields of the Source take effect without a restart.
   expect(await save({ pollSeconds: 120 })).toMatchObject({ saved: true, restarting: false })
   expect(restarts).toHaveBeenCalledTimes(1)
@@ -1974,10 +1977,10 @@ it('lists Tickets that wait on a person with where to answer them, as the overvi
     human_action: '按钮用哪种颜色？',
   })
   expect(ticketList(viewsOf(runtime), 'person', 0, 20).items).toEqual([
-    expect.objectContaining({
+    matching.objectContaining({
       id: ticket.id,
       stage: 'person',
-      reply: expect.objectContaining({ source: 'feishu' }),
+      reply: matching.objectContaining({ source: 'feishu' }),
     }),
   ])
 })
@@ -2011,7 +2014,7 @@ it('runs setup again while the Feishu bot check failed and preserves the Host en
   expect(next.configured()).toBe(true)
   expect(next.feishuProblem?.code).toBe('feishuUserIdentity')
   next.checkSetup()
-  await vi.waitFor(() => expect(restarts).toHaveBeenCalledTimes(1))
+  await vi.waitFor(() => { expect(restarts).toHaveBeenCalledTimes(1) })
   answers[HELPERS] = 'file:/home/me/.gitconfig\0!gh auth git-credential\0'
   const broken = await restart()
   await broken.ready
@@ -2175,10 +2178,10 @@ it("runs the prepare command once for a new ticket, under the execution root wit
   prepare('git -C /srv/widgets worktree add "$DSH_SUPERAGENT_DIR" -b "agent/$DSH_SUPERAGENT_NAME"')
   const { ticket } = await acceptedTicket()
   expect(runs()).toEqual([
-    expect.objectContaining({
+    matching.objectContaining({
       argv: ['sh', '-c', 'git -C /srv/widgets worktree add "$DSH_SUPERAGENT_DIR" -b "agent/$DSH_SUPERAGENT_NAME"'],
       cwd: join(directory, 'work'),
-      env: expect.objectContaining({
+      env: matching.objectContaining({
         DSH_SUPERAGENT_DIR: requireValue(ticket.execution).directory,
         DSH_SUPERAGENT_NAME: requireValue(ticket.execution).name,
         DSH_SUPERAGENT_GITHUB_REPOSITORY: 'acme/widgets',
@@ -2188,7 +2191,7 @@ it("runs the prepare command once for a new ticket, under the execution root wit
   ])
   // A retry reuses the prepared directory.
   await runTool(`worker-${ticket.id}`, 'orchestrator_report', { state: 'failed', summary: 'offline' })
-  await runtime.engine.retryTicket(ticket.id)
+  runtime.engine.retryTicket(ticket.id)
   await runtime.idle()
   expect(runs()).toHaveLength(1)
   answers['sh -c exit 3'] = new Error('fatal: no such clone')
@@ -2196,9 +2199,9 @@ it("runs the prepare command once for a new ticket, under the execution root wit
   const failed = await acceptedTicket(feishu('9', '@bot 修一下标题'))
   await runtime.idle()
   expect(requireValue(runtime.store.tickets.get(failed.ticket.id)).assignments.at(-1)).toMatchObject({
-    report: expect.objectContaining({
+    report: matching.objectContaining({
       state: 'failed',
-      summary: expect.stringContaining('The prepare command failed: fatal: no such clone'),
+      summary: matching.stringContaining('The prepare command failed: fatal: no such clone'),
     }),
   })
   expect(waitsForPerson(requireValue(runtime.store.tickets.get(failed.ticket.id)))).toBe(true)
@@ -2215,7 +2218,7 @@ it('counts a ticket whose directory the host prepared before prepare commands ex
     executor: { ...runtime.store.settings().executor, prepare: 'exit 1' },
   })
   subprocess.spawn.mockClear()
-  await runtime.engine.retryTicket(ticket.id)
+  runtime.engine.retryTicket(ticket.id)
   await runtime.idle()
   expect(subprocess.spawn.mock.calls.some(([spec]) => spec.argv[0] === 'sh')).toBe(false)
   expect(requireValue(requireValue(runtime.store.tickets.get(ticket.id)).assignments.at(-1)).state).toBe('running')
@@ -2278,20 +2281,20 @@ it('shows a failed reply as a problem with its attempts, an error of the reply e
   expect(outgoing()).toEqual([
     {
       kind: 'outgoing',
-      outgoing: expect.objectContaining({ id: 'stuck', attempts: 1, error: expect.stringContaining('2200') }),
+      outgoing: matching.objectContaining({ id: 'stuck', attempts: 1, error: matching.stringContaining('2200') }),
     },
   ])
-  expect(runtime.health.reply).toMatchObject({ state: 'ready', detail: expect.stringContaining('1 waiting') })
+  expect(runtime.health.reply).toMatchObject({ state: 'ready', detail: matching.stringContaining('1 waiting') })
   // Its retries come after 5 and then 10 more seconds.
   await at(5000)
   await at(15_000)
-  expect(runtime.health.reply).toMatchObject({ state: 'error', detail: expect.stringContaining('2200') })
+  expect(runtime.health.reply).toMatchObject({ state: 'error', detail: matching.stringContaining('2200') })
   expect(runtime.health.runtime).toMatchObject({ state: 'ready' })
   // A withdrawn reply takes its effect with it, which clears the error at once.
   runtime.outbox.withdraw('stuck')
   expect([outgoing(), runtime.health.reply, runtime.effects.pending('reply', 'stuck')]).toEqual([
     [],
-    expect.objectContaining({ state: 'ready', detail: 'Nothing waiting' }),
+    matching.objectContaining({ state: 'ready', detail: 'Nothing waiting' }),
     false,
   ])
 })
@@ -2343,7 +2346,7 @@ describe("the order of a Ticket's messages to one conversation", () => {
     expect(sent).toEqual(['result-a'])
     expect(overviewOf(runtime).problems).toContainEqual({
       kind: 'outgoing',
-      outgoing: expect.objectContaining({ id: 'ack-a', attempts: 3 }),
+      outgoing: matching.objectContaining({ id: 'ack-a', attempts: 3 }),
     })
   })
 })
@@ -2358,7 +2361,7 @@ it('keeps the receipt of a message withdrawn while it went out, so its id is not
   await runtime.sendReplies()
   runtime.outbox.send({ id: 'raced', channel: requireValue(trigger.channel), text: 'Again', kind: 'reply' })
   expect([runtime.store.receipts.get('raced'), runtime.effects.pending('reply')]).toEqual([
-    expect.objectContaining({ text: 'Done', status: 'sent' }),
+    matching.objectContaining({ text: 'Done', status: 'sent' }),
     false,
   ])
 })
@@ -2380,18 +2383,18 @@ it('resumes several ended tickets on one thread from one message without the lau
     await runTool(ticket.sessionId, 'orchestrator_report', { state: 'dropped', summary: 'nothing to do' })
   await receive(feishu('32', '还有问题', { mentions: [], root_id: 'om_1', sender_id: 'ou_guest' }))
   await vi.waitFor(
-    () =>
+    () => {
       expect([first, second].map(ticket => requireValue(runtime.store.tickets.get(ticket.ticket.id)).ended)).toEqual([
         undefined,
         undefined,
-      ]),
+      ]) },
     { timeout: 3000 },
   )
   await vi.waitFor(
-    () =>
+    () => {
       expect(
         [first, second].map(ticket => requireValue(requireValue(runtime.store.tickets.get(ticket.ticket.id)).assignments.at(-1)).state),
-      ).toEqual(['running', 'running']),
+      ).toEqual(['running', 'running']) },
     { timeout: 3000 },
   )
 })
@@ -2402,7 +2405,7 @@ it('attaches a message to an ended ticket and so resumes it', async () => {
   const other = feishu('40', '@bot 上次那个改动还要改一下', { root_id: undefined })
   await receive(other)
   await route({ kind: 'attach', ticket_id: ticket.id, trigger_id: other.id })
-  await vi.waitFor(() => expect(requireValue(runtime.store.tickets.get(ticket.id)).ended).toBeUndefined())
+  await vi.waitFor(() => { expect(requireValue(runtime.store.tickets.get(ticket.id)).ended).toBeUndefined() })
   expect(requireValue(runtime.store.tickets.get(ticket.id)).assignments).toHaveLength(2)
 })
 
@@ -2431,7 +2434,7 @@ it('drops a message only when its conversation is gone or not listened to, newes
   }
   queue('gone-reply', channel.address)
   queue('failing-reply', { ...channel.address, messageId: 'om_8' })
-  vi.mocked(Commands.prototype.lark).mockImplementation(async (args) => {
+  vi.spyOn(Commands.prototype, 'lark').mockImplementation(async (args) => {
     const replying = args.join(' ')
     if (replying.includes('om_7')) throw new CliError('the message was withdrawn', 230011)
     if (replying.includes('om_9')) return {}
@@ -2478,7 +2481,7 @@ it("reports a dropped acknowledgement as dropped, with its Ticket on the Source 
   const { sessionId, ticket } = await acceptedTicket()
   const followup = feishu('10', '还有这个', { mentions: [], root_id: 'om_1' })
   await receive(followup)
-  vi.mocked(Commands.prototype.lark).mockRejectedValue(new CliError('the message was withdrawn', 230011))
+  vi.spyOn(Commands.prototype, 'lark').mockRejectedValue(new CliError('the message was withdrawn', 230011))
   expect(
     await runTool(sessionId, 'orchestrator_ack', { trigger_id: followup.id, text: '收到，也处理这个。' }),
   ).toMatchObject({ acknowledgement: 'dropped' })
@@ -2571,7 +2574,7 @@ it('records a report, the PR it binds and its relay together, or none of them', 
     }),
   ).rejects.toThrow()
   // A PR the pull request rules refuse records no report.
-  vi.mocked(Commands.prototype.gh).mockImplementation(async args =>
+  vi.spyOn(Commands.prototype, 'gh').mockImplementation(async args =>
     args[1]?.includes('/pulls/')
       ? {
         state: 'open',
@@ -2740,7 +2743,7 @@ it('tells the conversation that the PR merged when work a restart recovered ends
     user: { login: 'agent-bot' },
     head: { sha: 'abc', ref: 'agent/x', repo: { full_name: 'acme/widgets' } },
   }
-  await observePull(runtime.context(githubKind), merged)
+  observePull(runtime.context(githubKind), merged)
   expect(runtime.store.tickets.get(ticket.id)).not.toHaveProperty('ended')
   const id = key('pr-terminal', '42', 'feishu', JSON.stringify({ chatId: CHAT, messageId: 'om_1' }), 'merged')
   expect(runtime.store.replyStatus(id)).toBeUndefined()
@@ -2773,12 +2776,12 @@ it('restarts a worker that was mid-work when the host stopped with the recovery 
   const recovered = requireValue(next.store.tickets.get(ticket.id))
   expect(recovered.assignments.map(item => item.state)).toEqual([
     'ended',
-    expect.stringMatching(/^(pending|running)$/),
+    matching.stringMatching(/^(pending|running)$/),
   ])
   expect(requireValue(recovered.assignments[0]).report).toMatchObject({ state: 'progress', summary: 'halfway' })
   expect(recovered.assignments.flatMap(item => (item.report ? [item.report.state] : []))).toEqual(['progress'])
   expect(recovered.inputs).toEqual([
-    expect.objectContaining({ kind: 'text', text: expect.stringContaining('host restarted') }),
+    matching.objectContaining({ kind: 'text', text: matching.stringContaining('host restarted') }),
   ])
 })
 
@@ -2808,14 +2811,14 @@ it("relays the status-request hint when a worker's turn ends with no text and no
   const agent = requireValue(agents.get(sessionId)) as { status: string }
   agent.status = 'idle'
   hostCtx.emit('agent/status', { agent, status: 'idle' } as never)
-  await vi.waitFor(() =>
-    expect(requireValue(requireValue(runtime.store.tickets.get(ticket.id)).assignments.at(-1)).report).toMatchObject({ state: 'waiting' }),
+  await vi.waitFor(() => {
+    expect(requireValue(requireValue(runtime.store.tickets.get(ticket.id)).assignments.at(-1)).report).toMatchObject({ state: 'waiting' }) },
   )
   expect(relays(runtime.masterId).at(-1)).toMatchObject({
     kind: 'worker_report',
     ticket: { ticket_id: ticket.id },
     state: 'waiting',
-    summary: expect.stringContaining('orchestrator_ticket_request_status'),
+    summary: matching.stringContaining('orchestrator_ticket_request_status'),
   })
 })
 
@@ -2827,11 +2830,11 @@ it('fails a ticket at once on a worker error that is not passing, and relays it'
     step: 1,
     error: new Error('Invalid tool schema'),
   } as never)
-  await vi.waitFor(() =>
+  await vi.waitFor(() => {
     expect(requireValue(requireValue(runtime.store.tickets.get(ticket.id)).assignments.at(-1)).report).toMatchObject({
       state: 'failed',
-      summary: expect.stringContaining('Invalid tool schema'),
-    }),
+      summary: matching.stringContaining('Invalid tool schema'),
+    }) },
   )
   expect(relays(runtime.masterId).at(-1)).toMatchObject({
     kind: 'worker_report',
@@ -2981,7 +2984,7 @@ it("gives an explicit ticket's worker a prompt without the limits of an inferred
 })
 
 it('runs a launch that fails for a passing reason again on the launch backoff three times, then fails its ticket; a failed prepare fails at once', async () => {
-  const original = requireValue(controller.resolveAgent.getMockImplementation()) as (id: string) => Promise<unknown>
+  const original = requireValue(controller.resolveAgent.getMockImplementation())
   const later = async (now: number) => {
     vi.useFakeTimers({ toFake: ['Date'], now })
     try {
@@ -2997,7 +3000,7 @@ it('runs a launch that fails for a passing reason again on the launch backoff th
   ].entries()) {
     let tries = 0
     controller.resolveAgent.mockImplementation(async (id: string) => {
-      if (String(id).startsWith('worker-')) {
+      if (id.startsWith('worker-')) {
         tries++
         throw error
       }
@@ -3028,7 +3031,7 @@ it('runs a launch that fails for a passing reason again on the launch backoff th
   await runtime.idle()
   expect(requireValue(requireValue(runtime.store.tickets.get(prepared.ticket.id)).assignments.at(-1)).report).toMatchObject({
     state: 'failed',
-    summary: expect.stringContaining('503'),
+    summary: matching.stringContaining('503'),
   })
   expect(runs()).toBe(before + 1)
   // A retry runs the prepare command again, for the directory it left empty was removed; resuming relaunches no failed launch.
@@ -3066,8 +3069,8 @@ it("launches a queued Assignment once when the host resumes, and gives a failed 
   ;(requireValue(agents.get(next.sessionId)) as { status: string }).status = 'idle'
   await runtime.pump()
   await runtime.idle()
-  await vi.waitFor(() =>
-    expect(requireValue(runtime.store.tickets.get(queued.ticket.id)).assignments.at(-1)).toMatchObject({ state: 'running' }),
+  await vi.waitFor(() => {
+    expect(requireValue(runtime.store.tickets.get(queued.ticket.id)).assignments.at(-1)).toMatchObject({ state: 'running' }) },
   )
   expect(launches()).toBe(1)
 })
@@ -3098,8 +3101,8 @@ it("shows the settings history when one revision holds values its Source kind no
   })
   const history = policyHistory(runtime.store, runtime.sources, policyVersion(runtime.store.settings()))
   expect(history.items.slice(0, 2)).toEqual([
-    expect.objectContaining({ revision, changes: null }),
-    expect.objectContaining({ revision: revision - 1, changes: null }),
+    matching.objectContaining({ revision, changes: null }),
+    matching.objectContaining({ revision: revision - 1, changes: null }),
   ])
   expect(history.items[2]).toMatchObject({ revision: revision - 2 })
 })
@@ -3122,10 +3125,10 @@ it('restarts a worker whose shell job the host stop ended with the recovery note
   const recovered = requireValue(next.store.tickets.get(ticket.id))
   expect(recovered.assignments.map(item => item.state)).toEqual([
     'ended',
-    expect.stringMatching(/^(pending|running)$/),
+    matching.stringMatching(/^(pending|running)$/),
   ])
   expect(recovered.inputs).toEqual([
-    expect.objectContaining({ kind: 'text', text: expect.stringContaining('host restarted') }),
+    matching.objectContaining({ kind: 'text', text: matching.stringContaining('host restarted') }),
   ])
 })
 
@@ -3271,8 +3274,8 @@ it('selects its own preset again for a main Session or worker a person switched 
   }
   // A person opened the blank main Session in DSH's Web UI, which selected the default preset for it.
   emit(runtime.masterId, 'standard')
-  await vi.waitFor(() =>
-    expect(presets.select).toHaveBeenCalledWith(agents.get(runtime.masterId), 'dsh-superagent-router'),
+  await vi.waitFor(() => {
+    expect(presets.select).toHaveBeenCalledWith(agents.get(runtime.masterId), 'dsh-superagent-router') },
   )
   // Its own preset, which that selection announces the same way, is left alone.
   presets.select.mockClear()
@@ -3280,8 +3283,8 @@ it('selects its own preset again for a main Session or worker a person switched 
   await Promise.resolve()
   expect(presets.select).not.toHaveBeenCalled()
   emit(sessionId, 'standard')
-  await vi.waitFor(() =>
-    expect(presets.select).toHaveBeenCalledWith(agents.get(sessionId), 'dsh-superagent-worker'),
+  await vi.waitFor(() => {
+    expect(presets.select).toHaveBeenCalledWith(agents.get(sessionId), 'dsh-superagent-worker') },
   )
   // Another Session is not one of dsh-superagent's.
   presets.select.mockClear()
@@ -3292,7 +3295,7 @@ it('selects its own preset again for a main Session or worker a person switched 
   // After its first turn the registry refuses any selection, which changes nothing and is not an error.
   started.add(runtime.masterId)
   emit(runtime.masterId, 'standard')
-  await vi.waitFor(() => expect(presets.select).toHaveBeenCalledTimes(1))
+  await vi.waitFor(() => { expect(presets.select).toHaveBeenCalledTimes(1) })
   await expect(requireValue(presets.select.mock.results[0]).value).rejects.toMatchObject({ code: 'agent-preset/locked' })
 })
 
@@ -3368,7 +3371,7 @@ it("ends the main Session's prompt with its Policy section, each rule on one lin
     runtime.store.blockRevision('policy'),
     'panel',
   )
-  const prompt = (requireValue(sections.get(runtime.masterId)).text as (context: object) => string)({})
+  const prompt = (requireValue(sections.get(runtime.masterId)).text)({})
   const policy = prompt.slice(prompt.indexOf('## Policy'))
   // Nothing follows the section, whose lines after its head are exactly the enabled rules.
   expect(policy.trimEnd().split('\n').slice(2)).toEqual(
@@ -3388,7 +3391,7 @@ it("ends the main Session's prompt with its Policy section, each rule on one lin
 })
 
 it('keeps the Policy the main Session judges by in its prompt, after admission and the rest, as the latest save left it', async () => {
-  const prompt = () => (requireValue(sections.get(runtime.masterId)).text as (context: object) => string)({})
+  const prompt = () => (requireValue(sections.get(runtime.masterId)).text)({})
   const policy = () => {
     const text = prompt(),
       at = text.indexOf('## Policy')

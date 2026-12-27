@@ -20,7 +20,12 @@ const CommentSchema = z.looseObject({
 const gone = (error: unknown): boolean =>
   error instanceof CliError && (error.code === 410 || (error.code === 403 && /locked/i.test(error.message)))
 const missing = (error: unknown): boolean => error instanceof CliError && (error.code === 404 || error.code === 410)
-/** Posts a comment or review-thread reply with an embedded HTML marker so retries do not create duplicate comments. */
+/**
+ * Verify the retained destination before posting a comment or review reply with a stable retry marker.
+ * @param host - Repository-scoped commands.
+ * @param message - Queued reply and original channel address.
+ * @returns Delivery confirmation or a permanently unavailable destination.
+ */
 export async function sendGithub(
   host: Pick<SourceContext, 'commands'>,
   message: OutboundMessage,
@@ -32,8 +37,9 @@ export async function sendGithub(
   try {
     // Retained trigger URLs also route replies queued before thread-aware delivery.
     const address = githubAddress(message.channel.address.url ?? '', repository)
+    if (message.channel.address.url && address?.number !== number) throw new Error('GitHub reply target does not match the configured repository and issue')
     let rootId: number | undefined
-    if (address?.pr && address.discussion && address.number === number) {
+    if (address?.pr && address.discussion) {
       // Fall back to a top-level PR comment if the target inline review comment was deleted.
       const source = await commands
         .api(CommentSchema, `pulls/comments/${address.discussion}`)

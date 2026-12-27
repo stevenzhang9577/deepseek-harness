@@ -1,6 +1,6 @@
 /** Shared creation and settings dialog for a Workspace's directories. */
-import { useEffect, useId, useRef, useState } from 'react'
-import type { KeyboardEvent, ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import type { WorkspaceCreateRequest, WorkspaceDirectory, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DirectoryFlowOwnerProps, WorkspacePickerProps } from './contract/slots.ts'
@@ -96,7 +96,7 @@ export function WorkspaceForm(props: Props) {
     setFolders([...folders, { path: selected, access: firstFolder === undefined ? 'read-write' : 'read-only' }])
   }
 
-  const submit = (openSession: boolean): void => {
+  const submit = useCallback((openSession: boolean): void => {
     if (!canSave || submitted.current) return
     const name = title.trim()
     const request = workingFolder === undefined
@@ -119,8 +119,13 @@ export function WorkspaceForm(props: Props) {
       setNotice(failure.text)
       setStale(failure.stale)
     })
-  }
-  const close = (): void => { if (!blocked && !submitted.current) onClose() }
+  }, [canSave, title, workingFolder, props, folders, onSaved, t])
+  const close = useCallback((): void => { if (!blocked && !submitted.current) onClose() }, [blocked, onClose])
+  const removeFolder = useCallback((event: MouseEvent<HTMLButtonElement>) => {
+    const path = event.currentTarget.value
+    setFolders(current => current.filter(item => item.path !== path))
+    setNotice(undefined)
+  }, [])
   const enter = (event: KeyboardEvent<HTMLInputElement>): void => {
     // IME confirmation can report keyCode 229 without isComposing.
     const composing = event.nativeEvent.isComposing || Reflect.get(event.nativeEvent, 'keyCode') === 229
@@ -128,6 +133,9 @@ export function WorkspaceForm(props: Props) {
     event.preventDefault()
     submit(mode === 'select')
   }
+  const createAndOpen = useCallback(() => { submit(true) }, [submit])
+  const saveWorkspace = useCallback(() => { submit(mode === 'select') }, [submit, mode])
+  const pickFolder = useCallback(() => { setNotice(undefined); setPicking(true) }, [])
   return (
     <>
       <Modal open onClose={close} closeLabel={t('close')}
@@ -137,11 +145,11 @@ export function WorkspaceForm(props: Props) {
           <div className={css.actions}>
             <Button className={css.control} variant="outline" disabled={blocked} onClick={close}>{t('cancel')}</Button>
             {mode === 'create' && (
-              <Button className={css.control} variant="outline" disabled={!canSave} onClick={() => { submit(true) }}>
+              <Button className={css.control} variant="outline" disabled={!canSave} onClick={createAndOpen}>
                 {t('workspace.form.createAndOpen')}
               </Button>
             )}
-            <Button className={css.control} variant="primary" disabled={!canSave} onClick={() => { submit(mode === 'select') }}>
+            <Button className={css.control} variant="primary" disabled={!canSave} onClick={saveWorkspace}>
               {t(saving ? 'workspace.form.saving' : mode === 'edit' ? 'workspace.form.save' : 'workspace.form.create')}
             </Button>
           </div>
@@ -158,7 +166,7 @@ export function WorkspaceForm(props: Props) {
             <div className={css.line}>
               <span>{t('workspace.form.folders')}</span>
               <Button className={css.control} variant="outline" disabled={blocked || !canPick}
-                onClick={() => { setNotice(undefined); setPicking(true) }}>
+                onClick={pickFolder}>
                 {t('workspace.form.addFolder')}
               </Button>
             </div>
@@ -181,10 +189,7 @@ export function WorkspaceForm(props: Props) {
                       </select>
                       <Button className={css.control} variant="ghost" disabled={blocked}
                         aria-label={t('workspace.form.removeFolderFor', { path: folder.path })}
-                        onClick={() => {
-                          setFolders(folders.filter(item => item !== folder))
-                          setNotice(undefined)
-                        }}>{t('workspace.form.removeFolder')}</Button>
+                        value={folder.path} onClick={removeFolder}>{t('workspace.form.removeFolder')}</Button>
                     </div>
                   </li>
                 ))}

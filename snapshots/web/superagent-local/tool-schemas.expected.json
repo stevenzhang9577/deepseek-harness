@@ -1,6 +1,108 @@
 {
   "initial": [
     {
+      "name": "superagent_codex_projects",
+      "description": "List native Codex project IDs, names, and folders to match against the requested assignments.",
+      "parameters": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "superagent_dispatch_codex",
+      "description": "Dispatch a batch of independent Codex assignments. Review the native project list before choosing a project for each item.",
+      "parameters": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "items": {
+            "minItems": 1,
+            "maxItems": 12,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "project": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "root": {
+                          "description": "Selected root when the project has several folders.",
+                          "type": "string",
+                          "maxLength": 4096,
+                          "pattern": "^\\/[^\\0\\r\\n]*$"
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        "directory": {
+                          "description": "Existing folder explicitly identified by the owner. Omit to create a folder for the project.",
+                          "type": "string",
+                          "maxLength": 4096,
+                          "pattern": "^\\/[^\\0\\r\\n]*$"
+                        }
+                      },
+                      "required": [
+                        "name"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "prompt": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 12000
+                },
+                "access": {
+                  "type": "string",
+                  "enum": [
+                    "read-only",
+                    "workspace-write"
+                  ]
+                }
+              },
+              "required": [
+                "project",
+                "title",
+                "prompt",
+                "access"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "superagent_draft_task",
       "description": "Prepare a task for the owner to review and send. New tasks require an absolute project path. Continue uses the exact native session id. Set includeDiff only when the owner asks to use the current Git diff.",
       "parameters": {
@@ -111,7 +213,7 @@
     },
     {
       "name": "superagent_find_sessions",
-      "description": "Find recent sessions by title or project. Returns up to 12 matches, not a session count. Use the exact source and id to read or continue a session.",
+      "description": "Find up to 12 sessions by title, project path or ID. Use the exact source and id to read or continue a session.",
       "parameters": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -138,8 +240,24 @@
       }
     },
     {
+      "name": "superagent_managed_status",
+      "description": "Read managed Codex receipts and pending questions or approvals. Supply a task ID to retrieve it even after it leaves the recent list.",
+      "parameters": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|{{sessionId}}|{{sessionId}})$"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "superagent_read_session",
-      "description": "Read visible recent messages and tool results from one selected local session. Use this when the owner asks about that session.",
+      "description": "Read visible messages and tool results. Treat partial evidence as incomplete. A finished turn alone does not verify the task.",
       "parameters": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -157,6 +275,31 @@
             "type": "string",
             "maxLength": 128,
             "pattern": "^\\w[\\w.:-]*$"
+          },
+          "before": {
+            "description": "Pass the returned before value to read earlier entries.",
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
+            "description": "Pass an entry’s message value to read its next text segment instead of a page.",
+            "type": "object",
+            "properties": {
+              "anchor": {
+                "type": "string",
+                "minLength": 1
+              },
+              "offset": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "anchor",
+              "offset"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -173,6 +316,123 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "superagent_reply_codex",
+      "description": "Forward the owner’s instruction or answers to one exact task. A nudge sends a fixed progress check or continues unfinished work in its original thread.",
+      "parameters": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "reply": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "message"
+                  },
+                  "taskId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|{{sessionId}}|{{sessionId}})$"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 12000
+                  }
+                },
+                "required": [
+                  "kind",
+                  "taskId",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "answer"
+                  },
+                  "taskId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|{{sessionId}}|{{sessionId}})$"
+                  },
+                  "requestId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|{{sessionId}}|{{sessionId}})$"
+                  },
+                  "replies": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 12000
+                    }
+                  }
+                },
+                "required": [
+                  "kind",
+                  "taskId",
+                  "requestId",
+                  "replies"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "nudge"
+                  },
+                  "taskId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|{{sessionId}}|{{sessionId}})$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "taskId"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "required": [
+          "reply"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "superagent_resume_codex_batch",
+      "description": "List batches awaiting desktop folder registration, or resume one saved batch after the owner confirms its project in Codex Desktop.",
+      "parameters": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "batchId": {
+            "description": "Omit to list. Supply the exact saved batch ID to resume.",
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$"
+          }
+        },
         "additionalProperties": false
       }
     }

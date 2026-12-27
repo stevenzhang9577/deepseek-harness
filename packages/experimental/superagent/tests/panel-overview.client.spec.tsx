@@ -72,7 +72,7 @@ it('offers each Ticket that needs a person its actions on the overview: answer i
     expect(text()).not.toContain('截图工具')
   })
 
-it('shows paused processing as a system problem with its resume action, and says so on the Policy records', async () => {
+it('shows paused processing with its resume action and says so on the Policy records', async () => {
   server.settings = { ...server.settings, paused: true }
   await mount()
   expect(text()).toContain(zh.problemPaused)
@@ -90,7 +90,8 @@ it('offers the step that fixes a settings problem as a button on the overview', 
   server.settings = { ...server.settings, policy: { ...server.settings.policy, sources: { feishu: { allowed: [], admission: {} },
     github: { allowed: [], admission: {} } } } }
   await mount()
-  expect(text()).toContain(zh.problemNoAllowed)
+  expect(text()).toContain(zh['automation.people'])
+  expect(text()).toContain(zh['automation.scope'])
   await click(zh.actionAddAllowed)
   expect(tab(zh['tab.settings']).getAttribute('aria-selected')).toBe('true')
   expect(document.querySelector('.dt-settings-link[aria-current="page"]')?.textContent).toBe(zh['term.eval'])
@@ -151,7 +152,7 @@ it('says when no Source is on, an Eval is past its deadline or a message keeps f
   await mount()
   const titles = () => all('.dt-cards .dt-att-what').map(item => item.textContent)
   // The Feishu Source is off, so its error is no problem any more.
-  expect(titles()).toEqual([zh.problemNoSource, '评估超时未决定：#9 迟迟未决', '评估未完成：这个文案好奇怪', 'GitHub 回复发送失败（已重试 4 次）'])
+  expect(titles()).toEqual(['评估超时未决定：#9 迟迟未决', '评估未完成：这个文案好奇怪', 'GitHub 回复发送失败（已重试 4 次）', zh.problemNoSource])
   expect(text()).toContain('HTTP 502 from GitHub')
   await click(zh.actionOpenSources)
   expect(document.querySelector('.dt-settings-link[aria-current="page"]')?.textContent).toBe(zh['settingsGroup.source'])

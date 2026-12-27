@@ -1,7 +1,9 @@
 /** Loopback-only management HTTP routes for the Desktop and Web panels. */
 import { requireValue } from '../core/errors.ts'
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-config-editor'
 import type {} from '@deepseek-ai/dsh-host-webserver'
+import type {} from '@deepseek-ai/dsh-settings'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { z } from 'zod'
 import {
@@ -50,7 +52,8 @@ import { externalSourceSchema, previewRequestSchema, sessionRefSchema } from '..
 import type { LocalAnalysis } from '../analysis/engine.ts'
 import { LocalAnalysisError } from '../analysis/errors.ts'
 import { handoffSchema, localPrompt, startSchema } from '../local/contracts.ts'
-import { boardKeySchema, idleDaysSchema, terminalProcessSchema } from '../local/board-types.ts'
+import { boardKeySchema, boardQuerySchema, idleDaysSchema, terminalProcessSchema } from '../local/board-types.ts'
+import { BoardPages } from '../local/board.ts'
 import { LocalError } from '../local/native.ts'
 import type { LocalWorkbench } from '../local/workbench.ts'
 
@@ -85,13 +88,11 @@ export interface HttpHost {
   models(): Promise<ModelCatalog>
 }
 /**
- * Represents a client-facing 400 or 404 error raised during management route parsing or lookup.
- * Route handlers throw it when request bodies are malformed or target records are missing, and registerHttp serializes its status
- * and message in the HTTP response.
+ * Represents a client-facing error whose status and message registerHttp returns to the panel.
  */
 class RouteError extends Error {
   constructor(
-    readonly status: 400 | 404,
+    readonly status: 400 | 404 | 409,
     message: string,
   ) {
     super(message)
@@ -157,12 +158,17 @@ function failure(error: unknown): [number, Record<string, unknown>] {
   return [500, { error: error instanceof Error ? error.message : String(error) }]
 }
 
-function machineView({ stateDir, promptMaxChars, admissionContextMaxPages, admissionContextTimeoutMs }: Machine) {
+function machineView(machine: Machine) {
+  const localClaudeModel = machine.localClaudeModel.get()
   return {
-    stateDir,
-    promptMaxChars: promptMaxChars.get(),
-    admissionContextMaxPages: admissionContextMaxPages.get(),
-    admissionContextTimeoutMs: admissionContextTimeoutMs.get(),
+    stateDir: machine.stateDir,
+    promptMaxChars: machine.promptMaxChars.get(),
+    admissionContextMaxPages: machine.admissionContextMaxPages.get(),
+    admissionContextTimeoutMs: machine.admissionContextTimeoutMs.get(),
+    localCodexProjectRoot: machine.localCodexProjectRoot.get(),
+    localCodexIdleMs: machine.localCodexIdleMs.get(),
+    localClaudeUseUserConnection: machine.localClaudeUseUserConnection.get(),
+    ...(localClaudeModel === undefined ? {} : { localClaudeModel }),
   }
 }
 function setupView(runtime: HttpHost) {
@@ -303,9 +309,13 @@ const PromptsQuery = z.object({ revision: count.optional(), offset: count.defaul
 const SourceBlock = z.templateLiteral(['source:', z.string().regex(/^[a-z][a-z0-9-]*$/)])
 const SettingsBlockSchema = z.union([z.enum(['policy', 'eval', 'executor']), SourceBlock])
 const SaveRequest = z.object({ value: z.unknown(), revision: z.number().int().nonnegative() })
+const FeishuSaveRequest = z.strictObject({ enabled: z.boolean().nullable(), expected: z.boolean() })
+const FeishuConfig = z.object({ enableFeishu: z.boolean() })
 
-function routes(runtime: HttpHost): Routes {
+function routes(ctx: Context, runtime: HttpHost): Routes {
+  const boardPages = new BoardPages()
   const { store } = runtime
+  const entry = ctx.fiber.entry
   const analysis = () => {
     if (!runtime.analysis) throw new LocalAnalysisError('sourceUnavailable')
     return runtime.analysis
@@ -322,7 +332,17 @@ function routes(runtime: HttpHost): Routes {
     input.body(4 * runtime.machine.promptMaxChars.get() + 4096)
   return {
     'GET local': () => local().view(),
+    'PUT local/codex/settings': async (input) => {
+      const { enabled } = z.object({ enabled: z.boolean() }).strict().parse(await input.body(512))
+      local().setManagedCodex(enabled)
+      return { accepted: true }
+    },
     'GET local/board': () => local().boardView(),
+    'POST local/codex/:id/open': async (input) => {
+      await local().openCodexReference(z.uuid().parse(input.params.id))
+      return { accepted: true }
+    },
+    'POST local/board': async input => boardPages.read(local().boardView(), boardQuerySchema.parse(await input.body(32_768))),
     'GET local/board/codex/:id/turn': async input => ({ turnId: await local().sharedTurn(z.uuid().parse(input.params.id)) }),
     'POST local/board/claude/:id/attach': async (input) => {
       await local().attachClaude(z.uuid().parse(input.params.id), terminalProcessSchema.parse(await input.body(512)))
@@ -371,6 +391,10 @@ function routes(runtime: HttpHost): Routes {
       const { requestId, text } = z.object({ requestId: z.uuid(), text: localPrompt }).strict().parse(await input.body(96_000))
       return local().returnToDsh(z.uuid().parse(input.params.id), requestId, text)
     },
+    'POST local/tasks/:id/open-codex': async (input) => {
+      await local().openCodexThread(z.uuid().parse(input.params.id))
+      return { accepted: true }
+    },
     'POST local/tasks/:id/stop': async (input) => {
       await local().stop(z.uuid().parse(input.params.id))
       return { accepted: true }
@@ -384,7 +408,8 @@ function routes(runtime: HttpHost): Routes {
       local().decide(z.uuid().parse(input.params.id), accepted)
       return { accepted: true }
     },
-    'GET analysis/catalog': input => analysis().list(externalSourceSchema.parse(input.query.source)),
+    'GET analysis/catalog': input => analysis().list(externalSourceSchema.parse(input.query.source), undefined,
+      z.literal('all').optional().parse(input.query.scope) === 'all'),
     'GET analysis/session': input => analysis().read(sessionRefSchema.parse(input.query)),
     'GET analysis/reports': () => analysis().recent(),
     'GET analysis/reports/:id': input => analysis().report(z.uuid().parse(input.params.id)),
@@ -406,6 +431,44 @@ function routes(runtime: HttpHost): Routes {
     'GET sources': () => sourcesStatus(views(runtime), runtime.health, setupState(runtime)),
     'GET settings': () =>
       settingsView(store, runtime.sources, runtime.health, setupState(runtime), runtime.machine.stateDir),
+    'GET deployment/feishu': () => ({
+      enabled: runtime.machine.enableFeishu ?? false,
+      writable: entry !== undefined && (ctx.get('configEditor')?.entries().includes(entry) ?? false),
+    }),
+    'PUT deployment/feishu': async ({ body }) => {
+      const { enabled, expected } = FeishuSaveRequest.parse(await body(512))
+      const editor = ctx.get('configEditor')
+      if (entry === undefined || editor === undefined || !editor.entries().includes(entry))
+        throw new RouteError(409, 'Feishu configuration cannot be edited in this profile')
+      const forms = ctx.get('settings')
+      const requestConfig = entry.fiber?.effectiveConfig
+      let previousConfig = requestConfig
+      try {
+        await editor.edit(entry, (current, inherited) => {
+          // The editor synchronizes the Loader with disk under its lock before invoking this callback.
+          previousConfig = entry.fiber?.effectiveConfig
+          if (FeishuConfig.parse(previousConfig).enableFeishu !== expected)
+            throw new RouteError(409, 'Feishu configuration changed. Reload before saving.')
+          const next = { ...current }
+          if (enabled !== null) next.enableFeishu = enabled
+          else if (Object.hasOwn(inherited, 'enableFeishu')) next.enableFeishu = inherited.enableFeishu
+          else delete next.enableFeishu
+          return next
+        })
+      } finally {
+        // During a remount the forms service may have observed the temporarily inactive entry.
+        // Refresh after reconciliation, including after a rejected edit that rolled back.
+        if (requestConfig !== entry.fiber?.effectiveConfig) {
+          try {
+            forms?.describe()
+          } catch (error) {
+            ctx.logger.error('dsh-superagent could not refresh configuration forms: %s', String(error))
+          }
+        }
+      }
+      const appliedConfig = entry.fiber?.effectiveConfig
+      return { enabled: FeishuConfig.parse(appliedConfig).enableFeishu, restarting: previousConfig !== appliedConfig }
+    },
     'POST sources/:id/labels': ({ params }) => runtime.settings.refreshLabels(params.id),
     'GET threads': ({ query }) => {
       const { filter, offset, limit } = ThreadsQuery.parse(query)
@@ -511,13 +574,14 @@ function match(table: Routes, method: string, segments: string[]) {
       if (part.startsWith(':')) params[part.slice(1)] = decoded(requireValue(segments[index]))
     })
     return { run: run as (input: Input<keyof Api>) => unknown, params,
-      waitForStartup: path !== 'local' && !path.startsWith('local/') && !path.startsWith('analysis/') && route !== 'GET models' }
+      waitForStartup: path !== 'local' && !path.startsWith('local/') && !path.startsWith('analysis/')
+        && path !== 'deployment/feishu' && route !== 'GET models' }
   }
   return undefined
 }
 export function registerHttp(ctx: Context, runtime: HttpHost): () => void {
   if (ctx.webServer.host !== '127.0.0.1') throw new Error('Orchestrator management requires a loopback Web server')
-  const table = routes(runtime)
+  const table = routes(ctx, runtime)
   const disposers = [
     ctx.webServer.register({
       kind: 'prefix',

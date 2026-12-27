@@ -1,6 +1,9 @@
 /** Parse report Markdown and plain-text HTTP links. HTML stays literal text. */
+import { z } from 'zod'
 
 export type Inline = { kind: 'text' | 'bold' | 'code'; text: string } | { kind: 'link'; text: string; url: string }
+  | { kind: 'thread'; text: string; id: string }
+const threadId = z.uuid()
 export type Block = { kind: 'heading' | 'paragraph'; text: string } | { kind: 'list'; ordered: boolean; items: string[] }
 
 function shortUrl(url: string): string {
@@ -16,9 +19,11 @@ export function linkify(text: string): Inline[] {
     ? { kind: 'link', text: shortUrl(part), url: part } : { kind: 'text', text: part })
 }
 export function inlines(text: string): Inline[] {
-  return text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/).flatMap((part): Inline[] => {
+  return text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\((?:https?:\/\/|codex:\/\/threads\/)[^)\s]+\))/).flatMap((part): Inline[] => {
     if (/^\*\*[^*]+\*\*$/.test(part)) return [{ kind: 'bold', text: part.slice(2, -2) }]
     if (/^`[^`]+`$/.test(part)) return [{ kind: 'code', text: part.slice(1, -1) }]
+    const thread = /^\[([^\]]+)\]\(codex:\/\/threads\/([a-fA-F0-9-]{36})\)$/u.exec(part)
+    if (thread?.[1] && thread[2] && threadId.safeParse(thread[2]).success) return [{ kind: 'thread', text: thread[1], id: thread[2] }]
     const [, label, url] = /^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/.exec(part) ?? []
     return label && url ? [{ kind: 'link', text: label, url }] : linkify(part)
   })

@@ -1045,6 +1045,24 @@ it('falls back to the ordinary notice when a follow-up notice provider fails', a
   warning.mockRestore()
 })
 
+it('reopens only a saved draft from a former primary directory in its original Session', async () => {
+  const fixture = await bench()
+  const ids = [sid('saved'), sid('empty'), sid('archived')]
+  fixture.setWorkspaces({ ...workspaceState([{ ...workspace('alpha', ids), formerPrimaryPaths: ['/old'] }]),
+    archivedSessionIds: [sid('archived')] })
+  fixture.setSessions(sessionState(ids.map(id => ({ ...summary(id, 1), blank: true, cwd: '/old' }))))
+  fixture.ctx.provide('conversation', { input: { hasDraft: (id: string) => id !== 'empty' } } as never)
+  declare(fixture.slots, 'sidebar.workspaces')
+  await fixture.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
+  const menu = fixture.ctx.contextMenus.resolve({ kind: 'workspace', value: {
+    workspaceId: 'alpha' as WorkspaceId, path: '/projects/alpha', displayTitle: 'Alpha',
+  } })
+  await menu.ready
+  expect(menu.source.getSnapshot().map(item => item.id).filter(id => id.startsWith('workspace.drafts/'))).toEqual(['workspace.drafts/saved'])
+  menu.select('workspace.drafts/saved')
+  expect(fixture.retain).toHaveBeenCalledWith('saved', { source: 'mainView', facets: { conversation: true } })
+})
+
 it('captures Workspace menu requests, rechecks mutable access, and withdraws registrations on unload', async () => {
   const b = await bench()
   b.setWorkspaces(workspaceState([workspace('alpha', [])]))

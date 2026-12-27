@@ -16,6 +16,19 @@ function sessionOf(info: SDKSessionInfo): AnalysisSession {
   }
 }
 
+async function lookup(id: string, signal: AbortSignal) {
+  if (!z.uuid().safeParse(id).success) throw new LocalAnalysisError('sessionUnavailable')
+  const info = await (await sdk()).getSessionInfo(id)
+  signal.throwIfAborted()
+  return info && sessionOf(info)
+}
+
+async function session(id: string, signal: AbortSignal) {
+  const selected = await lookup(id, signal)
+  if (!selected) throw new LocalAnalysisError('sessionUnavailable')
+  return selected
+}
+
 /**
  * Map historical messages to visible text and tool facts.
  * @param messages - chronological SDK transcript.
@@ -53,22 +66,30 @@ export function claudeEntries(messages: readonly SessionMessage[]): TranscriptEn
  */
 export function claudeSource(): HistorySource {
   return {
-    async list(signal) {
-      const sessions = await (await sdk()).listSessions({ limit: CATALOG_LIMIT + 1 })
+    async list(signal, pinned = [], all = false) {
+      const recent = await (await sdk()).listSessions(all ? {} : { limit: CATALOG_LIMIT + 1 })
       signal.throwIfAborted()
-      return { sessions: sessions.slice(0, CATALOG_LIMIT).map(sessionOf), hasMore: sessions.length > CATALOG_LIMIT }
+      if (all) return { sessions: recent.map(sessionOf), hasMore: false }
+      const sessions = recent.slice(0, CATALOG_LIMIT).map(sessionOf)
+      const hasMore = recent.length > CATALOG_LIMIT
+      if (hasMore && pinned.length) {
+        const missing = new Set(pinned)
+        for (const item of sessions) missing.delete(item.id)
+        for (const id of missing) {
+          const saved = await lookup(id, signal)
+          if (saved) sessions.push(saved)
+        }
+      }
+      return { sessions, hasMore }
     },
+    session,
     async read(id, signal) {
-      if (!z.uuid().safeParse(id).success) throw new LocalAnalysisError('sessionUnavailable')
-      const { getSessionInfo, getSessionMessages } = await sdk()
-      const info = await getSessionInfo(id)
-      signal.throwIfAborted()
-      if (info === undefined) throw new LocalAnalysisError('sessionUnavailable')
-      const messages = await getSessionMessages(id)
+      const selected = await session(id, signal)
+      const messages = await (await sdk()).getSessionMessages(id)
       signal.throwIfAborted()
       const partial = messages.length > MESSAGE_LIMIT
       const included = partial ? [...messages.slice(0, 5), ...messages.slice(-(MESSAGE_LIMIT - 5))] : messages
-      return { session: sessionOf(info), entries: claudeEntries(included), partial }
+      return { session: selected, entries: claudeEntries(included), partial }
     },
   }
 }

@@ -1,10 +1,10 @@
 /** Shared settings context, block draft hook, form controls, Source schema field renderer, and configuration history. */
-import { cloneElement, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement,
-  type ReactNode } from 'react'
+import { cloneElement, createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
+  type ChangeEvent, type ReactElement, type ReactNode } from 'react'
 import type { ApiResponse } from '../app/api.ts'
 import type { FieldSpec, Localized } from '../sources/kind.ts'
 import { usePoll, type HistoryView, type Settings, type SettingsView, type SourceView } from './api.ts'
-import { Button, DisclosureRow, Icon, InfoTip, Input, SegmentedControl, Switch } from './controls.tsx'
+import { Button, DisclosureRow, Icon, InfoTip, Input, ItemButton, SegmentedControl, Switch } from './controls.tsx'
 import { useDraft } from './draft.tsx'
 import { useAction, usePanel, usePanelData } from './provider.tsx'
 import { settingsRoute } from './route.ts'
@@ -53,12 +53,23 @@ export function Fields({ disabled, children }: { disabled: boolean; children: Re
   }, [disabled])
   return <fieldset ref={set} className="dt-fieldset" disabled={disabled}>{children}</fieldset>
 }
-export function Field({ label, hint, note,
-  children }: { label: string; hint?: string | undefined; note?: ReactNode; children: ReactElement<{ id?: string }> }) {
+/**
+ * Associate a settings control with its label and optional note.
+ * @param props - Control, label and contextual help.
+ * @returns A labelled field preserving the control's other descriptions.
+ */
+export function Field({ label, hint, note, children }: {
+  label: string
+  hint?: string | undefined
+  note?: ReactNode
+  children: ReactElement<{ id?: string; 'aria-describedby'?: string }>
+}) {
   const id = useId()
+  const noteId = `${id}-note`
+  const describedBy = [children.props['aria-describedby'], note && noteId].filter(Boolean).join(' ') || undefined
   return <div className="dt-field">
     <span className="dt-field-head"><label htmlFor={id}>{label}</label>{hint && <InfoTip text={hint} />}</span>{cloneElement(children,
-      { id })}{note && <small>{note}</small>}
+      { id, ...(describedBy && { 'aria-describedby': describedBy }) })}{note && <small id={noteId}>{note}</small>}
   </div>
 }
 function SwitchRow({ label, hint, checked,
@@ -73,17 +84,21 @@ export function ModelField({ id, value, onChange }: { id: string; value: RoleMod
   const { t, call } = usePanel()
   const [catalog, setCatalog] = useState<ApiResponse<'GET models'>>()
   const [error, setError] = useState<string>()
-  useEffect(() => { call('GET models').then(setCatalog, failure => setError(errorText(failure))) }, [call])
-  const current = { provider: value?.provider ?? '', model: value?.model ?? '', effort: value?.reasoningEffort ?? '' }
-  const set = (next: Partial<typeof current>) => {
-    const { provider, model, effort } = { ...current, ...next }
+  useEffect(() => { call('GET models').then(setCatalog, (failure: unknown) => { setError(errorText(failure)) }) }, [call])
+  const current = useMemo(() => ({
+    provider: value?.provider ?? '', model: value?.model ?? '', effort: value?.reasoningEffort ?? '',
+  }), [value])
+  const changeModel = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    const { name, value } = event.currentTarget
+    const next = { ...current, [name]: value }
+    const { provider, model, effort } = next
     onChange(provider.trim() || model.trim() || effort.trim() ? { provider, model, ...effort ? { reasoningEffort: effort } : {} } : null)
-  }
+  }, [current, onChange])
   const models = catalog?.groups.find(group => group.id === current.provider.trim())?.models ?? []
   const fallback = catalog?.default
   const input = (name: keyof typeof current, label: string, placeholder: string) => <Field label={label}>
     <Input list={`${id}-${name}s`} spellCheck={false} placeholder={placeholder} value={current[name]}
-      onChange={event => set({ [name]: event.target.value })} />
+      name={name} onChange={changeModel} />
   </Field>
   return <div className="dt-model">
     <Hint>{fallback ? t('defaultModel', { model: `${fallback.provider} / ${fallback.model}${fallback.reasoningEffort
@@ -107,9 +122,11 @@ type HistoryChange = NonNullable<HistoryView['items'][number]['changes']>[number
 function changeText(t: T, change: HistoryChange, sources: SourceView[]): string {
   const source = sources.find(item => item.id === change.source)
   const field = (change.part ? source?.policy?.fields : source?.fields)?.find(item => item.key === change.field)
-  const shown = (value: unknown) => value === undefined || value === null || value === '' ? t('unsetValue') : typeof value === 'boolean'
-    ? t(value ? 'yes' : 'no')
-    : change.code === 'mode' ? valueLabel(t, 'mode', String(value)) : String(value)
+  const shown = (value: HistoryChange['from']) => {
+    if (value === undefined || value === '') return t('unsetValue')
+    if (typeof value === 'boolean') return t(value ? 'yes' : 'no')
+    return change.code === 'mode' ? valueLabel(t, 'mode', String(value)) : String(value)
+  }
   return t(`change.${change.code}`,
     { items: (change.items ?? []).map(item => source?.labels[item] ?? item).join(t('listSeparator')),
       from: shown(change.from), to: shown(change.to), name: change.name ?? '', source: source ? localized(t, source.title)
@@ -128,15 +145,16 @@ export function ConfigHistory({ blocks, versions, focus }: { blocks: string[]; v
   const [data, setData] = useState<HistoryView>()
   const [error, setError] = useState<string>()
   const revisions = JSON.stringify([Object.values(settings.blocks).map(block => block.revision), sources.map(source => source.revision)])
-  useEffect(() => { if (open) call('GET policy/history').then(setData, failure => setError(errorText(failure))) }, [open, call, revisions])
+  useEffect(() => { if (open) call('GET policy/history').then(setData, (failure: unknown) => { setError(errorText(failure)) }) }, [open, call, revisions])
   const listed = (block: string | undefined) => block ? blocks.some(item => item === block || (item.endsWith(':')
     && block.startsWith(item))) : blocks.includes('policy')
   const items = data?.items.filter(item => (versions && item.policyChanged) || listed(item.block)) ?? []
   // Match the oldest save that produced the focused Policy version (where that version originated).
   const target = focus ? items.filter(item => item.policyChanged && item.policyVersion.startsWith(focus)).at(-1) : undefined
-  const scroll = (element: HTMLLIElement | null) => { if (element
-    && !element.dataset.scrolled) { element.dataset.scrolled = '1'; element.scrollIntoView?.({ block: 'center' }) } }
-  return <DisclosureRow icon={<Icon name="history" />} title={t('configHistory')} open={open} onToggle={() => setOpen(!open)}>
+  const scroll = (element: HTMLLIElement | null) => { if (element && typeof element.scrollIntoView === 'function'
+    && !element.dataset.scrolled) { element.dataset.scrolled = '1'; element.scrollIntoView({ block: 'center' }) } }
+  const toggleHistory = useCallback(() => { setOpen(!open) }, [open])
+  return <DisclosureRow icon={<Icon name="history" />} title={t('configHistory')} open={open} onToggle={toggleHistory}>
     <div className="dt-disclosure-body">
       {error && <p className="dt-error">{error}</p>}
       {data && <>
@@ -184,40 +202,53 @@ function RowsField({ field, value, saved, onChange, labels, refreshLabels }: {
   })
   const label = localized(t, field.label), hint = localized(t, field.hint)
   const rows = Array.isArray(value) ? value as Row[] : []
-  const set = (index: number, row: Row) => onChange(rows.map((item, position) => position === index ? row : item))
+  const set = (index: number, row: Row) => { onChange(rows.map((item, position) => position === index ? row : item)) }
   const [key] = field.columns
+  const addRow = useCallback(() => {
+    const blank = Object.fromEntries(field.columns.map(column => [column.key, column.type === 'select' ? column.options[0]?.value ?? '' : '']))
+    setOpen(true)
+    onChange([...rows, blank])
+  }, [field.columns, rows, onChange])
+  const removeRow = useCallback((index: number) => {
+    onChange(rows.filter((_, position) => position !== index))
+  }, [rows, onChange])
+  const editCell = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    const { name, value, dataset } = event.currentTarget
+    const index = Number(dataset.row)
+    onChange(rows.map((row, position) => position === index ? { ...row, [name]: value } : row))
+  }, [rows, onChange])
+  const refreshNames = useCallback(() => { void refresh.run() }, [refresh])
   if (key === undefined) return null
   const savedKeys = new Set((Array.isArray(saved) ? saved as Row[] : []).map(row => row[key.key]))
   const choose = key.type === 'text' && key.choose && Object.keys(labels).length ? localized(t, key.choose) : ''
   // Exclude options already selected in another row.
   const choices = (id: string) => Object.entries(labels).filter(([option]) => option === id
     || !rows.some(other => other[key.key] === option)).sort(byName)
-  const blank = Object.fromEntries(field.columns.map(column => [column.key, column.type === 'select' ? column.options[0]?.value ?? '' : '']))
   // Summarize a row by its second column only when that column is free text (e.g., a display name), not a select option.
   const named = field.columns[1]?.type === 'text' ? field.columns[1] : undefined
   const rowName = (row: Row) => (named && row[named.key]) || labels[row[key.key] ?? ''] || row[key.key] || ''
   const cell = (row: Row, index: number, column: Column) => {
-    const id = row[key.key] ?? '', change = (next: string) => set(index, { ...row, [column.key]: next })
+    const id = row[key.key] ?? '', change = (next: string) => { set(index, { ...row, [column.key]: next }) }
     if (column === key && (savedKeys.has(id) || (!choose && labels[id]))) {
       return <span key={column.key} className={labels[id] ? 'dt-row-label' : 'dt-row-label dt-mono'} title={id}>{labels[id] ?? id}</span>
     }
     if (column === key && choose) {
       return <select key={column.key} className="dt-select" aria-label={choose} required value={id}
-        onChange={event => change(event.target.value)}>
+        onChange={(event) => { change(event.target.value) }}>
         <option value="" disabled>{choose}</option>
         {choices(id).map(([option, name]) => <option key={option} value={option}>{name}</option>)}
       </select>
     }
     if (column.type === 'select') {
       return <select key={column.key} className="dt-select" aria-label={localized(t, column.label)} value={row[column.key] ?? ''}
-        onChange={event => change(event.target.value)}>
+        onChange={(event) => { change(event.target.value) }}>
         {column.options.map(option => <option key={option.value} value={option.value}>{localized(t, option.label)}</option>)}
       </select>
     }
     return <Input key={column.key} className={column.optional ? undefined : 'dt-mono'} aria-label={localized(t, column.label)}
       placeholder={localized(t, column.label)}
       required={!column.optional} pattern={column.pattern} spellCheck={false} value={row[column.key] ?? ''}
-      onChange={event => change(event.target.value)} />
+      name={column.key} data-row={index} onChange={editCell} />
   }
   return <div className="dt-field">
     <div className="dt-subhead">
@@ -225,54 +256,59 @@ function RowsField({ field, value, saved, onChange, labels, refreshLabels }: {
       <span className="dt-subhead-actions">
         {key.type === 'text' && key.refresh && refreshLabels && <Button variant="ghost" size="sm" className={refresh.busy ? 'dt-btn-busy'
           : undefined} icon={<Icon name="refresh" />}
-        disabled={refresh.busy} aria-busy={refresh.busy} onClick={() => { void refresh.run() }}>{localized(t, key.refresh)}</Button>}
-        <Button variant="ghost" size="sm" icon={<Icon name="plus" />} onClick={() => { setOpen(true); onChange([...rows,
-          blank]) }}>{t('addRow')}</Button>
+        disabled={refresh.busy} aria-busy={refresh.busy} onClick={refreshNames}>{localized(t, key.refresh)}</Button>}
+        <Button variant="ghost" size="sm" icon={<Icon name="plus" />} onClick={addRow}>{t('addRow')}</Button>
       </span>
     </div>
     {rows.length > ROWS_SHOWN && <button type="button" className="dt-textlink dt-rows-summary" aria-expanded={open}
-      onClick={() => setOpen(!open)}>
+      onClick={() => { setOpen(!open) }}>
       {open ? t('collapse') : rows.map(rowName).join(t('listSeparator'))}
     </button>}
     {(rows.length <= ROWS_SHOWN || open) && <ul className="dt-rows"
       style={{ ['--dt-columns' as string]: field.columns.length }}>{rows.map((row, index) => <li key={index} className="dt-rows-item">
         {field.columns.map(column => cell(row, index, column))}
-        <Button variant="ghost" size="sm" icon={<Icon name="trash" />} aria-label={t('removeRow', { name: labels[row[key.key] ?? '']
+        <ItemButton variant="ghost" size="sm" icon={<Icon name="trash" />} aria-label={t('removeRow', { name: labels[row[key.key] ?? '']
         || row[key.key] || label })}
-        onClick={() => onChange(rows.filter((_, position) => position !== index))} />
+        item={index} onAction={removeRow} />
       </li>)}</ul>}
   </div>
 }
-export function SourceField({ field, value, saved, fact, onChange, labels, refreshLabels }: {
+export function SourceField({ field, value, saved, fact, onChange: changeField, labels, refreshLabels }: {
   field: FieldSpec
   value: unknown
   saved: unknown
   fact: Localized | string | undefined
-  onChange: (next: unknown) => void
+  onChange: (key: string, next: unknown) => void
   labels: Record<string, string>
   refreshLabels?: () => Promise<string[]>
 }) {
   const { t, navigate } = usePanel()
   const label = localized(t, field.label), hint = localized(t, field.hint)
+  const onChange = useCallback((next: unknown) => { changeField(field.key, next) }, [changeField, field.key])
+  const changeNumber = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    onChange(event.target.value === '' ? '' : Number(event.target.value))
+  }, [onChange])
+  const changeText = useCallback((event: ChangeEvent<HTMLInputElement>) => { onChange(event.target.value) }, [onChange])
+  const inputValue = typeof value === 'string' || typeof value === 'number' ? String(value) : ''
   switch (field.type) {
     case 'switch': return <SwitchRow label={label} hint={hint} checked={value === true} onChange={onChange} />
     case 'select': return <Field label={label} hint={hint}>
-      <SegmentedControl className="dt-segmented dt-field-segmented" label={label} value={String(value ?? field.options[0]?.value ?? '')}
+      <SegmentedControl className="dt-segmented dt-field-segmented" label={label} value={value == null ? field.options[0]?.value ?? '' : inputValue}
         options={field.options.map(option => ({ value: option.value, label: localized(t, option.label) }))} onChange={onChange} />
     </Field>
     case 'number': return <Field label={label} hint={hint}>
-      <Input type="number" min={field.min} max={field.max} required value={String(value ?? '')}
-        onChange={event => onChange(event.target.value === '' ? '' : Number(event.target.value))} />
+      <Input type="number" min={field.min} max={field.max} required value={inputValue}
+        onChange={changeNumber} />
     </Field>
     case 'text': return <Field label={label} hint={hint} note={localized(t, fact)}>
       {field.choose && Object.keys(labels).length
-        ? <select className="dt-select" value={String(value ?? '')} onChange={event => onChange(event.target.value)}>
+        ? <select className="dt-select" value={inputValue} onChange={(event) => { onChange(event.target.value) }}>
           <option value="">{localized(t, field.choose)}</option>
-          {value && !labels[String(value)] ? <option value={String(value)}>{String(value)}</option> : null}
+          {inputValue && !labels[inputValue] ? <option value={inputValue}>{inputValue}</option> : null}
           {Object.entries(labels).sort(byName).map(([option, name]) => <option key={option} value={option}>{name}</option>)}
         </select>
-        : <Input value={String(value ?? '')} readOnly={field.readonly} pattern={field.pattern} spellCheck={false}
-          onChange={event => onChange(event.target.value)} />}
+        : <Input value={inputValue} readOnly={field.readonly} pattern={field.pattern} spellCheck={false}
+          onChange={changeText} />}
     </Field>
     case 'fact': {
       const { settings } = field
@@ -281,7 +317,7 @@ export function SourceField({ field, value, saved, fact, onChange, labels, refre
         <span className="dt-mono">{localized(t, fact) || t('empty')}</span>
         {settings && <small>
           <button type="button" className="dt-textlink"
-            onClick={() => navigate(settingsRoute(settings))}>{t(`openSettingsOf.${settings}`)}</button>
+            onClick={() => { navigate(settingsRoute(settings)) }}>{t(`openSettingsOf.${settings}`)}</button>
         </small>}
       </div>
     }

@@ -74,7 +74,7 @@ export function claimPull(ctx: SourceContext, ticketId: string, pr: Pull): strin
  * (which only the Executor's report changes).
  * @returns whether the PR has ended.
  */
-export async function observePull(ctx: SourceContext, pr: Pull): Promise<boolean> {
+export function observePull(ctx: SourceContext, pr: Pull): boolean {
   const ended = pr.state === 'closed' || !!pr.merged
   if (ended) closePull(ctx, pr)
   else {

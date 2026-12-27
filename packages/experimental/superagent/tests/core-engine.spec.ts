@@ -1,3 +1,4 @@
+import { matching } from './fixtures/matching.ts'
 import { requireValue } from '../src/core/errors.ts'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -49,24 +50,24 @@ function harness(policyOverrides: Partial<Policy> = {}, { emit, prepareTicket }:
   const outbox: OutboundMessage[] = []
   const withdrawn: string[] = []
   const requests: Candidate[] = []
-  const assessor: Assessor = {
-    request: vi.fn((candidate) => {
+  const assessor = {
+    request: vi.fn<Assessor['request']>((candidate) => {
       requests.push(candidate)
     }),
-    release: vi.fn(),
+    release: vi.fn<NonNullable<Assessor['release']>>(),
   }
   const launches: [Ticket, Assignment][] = []
   const deliveries = new Set<string>()
   /** Inputs the Executor handed to a running assignment, as [ticket id, input id]. */
   const delivered: [string, string][] = []
-  const executor: Executor = {
-    start: vi.fn((ticket, assignment) => {
+  const executor = {
+    start: vi.fn<Executor['start']>((ticket, assignment) => {
       launches.push([ticket, assignment])
     }),
-    deliver: vi.fn((ticket) => {
+    deliver: vi.fn<Executor['deliver']>((ticket) => {
       deliveries.add(ticket.id)
     }),
-    stop: vi.fn(),
+    stop: vi.fn<Executor['stop']>(),
   }
   let version = 'v1',
     paused = false
@@ -140,13 +141,13 @@ function harness(policyOverrides: Partial<Policy> = {}, { emit, prepareTicket }:
     settle()
   }
   /** Simulate the worker's Session taking the delivered Trigger Inputs it has not yet read into a step. */
-  const read = (ticketId: string) =>
+  const read = (ticketId: string) => {
     engine.inputsRead(
       ticketId,
       requireValue(repo.tickets
         .get(ticketId))
         .inputs.flatMap(input => (input.kind === 'trigger' && input.readAt === null ? [input.id] : [])),
-    )
+    ) }
   const decide = (candidate: Candidate, outcome: Outcome) =>
     engine.decide(requireValue(candidate.triggers[0]).id, { ...outcome, evalId: candidate.evalId })
   return {
@@ -217,7 +218,7 @@ describe('eval', () => {
     h.pump()
     expect(h.assessor.request).not.toHaveBeenCalled()
     expect(h.repo.decisions.byThread('chat:t1')).toEqual([
-      expect.objectContaining({ kind: 'ignore', triggerIds: ['1'] }),
+      matching.objectContaining({ kind: 'ignore', triggerIds: ['1'] }),
     ])
     expect(h.repo.triggers.disposition('1')?.decisionId).toBeDefined()
   })
@@ -260,7 +261,7 @@ describe('eval', () => {
     })
     expect(ticket).not.toHaveProperty('ended')
     expect(ticket.assignments).toEqual([
-      expect.objectContaining({ state: 'running', startedAt: expect.any(String) }),
+      matching.objectContaining({ state: 'running', startedAt: matching.any(String) }),
     ])
     expect(h.repo.threads.get('chat:t1')?.subscriptions).toEqual([ticket.id])
     expect(h.outbox).toEqual([
@@ -333,7 +334,8 @@ describe('eval', () => {
       ['2', 'B'],
     ] as const)
       h.engine.receive(trigger(id, { threads: [{ source: 'chat', id: thread }] }))
-    expect(h.engine.evaluateDue()).toBeUndefined()
+    h.engine.evaluateDue()
+    expect(h.requests).toHaveLength(2)
     h.engine.evaluateDue()
     expect(h.requests.map(candidate => candidate.thread.key)).toEqual(['chat:A', 'chat:B'])
   })
@@ -367,7 +369,7 @@ describe('eval', () => {
     h.tick(61)
     h.pump()
     expect(h.repo.decisions.byThread('chat:t1')).toEqual([
-      expect.objectContaining({ kind: 'unavailable', reason: [{ code: 'timeout' }] }),
+      matching.objectContaining({ kind: 'unavailable', reason: [{ code: 'timeout' }] }),
     ])
     expect(h.repo.threads.get('chat:t1')).toMatchObject({ pending: [] })
     expect(h.repo.threads.get('chat:t1')).not.toHaveProperty('evaluating')
@@ -382,10 +384,10 @@ describe('subscription fan-out', () => {
     h.engine.receive(trigger('2', { actor: guest }))
     h.pump()
     const ticket = requireValue(h.repo.tickets.get(requireValue(decision.ticketId)))
-    expect(ticket.inputs).toEqual([expect.objectContaining({ kind: 'trigger', triggerId: '2' })])
+    expect(ticket.inputs).toEqual([matching.objectContaining({ kind: 'trigger', triggerId: '2' })])
     expect(ticket.undelivered).toEqual([])
     expect(h.delivered).toEqual([[ticket.id, requireValue(ticket.inputs[0]).id]])
-    expect(h.repo.triggers.disposition('2')).toEqual({ fanout: [ticket.id], at: expect.any(String) })
+    expect(h.repo.triggers.disposition('2')).toEqual({ fanout: [ticket.id], at: matching.any(String) })
     // No Eval, so no Decision and no timeout, and the Thread's queue stays free for a new request.
     expect([
       h.requests.length,
@@ -424,7 +426,7 @@ describe('subscription fan-out', () => {
     h.engine.receive(trigger('2', { human: false }))
     h.pump()
     // The Executor reads its threads again when it resumes, so bots and CI neither wake nor queue on an ended ticket.
-    expect(h.repo.tickets.get(requireValue(decision.ticketId))).toMatchObject({ ended: expect.anything(), undelivered: [] })
+    expect(h.repo.tickets.get(requireValue(decision.ticketId))).toMatchObject({ ended: matching.anything(), undelivered: [] })
     expect(h.executor.start).toHaveBeenCalledOnce()
   })
   it('resumes once however often it pumps, with the resume note ahead of the message, and drops what waited when the policy no longer holds the mandate', async () => {
@@ -434,7 +436,7 @@ describe('subscription fan-out', () => {
     h.setVersion('revoked')
     h.engine.receive(trigger('2', { actor: guest }))
     h.pump()
-    expect(h.repo.tickets.get(requireValue(decision.ticketId))).toMatchObject({ ended: expect.anything(), undelivered: [] })
+    expect(h.repo.tickets.get(requireValue(decision.ticketId))).toMatchObject({ ended: matching.anything(), undelivered: [] })
     h.setVersion('v1')
     h.pump()
     expect(requireValue(h.repo.tickets.get(requireValue(decision.ticketId))).ended).toBeDefined()
@@ -465,7 +467,7 @@ describe('subscription fan-out', () => {
     h.engine.receive(trigger('3'))
     h.engine.stopTicket(ticketId)
     h.engine.deliveryFailed(ticketId, assignment, 'late')
-    expect(h.repo.tickets.get(ticketId)).toMatchObject({ ended: expect.anything(), undelivered: [] })
+    expect(h.repo.tickets.get(ticketId)).toMatchObject({ ended: matching.anything(), undelivered: [] })
     expect(h.repo.tickets.get(ticketId)).not.toHaveProperty('delivery')
   })
   it('unsubscribing a thread stops fan-out until a new decision subscribes it', async () => {
@@ -491,10 +493,10 @@ describe('subscription fan-out', () => {
     expect(events.filter(event => event.type === 'thread.unsubscribed').map(event => event.data)).toEqual([
       { threadKey: 'chat:t2', ticketId: first, by: 'executor', reason: 'about another fix' },
     ])
-    expect(() => h.engine.markUnrelated(first, 'chat:t2', 'again')).toThrow(new UserError('notFollowing'))
-    expect(() => h.engine.markUnrelated(first, 'chat:t1', 'its own')).toThrow(new UserError('sourceThread'))
+    expect(() => { h.engine.markUnrelated(first, 'chat:t2', 'again') }).toThrow(new UserError('notFollowing'))
+    expect(() => { h.engine.markUnrelated(first, 'chat:t1', 'its own') }).toThrow(new UserError('sourceThread'))
     h.engine.bindThread(first, { source: 'gh', id: 'pr-9' }, true)
-    expect(() => h.engine.markUnrelated(first, 'gh:pr-9', 'its PR')).toThrow(new UserError('followedThread'))
+    expect(() => { h.engine.markUnrelated(first, 'gh:pr-9', 'its PR') }).toThrow(new UserError('followedThread'))
   })
 })
 describe('resume and stop', () => {
@@ -537,7 +539,7 @@ describe('resume and stop', () => {
     h.repo.tickets.save({ ...stored, inputs: [...stored.inputs, input], undelivered: ['waiting'] })
     h.pump()
     expect(h.repo.tickets.get(ticketId)).toMatchObject({
-      inputs: expect.arrayContaining([expect.objectContaining({ kind: 'resumed' })]),
+      inputs: matching.arrayContaining([matching.objectContaining({ kind: 'resumed' })]),
     })
     expect(h.repo.tickets.get(ticketId)).not.toHaveProperty('ended')
   })
@@ -547,7 +549,7 @@ describe('resume and stop', () => {
     h.engine.receive(trigger('2', { actor: guest, threads: [{ source: 'chat', id: 'elsewhere' }] }))
     const subject = h.engine.attach(ticketId, '2')
     expect(subject).toMatchObject({
-      assignments: [expect.anything(), expect.objectContaining({ state: 'pending' })],
+      assignments: [matching.anything(), matching.objectContaining({ state: 'pending' })],
     })
     expect(subject).not.toHaveProperty('ended')
   })
@@ -557,7 +559,7 @@ describe('resume and stop', () => {
     expect(h.executor.stop).toHaveBeenCalledOnce()
     h.engine.receive(trigger('2'))
     h.pump()
-    expect(h.repo.tickets.get(ticketId)).toMatchObject({ ended: expect.objectContaining({ by: 'human' }) })
+    expect(h.repo.tickets.get(ticketId)).toMatchObject({ ended: matching.objectContaining({ by: 'human' }) })
     expect(h.executor.start).toHaveBeenCalledOnce()
   })
   it('keeps a ticket ended when its mandate no longer passes the current policy', async () => {
@@ -585,7 +587,7 @@ describe('resume and stop', () => {
       h.engine.decide('3', { kind: 'stop', ticketId: requireValue(decision.ticketId), reason: 'human said stop' }).kind,
     ).toBe('stop')
     expect(h.repo.tickets.get(requireValue(decision.ticketId))).toMatchObject({
-      ended: expect.objectContaining({ by: 'human' }),
+      ended: matching.objectContaining({ by: 'human' }),
     })
     expect(h.executor.stop).toHaveBeenCalledOnce()
   })
@@ -647,7 +649,7 @@ describe('hand-back', () => {
     h.pump()
     expect(h.requests.at(-1)).toMatchObject({ strength: 'explicit', triggers: [{ id: '2' }] })
     expect(requireValue(h.repo.triggers.disposition('2')).handbacks).toEqual([
-      { ticketId, reason: 'A new request', at: expect.any(String) },
+      { ticketId, reason: 'A new request', at: matching.any(String) },
     ])
     h.decide(requireValue(h.requests.at(-1)), { kind: 'ignore', reason: 'chat' })
     expect(() => h.engine.handback(ticketId, '2', 'Again')).toThrow(new UserError('handedBack'))
@@ -674,7 +676,7 @@ describe('hand-back', () => {
     expect([requireValue(h.repo.threads.get('chat:t1')).pending, requireValue(h.repo.threads.get('chat:issue')).pending]).toEqual([[], []])
     // The hand-back is recorded all the same, so the main Session does not attach the message back.
     expect(requireValue(h.repo.triggers.disposition('4')).handbacks).toEqual([
-      { ticketId, reason: 'Not this ticket', at: expect.any(String) },
+      { ticketId, reason: 'Not this ticket', at: matching.any(String) },
     ])
     expect(() => h.engine.attach(ticketId, '4')).toThrow(new UserError('handedBackHere'))
   })
@@ -987,7 +989,7 @@ describe('follow-up owners', () => {
     h.engine.markUnrelated(ticketId, 'chat:x', 'about something else')
     expect(requireValue(h.repo.threads.get('chat:x')).pending).toEqual(['2', '3'])
     expect(requireValue(h.repo.triggers.disposition('3')).handbacks).toEqual([
-      { ticketId, reason: 'about something else', at: expect.any(String) },
+      { ticketId, reason: 'about something else', at: matching.any(String) },
     ])
     h.pump()
     expect(requireValue(h.requests.at(-1)).triggers.map(item => item.id)).toEqual(['2', '3'])
@@ -1050,30 +1052,30 @@ describe('interrupted assignments', () => {
     const waiting = requireValue(accepted(h, '2', 't2').ticketId)
     h.engine.report(waiting, { state: 'waiting', summary: 'done for now' })
     h.engine.receive(trigger('3', { threads: [{ source: 'chat', id: 't2' }] }))
-    vi.mocked(h.executor.start).mockClear()
-    vi.mocked(h.executor.deliver).mockClear()
+    h.executor.start.mockClear()
+    h.executor.deliver.mockClear()
     // The Executor reports each Assignment that was running; a fact about one that no longer runs is dropped.
     for (const id of [interrupted, waiting])
       h.engine.assignmentInterrupted(id, requireValue(runningAssignment(requireValue(h.repo.tickets.get(id)))).id)
     h.engine.assignmentInterrupted(interrupted, first.id)
     const ticket = requireValue(h.repo.tickets.get(interrupted))
     expect(ticket.assignments).toEqual([
-      expect.objectContaining({ id: first.id, state: 'ended', endedReason: 'hostRestarted' }),
-      expect.objectContaining({ state: 'pending' }),
+      matching.objectContaining({ id: first.id, state: 'ended', endedReason: 'hostRestarted' }),
+      matching.objectContaining({ state: 'pending' }),
     ])
     expect(ticket.inputs).toEqual([
-      expect.objectContaining({ kind: 'text', text: expect.stringContaining('The host restarted') }),
+      matching.objectContaining({ kind: 'text', text: matching.stringContaining('The host restarted') }),
     ])
     expect(ticket.undelivered).toEqual([requireValue(ticket.inputs[0]).id])
     expect(h.executor.start).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ id: interrupted }),
+      matching.objectContaining({ id: interrupted }),
       ticket.assignments[1],
     )
     // A worker that waits keeps its Session and gets what waits for it.
     expect(requireValue(h.repo.tickets.get(waiting)).assignments).toHaveLength(1)
     expect(h.executor.deliver).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ id: waiting }),
-      expect.objectContaining({ state: 'running' }),
+      matching.objectContaining({ id: waiting }),
+      matching.objectContaining({ state: 'running' }),
     )
   })
   it("starts again a worker that reported but then got a person's message, which it was working on", () => {
@@ -1129,17 +1131,17 @@ describe('policy change', () => {
     h.setVersion('v2')
     h.engine.policyChanged('v1', 'v2', new Map([[requireValue(decision.ticketId), effect]]))
     expect(requireValue(h.repo.tickets.get(requireValue(decision.ticketId))).inputs).toEqual([
-      expect.objectContaining({ kind: 'policy-changed', from: 'v1', to: 'v2', effect }),
+      matching.objectContaining({ kind: 'policy-changed', from: 'v1', to: 'v2', effect }),
     ])
     expect(requireValue(h.repo.tickets.get(other)).inputs.filter(input => input.kind === 'policy-changed')).toEqual([])
     expect(h.repo.decisions.byThread('chat:t2')).toEqual([
-      expect.objectContaining({ kind: 'unavailable', reason: [{ code: 'policyChanged' }] }),
+      matching.objectContaining({ kind: 'unavailable', reason: [{ code: 'policyChanged' }] }),
     ])
     expect(h.repo.threads.get('chat:t2')?.pending).toEqual(['2'])
     h.pump()
     expect(h.requests.at(-1)).toMatchObject({
       policyVersion: 'v2',
-      triggers: [expect.objectContaining({ id: '2' })],
+      triggers: [matching.objectContaining({ id: '2' })],
     })
     const told = requireValue(requireValue(h.repo.tickets.get(requireValue(decision.ticketId))).inputs.find(input => input.kind === 'policy-changed'))
     expect(h.delivered).toEqual([[decision.ticketId, told.id]])
@@ -1153,6 +1155,15 @@ describe('policy change', () => {
 })
 
 describe('worker reports', () => {
+  it('withdraws an outstanding question exactly once on manual stop', () => {
+    const fixture = harness()
+    const ticketId = requireValue(accepted(fixture).ticketId)
+    const report = fixture.engine.report(ticketId, { state: 'progress', summary: 'Need input', question: 'Which color?', askedBy: '1' })
+    fixture.engine.stopTicket(ticketId)
+    fixture.engine.stopTicket(ticketId)
+    expect(fixture.withdrawn).toEqual([key('attention-reply', requireValue(report.attention).id)])
+  })
+
   it('asks, keeps, replaces and clears the question for a person, and says which question a report replaced', () => {
     const h = harness()
     const ticketId = requireValue(accepted(h).ticketId)
@@ -1207,7 +1218,7 @@ describe('worker reports', () => {
         { thread: 'gh:pr-9', own: false },
         { thread: 'gh:pr-10', own: true },
       ],
-      assignments: [expect.objectContaining({ report: expect.objectContaining({ state: 'ready' }) })],
+      assignments: [matching.objectContaining({ report: matching.objectContaining({ state: 'ready' }) })],
     })
     expect(outcome('ready', true)).not.toHaveProperty('ended')
     expect(outcome('ready', true)).not.toHaveProperty('attention')
@@ -1267,8 +1278,8 @@ describe('attach', () => {
     const attached = h.engine.attach(ticketId, '2', 'The guest asks for the same fix')
     h.settle()
     expect(attached.inputs).toEqual([
-      expect.objectContaining({ triggerId: '2' }),
-      expect.objectContaining({ triggerId: '2', note: 'The guest asks for the same fix' }),
+      matching.objectContaining({ triggerId: '2' }),
+      matching.objectContaining({ triggerId: '2', note: 'The guest asks for the same fix' }),
     ])
     expect(h.delivered.map(([, input]) => input)).toEqual(attached.inputs.map(input => input.id))
     expect(h.engine.candidate('2')).toBeUndefined()
@@ -1304,7 +1315,7 @@ describe('attach', () => {
     h.engine.attach(ticketId, '3')
     h.pump()
     expect(h.repo.decisions.byThread('chat:x')).toEqual([
-      expect.objectContaining({
+      matching.objectContaining({
         kind: 'unavailable',
         triggerIds: ['2', '3'],
         reason: [{ code: 'routed', triggerId: '3', values: { ticket: ticketId } }],
@@ -1440,7 +1451,7 @@ describe('automatic input', () => {
     h.settle()
     expect(h.repo.tickets.get(ticketId)).toMatchObject({
       undelivered: [],
-      inputs: [expect.objectContaining({ triggerId: '2' }), expect.objectContaining({ triggerId: '3' })],
+      inputs: [matching.objectContaining({ triggerId: '2' }), matching.objectContaining({ triggerId: '3' })],
     })
     expect(h.delivered).toEqual([])
     h.tick(1)
@@ -1487,15 +1498,15 @@ describe('automatic input', () => {
       reason: 'requested',
     }).ticketId)
     h.engine.report(ticketId, { state: 'failed', summary: 'The prepare command failed' })
-    vi.mocked(h.executor.start).mockClear()
+    h.executor.start.mockClear()
     h.setVersion('v2')
     h.engine.policyChanged('v1', 'v2')
     expect(h.executor.start).not.toHaveBeenCalled()
     h.tick(1)
     h.engine.receive(trigger('2', { actor: guest }))
     expect(h.executor.start).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ id: ticketId }),
-      expect.objectContaining({ state: 'pending' }),
+      matching.objectContaining({ id: ticketId }),
+      matching.objectContaining({ state: 'pending' }),
     )
   })
 })
@@ -1657,17 +1668,17 @@ describe('ticket commands', () => {
     h.engine.report(ticketId, { state: 'waiting', summary: 'idle' })
     expect(h.engine.requestStatus(ticketId)).toBe(true)
     expect(requireValue(h.repo.tickets.get(ticketId)).inputs).toEqual([
-      expect.objectContaining({ kind: 'text', text: expect.stringContaining('status-only') }),
+      matching.objectContaining({ kind: 'text', text: matching.stringContaining('status-only') }),
     ])
     h.engine.report(ticketId, { state: 'failed', summary: 'broke' })
     const retried = h.engine.retryTicket(ticketId)
     expect(retried.assignments).toEqual([
-      expect.objectContaining({ state: 'ended', endedReason: 'retried' }),
-      expect.objectContaining({ state: 'pending' }),
+      matching.objectContaining({ state: 'ended', endedReason: 'retried' }),
+      matching.objectContaining({ state: 'pending' }),
     ])
     expect(h.executor.stop).toHaveBeenCalledOnce()
     expect(h.executor.start).toHaveBeenLastCalledWith(
-      expect.objectContaining({ id: ticketId }),
+      matching.objectContaining({ id: ticketId }),
       retried.assignments[1],
     )
   })
@@ -1736,7 +1747,7 @@ describe('Evals across Policy versions, revoked Mandates and mixed batches', () 
     h.pump()
     expect(h.requests.at(-1)).toMatchObject({
       policyVersion: 'v2',
-      triggers: [expect.objectContaining({ id: '1' })],
+      triggers: [matching.objectContaining({ id: '1' })],
     })
   })
   it("queues a person's message for Eval when the only ticket it reached cannot resume under the Policy now, and says it reached none", () => {
@@ -1747,7 +1758,7 @@ describe('Evals across Policy versions, revoked Mandates and mixed batches', () 
     h.setVersion('revoked')
     h.tick(5)
     h.engine.receive(trigger('2'))
-    expect(h.repo.tickets.get(ticketId)).toMatchObject({ undelivered: [], ended: expect.anything() })
+    expect(h.repo.tickets.get(ticketId)).toMatchObject({ undelivered: [], ended: matching.anything() })
     expect(requireValue(h.repo.threads.get('chat:t1')).pending).toEqual(['2'])
     expect(followupOwners(trigger('2'), h.repo)).toEqual([])
   })
@@ -1764,7 +1775,7 @@ describe('Evals across Policy versions, revoked Mandates and mixed batches', () 
     h.setVersion('revoked')
     h.setPaused(false)
     h.engine.evaluateDue()
-    expect(h.repo.tickets.get(ticketId)).toMatchObject({ undelivered: [], ended: expect.anything() })
+    expect(h.repo.tickets.get(ticketId)).toMatchObject({ undelivered: [], ended: matching.anything() })
     expect(requireValue(h.repo.threads.get('chat:t1')).pending.includes('2') || h.engine.candidate('2') !== undefined).toBe(true)
   })
   it("takes a new ticket's origin and acknowledgement from the admissible Trigger that gave its batch its strength", () => {
@@ -1788,7 +1799,7 @@ describe('Evals across Policy versions, revoked Mandates and mixed batches', () 
       acknowledgement: 'ok',
     })
     expect(requireValue(h.repo.tickets.get(requireValue(decision.ticketId))).origin).toEqual({ triggerId: '1', triggerIds: ['1', '2'] })
-    expect(h.outbox).toEqual([expect.objectContaining({ id: key('ack', '1'), channel: trigger('1').channel })])
+    expect(h.outbox).toEqual([matching.objectContaining({ id: key('ack', '1'), channel: trigger('1').channel })])
   })
 })
 describe('gaps', () => {
@@ -1965,7 +1976,7 @@ describe('final review', () => {
     h.engine.receive(trigger('1', { human: false }))
     h.repo.threads.save({ ...requireValue(h.repo.threads.get('chat:t1')), expired: 1 })
     h.pump()
-    expect(h.repo.decisions.byThread('chat:t1')).toEqual([expect.objectContaining({ kind: 'ignore' })])
+    expect(h.repo.decisions.byThread('chat:t1')).toEqual([matching.objectContaining({ kind: 'ignore' })])
     expect(h.repo.threads.get('chat:t1')).not.toHaveProperty('expired')
   })
 })
@@ -2045,8 +2056,8 @@ describe('model-surface review', () => {
   })
 })
 describe('follow-up review: turn ends', () => {
-  const merge = (h: ReturnType<typeof harness>) =>
-    h.engine.threadClosed({ source: 'gh', id: 'pr-9' }, 'merged', '2026-09-23T00:00:01Z')
+  const merge = (h: ReturnType<typeof harness>) => {
+    h.engine.threadClosed({ source: 'gh', id: 'pr-9' }, 'merged', '2026-09-23T00:00:01Z') }
   it('lets a merge send to Eval only the messages its worker had no turn to read after its ready report', () => {
     const h = harness()
     const ticketId = requireValue(accepted(h).ticketId)

@@ -19,7 +19,7 @@ const request: AnalysisRequest = {
   sessions: [{ source: 'dsh', id: 'native' }, { source: 'codex', id: 'external' }],
 }
 
-function fixture(answer: unknown) {
+function fixture(answer: unknown, transcript?: Transcript) {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-session-analysis-'))
   const file = join(directory, 'db.sqlite')
   const store = new Store(file)
@@ -30,7 +30,8 @@ function fixture(answer: unknown) {
   })
   const read = (source: AnalysisSource): HistorySource => ({
     list: async () => ({ sessions: [], hasMore: false }),
-    read: async (id): Promise<Transcript> => ({
+    session: async id => ({ source, id, title: `${source} work`, project: '/private/fictional-project', updatedAt: 1 }),
+    read: async (id): Promise<Transcript> => transcript ?? ({
       session: { source, id, title: `${source} work`, project: '/private/fictional-project', updatedAt: 1 },
       entries: [
         { anchor: '1', kind: 'user', text: 'Verify the fixture checker' },
@@ -52,6 +53,27 @@ function fixture(answer: unknown) {
   }, { prepareCall }, store, signal.signal)
   return { analysis, prepareCall, stream, store, signal }
 }
+
+it('keeps the outcome, discloses omissions and continues through the original Unicode message by anchor', async () => {
+  const session = { source: 'dsh' as const, id: 'test', title: 'Verify', updatedAt: 1 }
+  const text = `${'a'.repeat(2999)}🔎${'b'.repeat(900)}verification failed`
+  const entries = Array.from({ length: 17 }, (_, index) => ({ kind: 'assistant' as const, text: index === 16 ? text : 'ok', anchor: `${index}` }))
+  const { analysis, signal } = fixture({}, { session, entries, partial: false })
+  const page = await analysis.page(session, signal.signal)
+  expect(page).toMatchObject({ before: '1', partial: true, sourcePartial: false })
+  expect(page.entries.at(-1)?.text).toMatch(/verification failed$/u)
+  expect(page.entries.at(-1)?.clipped).toBe(true)
+  expect((await analysis.page({ ...session, before: '1' }, signal.signal)).entries).toEqual([{ kind: 'assistant', anchor: '0', text: 'ok' }])
+  const first = await analysis.page({ ...session, message: { anchor: '16', offset: 0 } }, signal.signal)
+  expect(first.entries[0]).toMatchObject({ message: { anchor: '16', offset: 2999 } })
+  const last = await analysis.page({ ...session, message: { anchor: '16', offset: 2999 } }, signal.signal)
+  expect(first.entries[0]!.text + last.entries[0]!.text).toBe(text)
+  await expect(analysis.page({ ...session, before: 'missing' }, signal.signal)).rejects.toMatchObject({ reason: 'sessionUnavailable' })
+  const single = fixture({}, { session, entries: [{ kind: 'tool', anchor: 'result', text: 'x'.repeat(900) + ' test failed!' }], partial: false })
+  const outcome = await single.analysis.page(session, signal.signal)
+  expect(outcome.partial).toBe(true)
+  expect(outcome.entries[0]?.text).toContain('test failed!')
+})
 
 it('sends the approved evidence once, saves the request, and reopens exact citations', async () => {
   const result = { findings: [{ kind: 'failure', text: 'The fixture checker failed.', tentative: false, evidence: ['E2'] }], nextStep: null }

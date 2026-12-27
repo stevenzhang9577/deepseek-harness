@@ -1,6 +1,6 @@
 {
   "name": "dsh-academic-gallery",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "A local library of interactive paper tutorials for DeepSeek Harness",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
     "./cordis.patch.yml": "./cordis.patch.yml"
   },
   "engines": {
-    "dsh": "0.2.3-alpha.3"
+    "dsh": "0.2.3-alpha.3 || ^0.3.0-rc.1"
   },
   "dsh": {
     "bundle": {

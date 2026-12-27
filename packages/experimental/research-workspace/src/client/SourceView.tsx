@@ -1,5 +1,5 @@
 /** Read an exact PDF revision or its selectable, page-scoped text. */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ContentVersionId, EvidenceRef, PaperContent, PaperId, PaperPage } from '../types.ts'
 import { evidenceRanges } from './citation.ts'
@@ -95,11 +95,12 @@ function PdfRevision({ paperId, versionId, readPdf, loadPdfRenderer, page, title
       void session?.dispose()
     }
   }, [paperId, versionId, readPdf, loadPdfRenderer, attempt])
-  if (pdf.phase === 'loading') return <PdfLoading t={t} />
-  if (pdf.phase === 'failed') return <PdfError failure={pdf.failure} t={t} onRetry={() => {
+  const retryRevision = useCallback(() => {
     setPdf({ phase: 'loading' })
     setAttempt(value => value + 1)
-  }} />
+  }, [])
+  if (pdf.phase === 'loading') return <PdfLoading t={t} />
+  if (pdf.phase === 'failed') return <PdfError failure={pdf.failure} t={t} onRetry={retryRevision} />
   return <PdfPage key={page} document={pdf.document} page={page} title={title} renderPage={pdf.renderPage} t={t} />
 }
 
@@ -124,13 +125,14 @@ function PdfPage({ document, page, title, renderPage, t }: {
     }).catch(() => { if (!signal.aborted) setFailed(true) })
     return () => { cancellation.abort() }
   }, [document, page, renderPage, attempt])
+  const retryPage = useCallback(() => {
+    setFailed(false)
+    setAttempt(value => value + 1)
+  }, [])
   return <>
     <canvas ref={canvas} className={css.pdfPage} hidden={width === undefined}
       style={{ width }} role="img" aria-label={t('reader.pdfPage', { title, page })} />
-    {failed ? <PdfError failure="failure.pdfPreview" t={t} onRetry={() => {
-      setFailed(false)
-      setAttempt(value => value + 1)
-    }} /> : width === undefined && <PdfLoading t={t} />}
+    {failed ? <PdfError failure="failure.pdfPreview" t={t} onRetry={retryPage} /> : width === undefined && <PdfLoading t={t} />}
   </>
 }
 
@@ -153,11 +155,13 @@ export function PageControls({ content, page, onPage, t }: {
   t: ResearchT
 }): ReactNode {
   const last = content.pageCount ?? content.pages.at(-1)?.page ?? 1
+  const previousPage = useCallback(() => { onPage(page - 1) }, [onPage, page])
+  const nextPage = useCallback(() => { onPage(page + 1) }, [onPage, page])
   return <div className={css.pageControls}>
     <Button size="sm" icon={<IconChevronLeftOutlineRegular size={16} />} disabled={page <= 1}
-      aria-label={t('reader.previousPage')} onClick={() => { onPage(page - 1) }} />
+      aria-label={t('reader.previousPage')} onClick={previousPage} />
     <span>{t('reader.page', { page })} / {last}</span>
     <Button size="sm" icon={<IconChevronRightOutlineRegular size={16} />} disabled={page >= last}
-      aria-label={t('reader.nextPage')} onClick={() => { onPage(page + 1) }} />
+      aria-label={t('reader.nextPage')} onClick={nextPage} />
   </div>
 }

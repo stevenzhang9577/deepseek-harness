@@ -1,5 +1,6 @@
 /** Metadata and committed turns from the installed Codex App Server over stdio. */
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+import type { JsonRpcLineTransport } from '@deepseek-ai/dsh-sdk-protocol'
 import { z } from 'zod'
 import type { AnalysisSession, TranscriptEntry } from './contracts.ts'
 import { LocalAnalysisError } from './errors.ts'
@@ -29,6 +30,20 @@ function sessionOf(thread: z.infer<typeof threadSchema>): AnalysisSession {
     ...(thread.cwd ? { project: thread.cwd } : {}) }
 }
 
+async function* threadPages(peer: JsonRpcLineTransport, archived: boolean, signal: AbortSignal) {
+  const cursors = new Set<string>()
+  let cursor: string | undefined
+  do {
+    const page = pageSchema(threadSchema).parse(await peer.request('thread/list', {
+      archived, limit: CATALOG_LIMIT, sortKey: 'updated_at', modelProviders: [], useStateDbOnly: true, ...(cursor && { cursor }),
+    }, signal))
+    yield page
+    cursor = page.nextCursor ?? undefined
+    if (cursor && cursors.has(cursor)) throw new LocalAnalysisError('sourceUnavailable')
+    if (cursor) cursors.add(cursor)
+  } while (cursor)
+}
+
 /**
  * Read the interactive Codex directory, including archived conversations and observable live state.
  * @param runtime - Local subprocess owner.
@@ -42,22 +57,14 @@ export function boardCodexSessions(runtime: SubprocessRuntime, configured: strin
   return withCodex(runtime, configured, signal, async (peer) => {
     const rows = new Map<string, BoardSession>()
     for (const archived of [false, true]) {
-      const cursors = new Set<string>()
-      let cursor: string | undefined
-      do {
-        const page = pageSchema(threadSchema).parse(await peer.request('thread/list', {
-          archived, limit: CATALOG_LIMIT, sortKey: 'updated_at', modelProviders: [], useStateDbOnly: true, ...(cursor && { cursor }),
-        }, signal))
+      for await (const page of threadPages(peer, archived, signal)) {
         for (const thread of page.data) {
           if (thread.parentThreadId || rows.has(thread.id)) continue
           const waiting = thread.status?.activeFlags?.some(flag => flag === 'waitingOnApproval' || flag === 'waitingOnUserInput')
           rows.set(thread.id, { ...sessionOf(thread), archived,
             state: thread.status?.type === 'active' ? waiting ? 'waiting' : 'running' : 'recent' })
         }
-        cursor = page.nextCursor ?? undefined
-        if (cursor && cursors.has(cursor)) throw new LocalAnalysisError('sourceUnavailable')
-        if (cursor) cursors.add(cursor)
-      } while (cursor)
+      }
     }
     return [...rows.values()]
   }, socket)
@@ -104,6 +111,13 @@ export function codexEntries(turns: readonly z.infer<typeof turnSchema>[]): Tran
   })
 }
 
+async function metadata(peer: JsonRpcLineTransport, id: string, signal: AbortSignal) {
+  const result = await peer.request('thread/read', { threadId: id, includeTurns: false }, signal)
+  const { thread } = z.object({ thread: threadSchema }).parse(result)
+  if (thread.id !== id) throw new LocalAnalysisError('sessionUnavailable')
+  return sessionOf(thread)
+}
+
 /**
  * Read Codex history using the installed CLI.
  * @param runtime - Host subprocess owner.
@@ -111,30 +125,40 @@ export function codexEntries(turns: readonly z.infer<typeof turnSchema>[]): Tran
  * @param socket - Shared Codex server that owns this profile's workbench catalog, when configured.
  * @returns local history readers.
  */
-export function codexSource(runtime: SubprocessRuntime, configured: string | undefined, socket?: string): HistorySource {
+export function codexSource(runtime: Pick<SubprocessRuntime, 'spawn'>, configured: string | undefined, socket?: string): HistorySource {
   return {
-    list: signal => withCodex(runtime, configured, signal, async (peer) => {
-      const pages = await Promise.all([false, true].map(async archived => pageSchema(threadSchema).parse(
-        await peer.request('thread/list', { limit: CATALOG_LIMIT, archived, sortKey: 'updated_at',
-          modelProviders: [], useStateDbOnly: true }, signal))))
-      const sessions = pages.flatMap(page => page.data.map(sessionOf)).sort((left, right) => right.updatedAt - left.updatedAt)
-      return { sessions, hasMore: pages.some(page => !!page.nextCursor) }
+    list: (signal, _pinned, all) => withCodex(runtime, configured, signal, async (peer) => {
+      const sessions = new Map<string, AnalysisSession>()
+      let hasMore = false
+      for (const archived of [false, true]) {
+        for await (const page of threadPages(peer, archived, signal)) {
+          for (const thread of page.data) sessions.set(thread.id, sessionOf(thread))
+          if (!all) {
+            hasMore ||= !!page.nextCursor
+            break
+          }
+        }
+      }
+      return { sessions: [...sessions.values()].sort((left, right) => right.updatedAt - left.updatedAt), hasMore }
     }, socket),
+    async session(id, signal) {
+      if (!z.uuid().safeParse(id).success) throw new LocalAnalysisError('sessionUnavailable')
+      return withCodex(runtime, configured, signal, peer => metadata(peer, id, signal), socket)
+    },
     async read(id, signal) {
       if (!z.uuid().safeParse(id).success) throw new LocalAnalysisError('sessionUnavailable')
       return withCodex(runtime, configured, signal, async (peer) => {
-        const [metadata, history] = await Promise.all([
-          peer.request('thread/read', { threadId: id, includeTurns: false }, signal),
+        const [session, history] = await Promise.all([
+          metadata(peer, id, signal),
           peer.request('thread/turns/list', { threadId: id, limit: TURN_LIMIT, sortDirection: 'desc', itemsView: 'full' }, signal),
         ])
-        const thread = z.object({ thread: threadSchema }).parse(metadata).thread
         const { data, nextCursor } = pageSchema(turnSchema).parse(history)
         const first = nextCursor ? pageSchema(turnSchema).parse(await peer.request('thread/turns/list', {
           threadId: id, limit: 2, sortDirection: 'asc', itemsView: 'full',
         }, signal)).data : []
         const newest = [...data].reverse()
         const combined = [...first.filter(turn => !newest.some(found => found.id === turn.id)), ...newest]
-        return { session: sessionOf(thread), entries: codexEntries(combined), partial: !!nextCursor }
+        return { session, entries: codexEntries(combined), partial: !!nextCursor }
       }, socket)
     },
   }

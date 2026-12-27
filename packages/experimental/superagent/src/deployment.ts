@@ -1,7 +1,8 @@
 /** Plugin configuration and startup verification for repository access and agent CLI identities. */
 import { LIMITS } from './limits.ts'
 import { accessSync, constants, statSync } from 'node:fs'
-import { delimiter, isAbsolute, join } from 'node:path'
+import { homedir } from 'node:os'
+import { delimiter, isAbsolute, join, resolve } from 'node:path'
 import type { Volatile } from '@deepseek-ai/cordis'
 import s from '@deepseek-ai/schemastery'
 import { z } from 'zod'
@@ -11,18 +12,22 @@ import { SetupError } from './setup.ts'
 
 const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 const absolute = (description: string) => s.string().pattern(/^\//).description(`${description} Absolute path.`)
-/**
- * Plugin configuration of the dsh-superagent entry. Volatile fields apply without a restart because dsh-superagent reads them on
- * each use; changing `stateDir` remounts the plugin.
- */
-export const Config = s.object({
+const deploymentFields = {
   stateDir: absolute(
     'Stores the database, locks, Git configuration, command shims, and default ticket directories. Defaults to the superagent directory inside the Desktop profile. Required for Web profiles.',
   ),
   enableFeishu: s.boolean().default(false).description('Enable the optional Feishu message source.'),
   analysisCodexCli: absolute('Optional Codex executable for local history and turns. Defaults to Codex on PATH or the macOS Homebrew path.'),
   localCodexSocket: absolute('Optional Unix socket of the owner’s shared Codex App Server for live turns.'),
+  localCodexProjectRoot: absolute('Parent folder for new managed projects. The Mac Desktop profile registers each folder in Codex before starting its threads.')
+    .default(join(homedir(), 'Projects', 'Superagent')).volatile(),
+  localCodexIdleMs: s.number().min(1000).max(86_400_000).step(1).default(300_000)
+    .description('Time without observed Codex activity before Superagent reviews a managed turn.').volatile(),
   localClaudeCli: absolute('Optional Claude Code executable for local turns. Defaults to Claude on PATH or the macOS Homebrew path.'),
+  localClaudeUseUserConnection: s.boolean().default(false)
+    .description('Use the Anthropic endpoint and credentials from the local Claude user settings for Superagent turns.').volatile(),
+  localClaudeModel: s.string().pattern(/^[A-Za-z0-9][^\s\p{Cc}]*$/u)
+    .description('Optional Claude Code model name or provider model ID for Superagent turns.').volatile(),
   localAgyCli: absolute('Optional Antigravity CLI executable supporting agy acp. Defaults to agy on PATH or in ~/.local/bin.'),
   workerPermissionMode: s
     .union(['workspace-write', 'legacy'])
@@ -58,14 +63,26 @@ export const Config = s.object({
     .default(15000)
     .description('Time limit of one context read during an assessment, in milliseconds.')
     .volatile(),
-})
-export type DeploymentConfig = ReturnType<typeof Config>
+}
+/** Volatile settings apply at each use. Changing the state directory remounts the plugin. */
+export const Config = s.object(deploymentFields)
+type Validated = ReturnType<typeof Config>
+type OptionalField = 'stateDir' | 'analysisCodexCli' | 'localCodexSocket' | 'localClaudeCli' | 'localAgyCli'
+/** The loader omits optional settings without a value and supplies configured defaults. */
+export type DeploymentConfig = Pick<Validated, Exclude<keyof typeof deploymentFields, OptionalField>>
+  & Partial<Pick<Validated, OptionalField>>
 export interface Machine {
   stateDir: string
   enableFeishu?: boolean
   analysisCodexCli?: string
   localCodexSocket?: string
+  /** Local macOS Desktop owner uses the app's registered projects for managed assignments. */
+  desktopCodexProjects?: true
+  localCodexProjectRoot: Volatile<string>
+  localCodexIdleMs: Volatile<number>
   localClaudeCli?: string
+  localClaudeUseUserConnection: Volatile<boolean>
+  localClaudeModel: Volatile<string | undefined>
   localAgyCli?: string
   workerPermissionMode?: 'workspace-write' | 'legacy'
   governedMergeReviewers?: readonly string[]
@@ -101,7 +118,11 @@ export function machineOf(config: DeploymentConfig, defaultStateDir?: string): M
     enableFeishu,
     analysisCodexCli,
     localCodexSocket,
+    localCodexProjectRoot,
+    localCodexIdleMs,
     localClaudeCli,
+    localClaudeUseUserConnection,
+    localClaudeModel,
     localAgyCli,
     workerPermissionMode,
     governedMergeReviewers,
@@ -110,12 +131,21 @@ export function machineOf(config: DeploymentConfig, defaultStateDir?: string): M
     admissionContextTimeoutMs,
   } = config
   if (!stateDir) throw new Error('Set stateDir in the dedicated Superagent Web profile.')
+  const desktopHome = join(homedir(), '.codex')
+  const desktopDaemon = join(desktopHome, 'app-server-control', 'app-server-control.sock')
+  const localDesktop = defaultStateDir && process.platform === 'darwin'
+    && (localCodexSocket === undefined || resolve(localCodexSocket) === desktopDaemon)
+    && (!process.env.CODEX_HOME || resolve(process.env.CODEX_HOME) === desktopHome)
   return {
     stateDir,
     enableFeishu,
     ...(analysisCodexCli === undefined ? {} : { analysisCodexCli }),
     ...(localCodexSocket === undefined ? {} : { localCodexSocket }),
+    ...(localDesktop && { desktopCodexProjects: true as const }),
+    localCodexProjectRoot, localCodexIdleMs,
     ...(localClaudeCli === undefined ? {} : { localClaudeCli }),
+    localClaudeUseUserConnection,
+    localClaudeModel,
     ...(localAgyCli === undefined ? {} : { localAgyCli }),
     workerPermissionMode,
     governedMergeReviewers,

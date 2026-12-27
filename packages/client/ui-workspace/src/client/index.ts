@@ -345,6 +345,26 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
       'workspace.markRead': IconMailReadOutlineRegular, 'workspace.markUnread': IconMailUnreadOutlineRegular,
     })) yield ctx.slots.register({ name: 'contextMenu.icon', key }, Icon)
   })
+  const formerDrafts = (workspaceId: WorkspaceId) => {
+    const snapshot = workspaces.list.getSnapshot()
+    const workspace = snapshot.items.find(item => item.workspaceId === workspaceId)
+    const conversation = ctx.get('conversation')
+    if (!workspace?.formerPrimaryPaths?.length || !conversation) return []
+    const { byId } = sessions.list.getSnapshot()
+    return workspace.sessionIds.flatMap((id) => {
+      const summary = byId[id]
+      return summary?.blank && summary.cwd && summary.cwd !== workspace.path && workspace.formerPrimaryPaths?.includes(summary.cwd)
+        && !snapshot.archivedSessionIds.includes(id) && conversation.input.hasDraft(id)
+        ? [{ id, path: summary.cwd }] : []
+    })
+  }
+  ctx.effect(() => ctx.contextMenus.register({
+    id: 'workspace.drafts', target: 'workspace', order: 80,
+    resolve: ({ workspaceId }) => formerDrafts(workspaceId).map(({ id, path }) => ({
+      id, label: ctx.locale.bind(NS)('workspace.restoreDraft', { path }),
+      run: () => { if (formerDrafts(workspaceId).some(item => item.id === id)) openSession(id) },
+    })),
+  }), 'workspace: recover drafts in former directories')
   ctx.effect(() => ctx.contextMenus.register({
     id: 'workspace.configure', target: 'workspace', order: 90,
     resolve: ({ workspaceId, displayTitle }) => ctx.remoteAccess.source('workspace', workspaceId, 'workspace/configure').getSnapshot()

@@ -393,12 +393,12 @@ describe('overrides of built-in parts', () => {
     withStore((store) => {
       const prompts = promptsOf(store)
       for (const part of ['constructor', 'toString']) {
-        expect(() => prompts.validate(config(JSON.parse(`{"${part}": { "text": "x" }}`)))).toThrow(
+        expect(() => prompts.validate(config(JSON.parse(`{"${part}": { "text": "x" }}`) as PromptConfig['overrides']))).toThrow(
           new UserError('unknownPromptPart', { part }),
         )
       }
       // The parser drops a __proto__ key, which sets no prototype.
-      expect(prompts.validate(config(JSON.parse('{"__proto__": { "text": "x" }}')))).toEqual(defaultPrompts())
+      expect(prompts.validate(config(JSON.parse('{"__proto__": { "text": "x" }}') as PromptConfig['overrides']))).toEqual(defaultPrompts())
       expect(() => prompts.validate(config({ 'runtime/shared': { text: ' \n ' } }))).toThrow(
         new UserError('promptPartEmpty', { part: 'runtime/shared' }),
       )

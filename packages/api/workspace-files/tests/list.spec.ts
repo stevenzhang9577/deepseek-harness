@@ -26,6 +26,29 @@ const directoryLink = (target: string, link: string): Promise<void> =>
   symlink(target, link, process.platform === 'win32' ? 'junction' : 'dir')
 
 describe('workspaceFiles.list — the happy path', () => {
+  it('keeps absolute and relative paths in the selected tree when an attachment overlaps the Session root', async () => {
+    const docs = join(await realpath(workspace), 'docs')
+    const shared = join(workspace, 'shared')
+    await mkdir(docs)
+    await mkdir(shared)
+    await writeFile(join(shared, 'note.txt'), 'shared')
+    await directoryLink(shared, join(docs, 'link'))
+    harness.ctx.provide('workspaceRegistry', { forSession: () => ({ directories: [{ path: docs, access: 'read-only' }] }) } as never)
+    const files = endpoint()
+    const root = harness.scope.workspaceRoot
+    for (const path of [join(root, 'docs', 'link'), 'docs/link']) {
+      const result = await files.list(harness.scope, { root, path }, signal())
+      expect(result.entries).toMatchObject([{ name: 'note.txt' }])
+      expect(await files.list(harness.scope, path, signal())).toEqual(result)
+    }
+    for (const path of [join(docs, 'link'), 'link']) {
+      await expect(files.list(harness.scope, { root: docs, path }, signal())).rejects.toMatchObject({ code: 'workspace-file/outside-workspace' })
+      const watch = files.changes(harness.scope, { root: docs, path }, signal())[Symbol.asyncIterator]()
+      await expect(watch.next()).rejects.toMatchObject({ code: 'workspace-file/outside-workspace' })
+    }
+    await expect(files.list(harness.scope, { root: shared, path: '.' }, signal())).rejects.toMatchObject({ code: 'workspace-file/outside-workspace' })
+  })
+
   it('lists a Session’s attached root and denies an escape or a removed attachment', async () => {
     const attachment = await realpath(outside)
     const external = join(workspace, 'link-target')

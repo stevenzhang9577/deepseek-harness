@@ -11,9 +11,11 @@ export interface Tool<S extends z.ZodType = z.ZodType> {
 }
 export type RegisterTool = (definition: Tool) => void
 /** Keep each callback paired with its schema after collecting tools into one list. */
-export const tool = <S extends z.ZodType>(definition: Tool<S>): Tool => ({
+export const tool = <S extends z.ZodType>(definition: Omit<Tool<S>, 'execute'> & {
+  execute: (args: z.infer<S>, signal: AbortSignal) => object | Promise<unknown>
+}): Tool => ({
   ...definition,
-  execute: (args, signal) => definition.execute(definition.schema.parse(args), signal),
+  execute: async (args, signal) => definition.execute(definition.schema.parse(args), signal),
 })
 
 /** Human-facing acknowledgement text, constrained to `IM_WORDS` regardless of which channel it is posted to. */

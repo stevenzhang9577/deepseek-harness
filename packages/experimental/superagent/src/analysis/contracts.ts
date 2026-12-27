@@ -8,6 +8,21 @@ export const MAX_ANALYSIS_SESSIONS = 6
 /** Maximum UTF-16 length of the optional analysis question. */
 export const MAX_QUESTION_CHARS = 1000
 
+/**
+ * Shorten long text without losing the outcome at the end.
+ * @param text - Original message or receipt.
+ * @param limit - UTF-16 budget for the excerpt including its omission marker, at least eight.
+ * @returns A bounded excerpt retaining the goal and the final outcome without splitting surrogate pairs.
+ */
+export function excerptText(text: string, limit: number): { text: string; clipped: boolean } {
+  if (text.length <= limit) return { text, clipped: false }
+  const marker = '\n[…]\n'
+  const available = limit - marker.length
+  const start = text.slice(0, Math.ceil(available / 2)).replace(/[\uD800-\uDBFF]$/u, '')
+  const end = text.slice(-(available - start.length)).replace(/^[\uDC00-\uDFFF]/u, '')
+  return { text: start + marker + end, clipped: true }
+}
+
 const sourceSchema = z.enum(analysisSources)
 /** Provider that owns an analysis session identity. */
 export type AnalysisSource = z.infer<typeof sourceSchema>

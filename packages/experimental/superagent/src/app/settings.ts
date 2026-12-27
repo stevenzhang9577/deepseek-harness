@@ -2,7 +2,7 @@
 import { requireValue } from '../core/errors.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
-import { UserError, type EngineForSettings } from '../core/index.ts'
+import { UserError, type EngineForSettings, type PolicyEffect } from '../core/index.ts'
 import {
   EvalConfigSchema,
   ExecutorConfigSchema,
@@ -128,7 +128,7 @@ export class Settings {
         /* sync() records its failure in health. */
       })
     }, wait)
-    timer.unref?.()
+    timer.unref()
     this.retries.set(id, { timer, wait })
   }
   private syncHealth(id: string): HealthEntry {
@@ -254,8 +254,9 @@ export class Settings {
     const scope = (version: SettingsValue) => ({
       scope: (input: { source: string; meta: Record<string, unknown> }) => this.host.sources.scope(input, version),
     })
-    const effects =
-      before === after ? new Map() : policyEffects(store.tickets.open(), old, SettingsSchema.parse(settings), scope)
+    const effects = before === after
+      ? new Map<string, PolicyEffect>()
+      : policyEffects(store.tickets.open(), old, SettingsSchema.parse(settings), scope)
     const notified = [...effects.keys()]
     store.atomic(() => {
       store.saveSettings(SettingsSchema.parse(settings), {

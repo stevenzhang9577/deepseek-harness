@@ -111,7 +111,7 @@
   gap: 10px 12px;
   min-width: 0;
   padding: 14px 16px;
-  border: var(--research-rule, 0.5px solid var(--dsw-alias-border-l3));
+  border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: 12px;
   color: var(--dsw-alias-label-secondary);
 }
@@ -225,7 +225,7 @@
   align-content: start;
   gap: 10px;
   padding: 16px;
-  border: var(--research-rule, 0.5px solid var(--dsw-alias-border-l3));
+  border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: 12px;
   font-size: 14px;
   overflow-wrap: anywhere;
@@ -238,7 +238,7 @@
   justify-self: center;
   max-inline-size: 100%;
   block-size: auto;
-  border: var(--research-rule, 0.5px solid var(--dsw-alias-border-l3));
+  border: 0.5px solid var(--dsw-alias-border-l3);
 }
 .readerActions { display: grid; gap: 8px; }
 .readerActions > button { justify-self: start; }

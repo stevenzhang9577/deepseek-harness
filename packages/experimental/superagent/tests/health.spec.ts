@@ -1,4 +1,5 @@
 /** Runtime health reporting: per-component error states and recovery on subsequent success. */
+import { matching } from './fixtures/matching.ts'
 import { requireValue } from '../src/core/errors.ts'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Commands } from '../src/infra/commands.ts'
@@ -36,9 +37,9 @@ it('reports a relay in error once it failed three times, clears it once the rela
     })
   h.runtime.sessions.relay('r1', JSON.stringify({ kind: 'note' }))
   await h.runtime.idle()
-  expect(h.runtime.health.relay).toMatchObject({ state: 'ready', detail: expect.stringContaining('1 waiting') })
+  expect(h.runtime.health.relay).toMatchObject({ state: 'ready', detail: matching.stringContaining('1 waiting') })
   await failThrice()
-  expect(h.runtime.health.relay).toMatchObject({ state: 'error', detail: expect.stringContaining('session busy') })
+  expect(h.runtime.health.relay).toMatchObject({ state: 'error', detail: matching.stringContaining('session busy') })
   await at(14_000)
   expect(h.runtime.health).toMatchObject({
     relay: { state: 'ready', detail: 'Nothing waiting' },
@@ -48,7 +49,7 @@ it('reports a relay in error once it failed three times, clears it once the rela
 
 it("keeps a failing relay's error while replies recover, and a failing reply's error while relays recover", async () => {
   const master = requireValue(h.agents.get(h.runtime.masterId))
-  const lark = vi.mocked(Commands.prototype.lark)
+  const lark = vi.spyOn(Commands.prototype, 'lark')
   const reply = (id: string) => {
     h.runtime.outbox.send({ id, channel: requireValue(feishu('9', 'x').channel), text: '已合并。', kind: 'notice' })
   }
@@ -64,7 +65,7 @@ it("keeps a failing relay's error while replies recover, and a failing reply's e
   await at(15_000)
   expect(h.runtime.health).toMatchObject({
     relay: { state: 'error' },
-    reply: { state: 'error', detail: expect.stringContaining('2200') },
+    reply: { state: 'error', detail: matching.stringContaining('2200') },
   })
   lark.mockResolvedValue({})
   await at(35_000)
@@ -90,7 +91,7 @@ it('reports a notice the main Session did not receive three times, until one rea
     })
   await h.runtime.settings.pause(true, 'panel')
   await failThrice()
-  expect(h.runtime.health.notice).toMatchObject({ state: 'error', detail: expect.stringContaining('session busy') })
+  expect(h.runtime.health.notice).toMatchObject({ state: 'error', detail: matching.stringContaining('session busy') })
   inject.mockClear()
   await h.runtime.settings.pause(false, 'panel')
   expect(h.runtime.health).toMatchObject({ notice: { state: 'ready' }, runtime: { state: 'ready' } })

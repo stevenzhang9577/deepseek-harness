@@ -24,7 +24,10 @@ async function sharedServer(path: string, cli: string) {
     const peer = spawn(process.execPath, [cli], { stdio: ['pipe', 'pipe', 'inherit'] })
     const lines = createInterface({ input: peer.stdout })
     lines.on('line', (line) => { if (socket.readyState === socket.OPEN) socket.send(line) })
-    socket.on('message', (data) => { peer.stdin.write(`${String(data)}\n`) })
+    socket.on('message', (data) => {
+      const bytes = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(new Uint8Array(data))
+      peer.stdin.write(`${bytes.toString('utf8')}\n`)
+    })
     socket.on('close', () => { peer.stdin.end() })
     peer.on('exit', () => { socket.close() })
   })
@@ -32,7 +35,7 @@ async function sharedServer(path: string, cli: string) {
   onTestFinished(async () => {
     for (const socket of sessions.clients) socket.terminate()
     sessions.close()
-    await new Promise<void>((resolve) => { server.close(() => resolve()) })
+    await new Promise<void>((resolve) => { server.close(() => { resolve() }) })
   })
 }
 
@@ -97,7 +100,8 @@ for await (const line of createInterface({ input: process.stdin })) {
   await writeFile(cli, `#!${process.execPath}
 import { createInterface } from 'node:readline';
 import { appendFileSync, readFileSync } from 'node:fs';
-const sessions = ${JSON.stringify([waiting, target, later, old, shared])};
+const sessions = ${JSON.stringify([waiting, target, later, old, shared, ...Array.from({ length: 21 }, (_, index) => native(`浏览记录 ${100 + index}`, 1600 + index))])};
+const historical = ${JSON.stringify(native('多月前的归档工作', 130_000))};
 const sharedId = ${JSON.stringify(shared.id)}, transferred = ${JSON.stringify(transferred)};
 const sharedTurn = () => readFileSync(${JSON.stringify(turnFile)}, 'utf8');
 const selected = ${JSON.stringify(target.id)};
@@ -118,7 +122,8 @@ for await (const line of createInterface({ input: process.stdin })) {
   const thread = sessions.find(row => row.id === params?.threadId) ?? (params?.threadId === transferred.id ? transferred : undefined);
   switch (method) {
     case 'initialize': reply({}); break;
-    case 'thread/list': reply({ data: params.archived ? [] : sessions, nextCursor: null }); break;
+    case 'thread/list': reply(params.archived ? { data: [], nextCursor: null } : params.cursor
+      ? { data: [historical], nextCursor: null } : { data: sessions, nextCursor: 'older' }); break;
     case 'thread/read': reply({ thread }); break;
     case 'thread/turns/list': reply({ data: [{ id: thread.id === sharedId ? sharedTurn() : 'previous', status: thread.id === sharedId ? 'inProgress' : 'completed', startedAt: thread.updatedAt, items: [
       { type: 'agentMessage', id: 'status', text: thread.id === sessions[0].id ? '已定位原因，等你确认修复范围。' : '已读取工作记录，等待下一步指令。' }
@@ -191,6 +196,43 @@ for await (const line of createInterface({ input: process.stdin })) {
   await list.getByText('核对报告引用', { exact: true }).waitFor()
   await list.getByText('整理项目文档', { exact: true }).waitFor()
   await list.getByText(waiting.name, { exact: true }).waitFor()
+  const recent = list.getByRole('region', { name: /最近更新/u })
+  await recent.getByRole('button', { name: '显示更多' }).click()
+  await choose('浏览记录 108')
+  const scroll = list.locator('.dt-board-scroll')
+  const position = await scroll.evaluate(element => element.scrollTop)
+  expect(position).toBeGreaterThan(0)
+  await board.getByRole('tab', { name: '会话归档' }).click()
+  await board.getByRole('searchbox', { name: '查找归档会话' }).fill('归档筛选')
+  await board.getByRole('tab', { name: '当前任务' }).click()
+  await detail.getByRole('heading', { name: '浏览记录 108' }).waitFor()
+  await expect.poll(() => scroll.evaluate(element => element.scrollTop)).toBe(position)
+  await detail.getByRole('button', { name: '分析此会话' }).click()
+  await page.getByRole('button', { name: '移除「浏览记录 108」' }).waitFor()
+  await nav.getByRole('button', { name: '工作台', exact: true }).click()
+  await detail.getByRole('heading', { name: '浏览记录 108' }).waitFor()
+  await expect.poll(() => scroll.evaluate(element => element.scrollTop)).toBe(position)
+  await detail.getByRole('button', { name: '交给其他 Agent' }).click()
+  const toClaude = page.getByRole('dialog', { name: '交给其他 Agent' })
+  expect(await toClaude.getByRole('combobox', { name: '执行 Agent', exact: true }).inputValue()).toBe('claude')
+  expect(await toClaude.getByLabel('项目权限').inputValue()).toBe('read')
+  const preview = await toClaude.getByRole('textbox', { name: '交接单（可编辑）' }).inputValue()
+  expect(preview).toContain('浏览记录 108')
+  expect(preview).toContain('已读取工作记录，等待下一步指令。')
+  await page.keyboard.press('Escape')
+  await board.getByRole('tab', { name: '会话归档' }).click()
+  expect(await board.getByRole('searchbox', { name: '查找归档会话' }).inputValue()).toBe('归档筛选')
+  await board.getByRole('tab', { name: '当前任务' }).click()
+  await choose('检查本轮导出的任务清单')
+  const search = list.getByRole('searchbox', { name: '搜索任务、项目或最近进展' })
+  await search.fill('核对报告引用')
+  await list.getByText('核对报告引用', { exact: true }).waitFor()
+  await expect.poll(() => list.locator('.dt-board-row').count()).toBe(1)
+  expect(await board.locator('.dt-board-detail').count()).toBe(0)
+  await search.fill('不存在的会话标识')
+  await list.getByRole('button', { name: '清除筛选' }).click()
+  expect(await search.evaluate(element => element === document.activeElement)).toBe(true)
+  await title.waitFor()
   if (shots) await page.screenshot({ path: join(shots, 'superagent-draft-desktop.png'), animations: 'disabled' })
   await detail.getByRole('button', { name: '展开完整目标' }).click()
   expect((await geometry()).lines).toBeGreaterThan(2)
@@ -204,6 +246,20 @@ for await (const line of createInterface({ input: process.stdin })) {
   const create = page.getByRole('dialog', { name: '新建任务' })
   const agent = create.getByRole('combobox', { name: '执行 Agent', exact: true })
   expect(await agent.getByRole('option').allTextContents()).toEqual(['DSH', 'Codex', 'Claude Code', 'Antigravity'])
+  await create.getByRole('button', { name: '选择目录' }).click()
+  await create.getByRole('button', { name: '使用此目录' }).waitFor()
+  if (shots) await create.screenshot({ path: join(shots, 'superagent-folder-picker.png'), animations: 'disabled' })
+  await create.getByRole('button', { name: '使用此目录' }).click()
+  expect(await create.getByLabel('项目目录', { exact: true }).inputValue()).toMatch(/^\//u)
+  expect(await create.getByRole('combobox', { name: '项目权限' }).inputValue()).toBe('read')
+  const mode = create.getByRole('combobox', { name: '任务方式' })
+  await mode.selectOption('resume')
+  await create.getByRole('button', { name: '显示更多' }).click()
+  await create.getByRole('button', { name: /浏览记录 120/u }).waitFor()
+  await create.getByRole('searchbox').fill('多月前')
+  await create.getByRole('button', { name: /多月前的归档工作/u }).click()
+  expect(await create.getByRole('searchbox').inputValue()).toBe('多月前的归档工作')
+  await mode.selectOption('new')
   await agent.selectOption('agy')
   await create.getByText(/使用 Antigravity 的权限规则和终端沙箱/u).waitFor()
   await page.keyboard.press('Escape')
@@ -306,6 +362,9 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (shots) await board.screenshot({ path: join(shots, `superagent-board-390-${colorScheme}.png`), animations: 'disabled' })
   }
   await detail.getByRole('button', { name: '返回任务列表' }).click()
+  expect(await search.evaluate(element => getComputedStyle(element).fontSize)).toBe('16px')
+  await search.fill(target.name)
+  if (shots) await board.screenshot({ path: join(shots, 'superagent-search-390.png'), animations: 'disabled' })
   await choose(target.name)
   await instruction.fill('请列出核对依据。')
   await detail.getByRole('button', { name: '补充指令' }).click()

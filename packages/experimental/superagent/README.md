@@ -25,9 +25,13 @@ Use Superagent to discuss local work, start tasks with DSH, Codex, Claude Code, 
 <a id="use-this-package"></a>
 ## Use this package
 
-Follow [Deployment](docs/006-deployment.md) to install Superagent in Desktop or a dedicated Web profile. Open **Superagent** in the sidebar to see the [workbench](docs/005-panel.md#workbench). Above recent progress, you can attach to a running Claude Code background process in macOS Terminal, join a shared Codex turn, continue a saved conversation, or review notes for a handoff to another agent. Save a session for later or set up automatic archiving for idle sessions.
+The workbench keeps separate filters, selections, expanded groups and scroll positions for current and archived tasks while the panel stays open. Drag the divider or use its arrow keys to resize the list. Expand tool records to see command output. **Analyze this session** opens the selection for review before sending anything to a model.
 
-Choose [Local chat](docs/005-panel.md#local-chat) to ask for progress or request a task without a repository connection. Press **Enter** to send or **Shift+Enter** to insert a newline. Review the proposed agent, folder, permissions, and instructions before sending. You can open a saved Codex task in its desktop app by its native session ID.
+Follow [Deployment](docs/006-deployment.md) to install Superagent in Desktop or a dedicated Web profile. Open **Superagent** in the sidebar to see the [workbench](docs/005-panel.md#workbench). Search current or archived tasks by title, project, agent, or latest update. Select a task to attach to a Claude Code background process in macOS Terminal, join a shared Codex turn, continue a saved conversation, or review a handoff. Save a session for later or set up automatic archiving for idle sessions.
+
+Choose [Local chat](docs/005-panel.md#local-chat) to ask for progress or request a task without a repository connection. Press **Enter** to send or **Shift+Enter** to insert a newline. While the panel stays open, the workbench and chat share unsent instructions for the same running task. Review the proposed agent, folder, permissions, and instructions before sending.
+
+Turn on **Manage Codex** in Local chat to delegate several assignments in one message. Superagent matches each assignment to a Codex project, creates a project when needed, and watches its own turns for questions and extended silence. Reply in Local chat to continue the corresponding thread. The task receipt also opens the thread in the macOS app.
 
 Choose **Session analysis** to review recorded evidence, or choose **Analyze with Superagent** from a DSH conversation's actions. Reports are saved locally and each finding opens its evidence.
 
@@ -47,6 +51,10 @@ The panel follows tickets through work, review, and delivery. Merges remain manu
 
 The [bundle patch](cordis.patch.yml) mounts the [Host plugin](src/index.ts) and the managed Session presets. The [runtime](src/app/runtime.ts) owns the ticket store and effects. The Host plugin mounts GitHub and, when enabled, Feishu. The [governed merge service](src/app/governed-merge.ts) binds approvals to a specific pull request head and records the intent before dispatch. The [management panel](src/client/index.ts) uses owner-authenticated loopback APIs in Desktop and Web.
 
+The Host filters the task catalog before paging. An unchanged page returns a marker. Changed pages can reuse rows from the last revision. GitHub retains each failed notification’s unread position beyond the retry window. Stopping a ticket withdraws its unsent question.
+
+Managed Sessions share one initialization while retry history loads. Events that arrive during the read are applied after the recorded history. The role model is selected only if the Session still has no recorded model choice when the provider resolves. Local chat reads at most the last 512 events from its Session observation.
+
 </details>
 
 -----
@@ -65,7 +73,7 @@ The [bundle patch](cordis.patch.yml) mounts the [Host plugin](src/index.ts) and 
 
 #### What the model sees
 
-The DSH supervisor receives your chat and its own tool results. Those tools retrieve requested history and task receipts or prepare a draft for review. Each task receipt reports its observed status and includes `session`, `response`, and `failure` only when each is available. The execution agent receives the approved instructions and any requested Git diff. A cross-agent handoff sends the edited notes to a new session; continuing the same native session uses its own history.
+The DSH supervisor receives your chat, requested history and task receipts. Each receipt reports its observed status and includes `session`, `response`, and `failure` when available. The execution agent receives the approved instructions and any requested Git diff. A handoff sends edited notes to a new session. Continuing a native session uses its own history. With **Manage Codex** enabled, the supervisor can read project names and roots, dispatch work and receive questions, inactivity notices and results even when the panel is closed. You decide on command and file approvals.
 
 #### Token effect
 
@@ -73,7 +81,7 @@ The supervisor and execution agent make separate requests. Session lookups and t
 
 #### KV Cache effect
 
-Chat messages extend the supervisor's DSH Session. Follow-ups to a native session extend that session's own history.
+Chat messages extend the supervisor's DSH Session. Follow-ups to a native session extend that session's own history. Local search ranks titles, paths and session IDs before limiting matches. Long excerpts keep both ends. Use `before` for earlier entries and `message` for the next segment. `sourcePartial` indicates omissions in the underlying history.
 
 ### Session analysis
 
@@ -107,7 +115,7 @@ The router and each worker have separate Session histories. Follow-ups extend th
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- Active Codex control requires a compatible shared App Server. To take over a Claude Code background session from the panel, stop its current turn and resume by the original ID. Close a foreground Claude Code session before resuming it. Antigravity uses its CLI profile and native permission rules. Stop or finish an active turn before sending another instruction.
+- Joining a Codex turn started in another client requires a compatible shared App Server. Superagent can steer the native turns it starts. On macOS, Codex Desktop may ask the owner to trust a newly registered project folder. To take over a Claude Code background session, stop its current turn and resume by the original ID. Close a foreground Claude Code session before resuming it. Antigravity uses its CLI profile and native permission rules. Stop or finish an active Antigravity turn before sending another instruction.
 - Repository automation operates on one repository on github.com and requires a loopback listener. Feishu starts when explicitly enabled and configured.
 - A governed merge covers a ticket-owned pull request and the exact commit its reviewer approved. Other repository operations remain subject to worker permissions and GitHub branch protection.
 - When GitHub cannot confirm a lost merge response for the approved head, the receipt stays uncertain and holds further dispatch for that pull request.

@@ -565,7 +565,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'api-workspace-files',
     title: 'Host workspace file Remote service',
     mode: 'core',
-    note: 'Serves stat, paged text, byte windows, directory listings, and the change feed for files inside a Session\'s workspace root, confined by lstat, containment, and a stat re-check.',
+    note: 'Serves file metadata, text and byte windows. Directory listings and watches validate the selected Session root or attached directory and check resolved paths for containment.',
+  },
+  {
+    key: 'researchWorkspace',
+    pkg: 'research-workspace',
+    title: 'Zotero research workspace',
+    mode: 'service',
+    note: 'Manages the owner’s imported papers, versioned PDF text, citations, research drafts and generation jobs.',
   },
   {
     key: 'workspaceChanges',

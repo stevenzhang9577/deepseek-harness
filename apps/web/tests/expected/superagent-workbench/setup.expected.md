@@ -3,16 +3,15 @@
     - text: 待处理工单 0
     - button "查看工单"
   - paragraph: 没有待处理的工单。
-  - heading "系统问题 2" [level=2]
+  - heading "配置仓库自动化 2" [level=2]
   - list:
     - listitem:
-      - button "部署检查未通过，dsh-superagent 暂不接单"
-      - paragraph: GitHub 来源没有设置监听的仓库。
-      - paragraph: 在设置 › 来源的 GitHub 卡片修正后保存，会重新检查；在 dsh-superagent 之外修复的（例如登录 CLI），点“重新检查”。
-      - button "重新检查"
+      - button "选择要监听的 GitHub 仓库"
+      - button "去打开来源"
     - listitem:
-      - button "没有人能发起工作：各来源上的名单都为空，任何请求都不会成为工单"
+      - button "选择谁可以发起自动化任务"
       - button "去添加"
+  - paragraph: 这些设置只影响仓库自动化。工作台、本地对话和会话分析可独立使用。
   - heading "执行器 查看队列" [level=2]:
     - text: 执行器
     - button "查看队列"

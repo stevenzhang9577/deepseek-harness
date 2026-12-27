@@ -48,12 +48,14 @@ export interface NativeRun {
   readonly task: LocalTask
   readonly handoff: LocalHandoff | undefined
   readonly signal: AbortSignal
-  /** @param session - Provider-confirmed native session. */
+  /** @param session - Provider-confirmed native session, refreshed when its native title changes. */
   opened(session: AnalysisSession): void
   /** Register the dispatch intent before sending a turn or joining a running one. */
   submitted(): void
   /** @param text - Currently visible response text. */
   update(text: string): void
+  /** Refresh the current turn's observed activity time without storing its event payload. */
+  activity?(): void
   /** @param kind - Completed native event. @param text - User-visible detail. */
   progress?(kind: TaskProgress['kind'], text: string): void
   /** @param questions - Exact provider questions. @param signal - Native turn lifetime. @returns Owner answers by question ID. */

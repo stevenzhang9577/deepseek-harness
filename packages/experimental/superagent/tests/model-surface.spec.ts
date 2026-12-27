@@ -2,6 +2,7 @@
  * Model surface contract tests: verify registered tools, system prompts, skills, and session inputs for the
  * orchestrator and worker roles against tool schemas, environment variables, glossary rules (`docs/001`), and size budgets.
  */
+import { matching } from './fixtures/matching.ts'
 import { requireValue } from '../src/core/errors.ts'
 import { Context } from '@deepseek-ai/cordis'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -224,7 +225,7 @@ async function start() {
       record(message)
       requireValue(agents.get(sessionId)).status = 'running'
     }
-    const session = { id: sessionId, snapshotEvents: () => [], requestHeader: () => undefined, append: () => {} }
+    const session = { id: sessionId, readEvents: async () => [], requestHeader: () => undefined, append: () => {} }
     agents.set(sessionId, {
       id: sessionId,
       ctx: agentCtx,
@@ -310,9 +311,9 @@ async function drive(host: Host) {
   const request = feishu('1', '@bot 修一下回归'),
     thanks = feishu('3', '@bot 谢谢'),
     chat = feishu('4', '中午吃什么', { mentions: [] })
-  await runtime.receive(request)
-  await runtime.receive(thanks)
-  await runtime.receive(chat)
+  runtime.receive(request)
+  runtime.receive(thanks)
+  runtime.receive(chat)
   const routed = (await run(master, 'orchestrator_route', {
     decisions: [
       {
@@ -332,10 +333,10 @@ async function drive(host: Host) {
   const answer = { trigger_id: request.id, purpose: 'answer', text: '是配置。' }
   const refusal = await run(master, 'orchestrator_reply', answer).then(
     () => '',
-    (error: Error) => error.message,
+    (error: unknown) => error instanceof Error ? error.message : String(error),
   )
   const proposal = feishu('5', '把副标题改成“浏览网页”', { mentions: [] })
-  await runtime.receive(proposal)
+  runtime.receive(proposal)
   vi.spyOn(Commands.prototype, 'lark').mockResolvedValue({ items: [{ message_id: 'om_5', chat_id: CHAT }] })
   await run(master, 'orchestrator_eval', { trigger_id: proposal.id })
   const proactive = (
@@ -375,7 +376,7 @@ async function drive(host: Host) {
     reply_to_trigger_id: request.id,
   })
   const other = feishu('9', '@bot 顺便看看这个')
-  await runtime.receive(other)
+  runtime.receive(other)
   await run(master, 'orchestrator_route', { decisions: [{ kind: 'attach', ticket_id: a, trigger_id: other.id }] })
   await run(workerA, 'orchestrator_thread_unrelated', {
     thread: `feishu:${CHAT}:om_9`,
@@ -385,9 +386,9 @@ async function drive(host: Host) {
     thread: `feishu:${CHAT}:om_7`,
     reason: 'The same settings page.',
   })
-  await runtime.receive(feishu('7', '@bot 这个页面的按钮也改一下'))
+  runtime.receive(feishu('7', '@bot 这个页面的按钮也改一下'))
   const beyond = feishu('8', '另外把导出也做了', { mentions: [], root_id: 'om_1' })
-  await runtime.receive(beyond)
+  runtime.receive(beyond)
   await runtime.idle()
   await run(workerA, 'orchestrator_trigger_handback', {
     trigger_id: beyond.id,
@@ -397,7 +398,7 @@ async function drive(host: Host) {
   await runtime.pump()
   await runtime.idle()
   await run(workerA, 'orchestrator_report', { state: 'ready', summary: 'Done.' })
-  await runtime.receive(feishu('2', '再加一个按钮', { mentions: [], root_id: 'om_1' }))
+  runtime.receive(feishu('2', '再加一个按钮', { mentions: [], root_id: 'om_1' }))
   await vi.waitFor(async () => {
     await runtime.pump()
     expect(requireValue(runtime.store.tickets.get(a)).inputs.some(input => input.kind === 'resumed')).toBe(true)
@@ -415,7 +416,7 @@ async function drive(host: Host) {
   // Worker b's turn ends: it is idle, as DSH says when it emits the event.
   requireValue(host.agents.get(workerB)).status = 'idle'
   host.ctx.emit('agent/status', { agent: host.agents.get(workerB), status: 'idle' } as never)
-  await vi.waitFor(() => expect(latestAssignment(requireValue(runtime.store.tickets.get(b)))?.report?.state).toBe('waiting'))
+  await vi.waitFor(() => { expect(latestAssignment(requireValue(runtime.store.tickets.get(b)))?.report?.state).toBe('waiting') })
   runtime.engine.requestStatus(b)
   // Resume runs once the status request reached the worker (whose Assignment is then busy rather than settled), so it gets the
   // recovery note.
@@ -501,7 +502,7 @@ function collect(host: Host, { a, b, workerA, workerB, refusal }: Awaited<Return
   })
   for (const { text } of host.inputs.filter(input => input.sessionId === runtime.masterId)) {
     const value = JSON.parse(text) as Record<string, unknown>
-    const kind = String(value.kind ?? Object.keys(value)[0])
+    const kind = typeof value.kind === 'string' ? value.kind : Object.keys(value)[0]
     const owner =
       kind === 'candidate'
         ? LINKS
@@ -645,7 +646,7 @@ it("collects both roles' tools, prompts, skills and inputs", () => {
     'orchestrator_trigger_handback',
   ])
   expect([...toolsOf('orchestrator').keys()]).toEqual(
-    expect.arrayContaining(['orchestrator_route', 'orchestrator_eval_decide', 'orchestrator_reply']),
+    matching.arrayContaining(['orchestrator_route', 'orchestrator_eval_decide', 'orchestrator_reply']),
   )
   // The one routing tool takes the place of four.
   for (const name of [
@@ -709,10 +710,10 @@ it('enforces the word limits the text states', async () => {
     })
   // A note over the limit refuses its item alone; one at the limit goes on to the Engine, which knows no such ticket.
   expect(await attach(words(NOTE_WORDS + 1))).toEqual({
-    results: [expect.objectContaining({ refused: expect.stringContaining(`${NOTE_WORDS} words`) })],
+    results: [matching.objectContaining({ refused: matching.stringContaining(`${NOTE_WORDS} words`) })],
   })
   expect(await attach(words(NOTE_WORDS))).toEqual({
-    results: [expect.objectContaining({ refused: expect.stringMatching(/Unknown (ticket|trigger)/) })],
+    results: [matching.objectContaining({ refused: matching.stringMatching(/Unknown (ticket|trigger)/) })],
   })
 })
 
@@ -756,5 +757,5 @@ it("lists in the main Session's Policy section exactly the enabled rules, as the
     .filter(line => line.startsWith('- '))
   expect(listed).toEqual(ruleLines())
   // The drive disabled the visual rule and changed the copy rule's instruction.
-  expect(listed).toEqual([expect.stringMatching(/^- .* \(copy\): .*Keep the wording short\.$/)])
+  expect(listed).toEqual([matching.stringMatching(/^- .* \(copy\): .*Keep the wording short\.$/)])
 })

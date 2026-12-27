@@ -31,7 +31,7 @@ const engine = () =>
     scope: sources,
     policy: () => settingsPolicy(SettingsSchema.parse({}), sources),
     assessor: { request: () => {} },
-    executor: { start: async () => {}, deliver: async () => {}, stop: async () => {} },
+    executor: { start: () => {}, deliver: () => {}, stop: () => {} },
     outbox: { send: () => {}, status: () => undefined, withdraw: () => {} },
   })
 const comment = (id: string, at: string): Trigger => ({
@@ -44,7 +44,7 @@ const comment = (id: string, at: string): Trigger => ({
   text: `comment ${id}`,
   meta: {},
 })
-const saveThread = () =>
+const saveThread = () => {
   store.threads.save({
     key: 'github:7',
     ref: { source: 'github', id: '7' },
@@ -53,7 +53,7 @@ const saveThread = () =>
     correlated: [],
     pending: [],
     meta: {},
-  })
+  }) }
 const ids = (detail: ReturnType<typeof threadDetail>) => requireValue(detail).timeline.map(item => item.id)
 
 it("pages a thread by time and then id, so a Trigger of the same second as a page's oldest one shows on the next page", () => {

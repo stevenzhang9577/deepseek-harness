@@ -14,6 +14,8 @@ import type {
 import type { Commands } from '../infra/commands.ts'
 import type { Deployment } from '../deployment.ts'
 import type { SourceRegistry } from './registry.ts'
+import type { FeishuConfig } from './feishu.ts'
+import type { GithubConfig } from './github.ts'
 import type { SetupProblem } from '../setup.ts'
 import type { Family, Key } from '../kv.ts'
 import { fill } from '../infra/text.ts'
@@ -61,7 +63,7 @@ export interface SourceContext {
   /** Setup problem keeping this Source's account from running; only the Feishu bot check reports one. */
   readonly problem?: SetupProblem | undefined
   /** Returns a Source's configuration while enabled, or undefined while disabled or uninstalled. */
-  config<C extends Record<string, unknown>>(kind: string): C | undefined
+  config<Kind extends string>(kind: Kind): SourceConfig[Kind] | undefined
   /**
    * Ingests a trigger into the Engine and schedules the next evaluation pass; callers should await completion before advancing read
    * cursors.
@@ -106,3 +108,10 @@ export interface SourceContext {
 }
 export const sourceContext = (host: SourceHost, kind: { kind: string; health: readonly string[] }): SourceContext =>
   host.context(kind)
+
+/** Configuration by registered Source kind. Additional kinds supply their own validated fields. */
+export interface SourceConfig {
+  [kind: string]: Record<string, unknown>
+  feishu: FeishuConfig
+  github: GithubConfig
+}

@@ -25,6 +25,9 @@
       "path": "../../boot/app-boot"
     },
     {
+      "path": "../../boot/config-editor"
+    },
+    {
       "path": "../../core/agent"
     },
     {
@@ -80,6 +83,9 @@
     },
     {
       "path": "../../util/brand"
+    },
+    {
+      "path": "../../util/text-search"
     },
     {
       "path": "../../util/values"

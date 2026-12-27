@@ -2,8 +2,8 @@
  * Context-free UI primitives styled with `--dsw-alias-*` tokens.
  * Mirrors DSH ui-primitives markup and keyboard behavior without coupling to its internal package API.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent,
-  type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState,
+  type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { IconArchiveOutlineRegular, IconCopyOutlineRegular, IconPinOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
@@ -62,6 +62,14 @@ export function Button({ variant = 'ghost', size = 'md', icon, className, childr
   </button>
 }
 
+export function ItemButton<Item>({ item, onAction, ...props }: Omit<ButtonProps, 'onClick'> & {
+  item: Item
+  onAction: (item: Item) => void
+}) {
+  const activate = useCallback(() => { onAction(item) }, [item, onAction])
+  return <Button {...props} onClick={activate} />
+}
+
 export type TagTone = 'outline' | 'neutral' | 'quiet' | 'success' | 'info' | 'warning' | 'danger'
 export function Tag({ tone = 'outline', title, children }: { tone?: TagTone; title?: string; children: ReactNode }) {
   return <span className="dt-tag" data-tone={tone} title={title}>{children}</span>
@@ -70,6 +78,16 @@ export function Tag({ tone = 'outline', title, children }: { tone?: TagTone; tit
 export function Pill({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
   return <button type="button" className={cx('dt-pill', active && 'dt-pill-active')} aria-pressed={active}
     onClick={onClick}>{children}</button>
+}
+
+export function FilterPill<Value extends string>({ value, active, onSelect, children }: {
+  value: Value
+  active: boolean
+  onSelect: (value: Value) => void
+  children: ReactNode
+}) {
+  const select = useCallback(() => { onSelect(value) }, [onSelect, value])
+  return <Pill active={active} onClick={select}>{children}</Pill>
 }
 
 function walk<V extends string>(event: KeyboardEvent, values: readonly V[], value: V, onChange: (next: V) => void) {
@@ -110,11 +128,11 @@ export function SegmentedTabs<V extends string>({ items, value, onChange, label,
     return () => { observer.disconnect() }
   }, [measure, items.length])
   return <div ref={list} role="tablist" aria-label={label} className={cx('dt-tabs', className)} data-more={more} onScroll={measure}
-    style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }} onKeyDown={event => walk(event,
-      items.map(item => item.value), value, onChange)}>
+    style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }} onKeyDown={(event) => { walk(event,
+      items.map(item => item.value), value, onChange) }}>
     {items.map(item => <button key={item.value} type="button" role="tab" id={item.id} aria-controls={item.panelId}
       aria-selected={item.value === value}
-      tabIndex={item.value === value ? 0 : -1} className="dt-tab" onClick={() => onChange(item.value)}>{item.label}</button>)}
+      tabIndex={item.value === value ? 0 : -1} className="dt-tab" onClick={() => { onChange(item.value) }}>{item.label}</button>)}
   </div>
 }
 export function SegmentedControl<V extends string>({ options, value, onChange, label, disabled, className }: {
@@ -141,10 +159,14 @@ export function Input({ icon, className, ...rest }: InputProps) {
     className="dt-input-icon">{icon}</span>}<input {...rest} /></span>
 }
 
-export function Switch({ checked, onChange, label,
-  className }: { checked: boolean; onChange: (next: boolean) => void; label: string; className?: string }) {
-  return <button type="button" role="switch" aria-checked={checked} aria-label={label} className={cx('dt-switch', className)}
-    onClick={() => onChange(!checked)}>
+export function Switch({ checked, onChange, label, className, ...props }: {
+  checked: boolean
+  onChange: (next: boolean) => void
+  label: string
+  className?: string
+} & Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'id' | 'disabled' | 'aria-describedby'>) {
+  return <button {...props} type="button" role="switch" aria-checked={checked} aria-label={label} className={cx('dt-switch', className)}
+    onClick={() => { onChange(!checked) }}>
     <span className="dt-switch-thumb" />
   </button>
 }
@@ -208,6 +230,7 @@ export function Modal({ open, onClose, title, closeLabel, description, footer, c
   children?: ReactNode
 }) {
   const dialog = useRef<HTMLDivElement>(null)
+  const descriptionId = useId()
   // Keep `onClose` in a ref so parent re-renders (e.g., background polls) do not re-run the effect and reset focus.
   const close = useRef(onClose)
   close.current = onClose
@@ -225,12 +248,13 @@ export function Modal({ open, onClose, title, closeLabel, description, footer, c
   if (!open) return null
   return createPortal(<div className="dt-modal-root" role="presentation">
     <div className="dt-modal-mask" aria-hidden="true" onClick={onClose} />
-    <div ref={dialog} className={cx('dt-modal', className)} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
+    <div ref={dialog} className={cx('dt-modal', className)} role="dialog" aria-modal="true" aria-label={title}
+      aria-describedby={description ? descriptionId : undefined} tabIndex={-1}>
       <div className="dt-modal-header">
         <h2>{title}</h2>
         <button type="button" className="dt-modal-close" aria-label={closeLabel} onClick={onClose}><Icon name="close" size={14} /></button>
       </div>
-      {description && <p className="dt-modal-description">{description}</p>}
+      {description && <p id={descriptionId} className="dt-modal-description">{description}</p>}
       {children !== undefined && <div className="dt-modal-body">{children}</div>}
       {footer !== undefined && <div className="dt-modal-footer">{footer}</div>}
     </div>
@@ -254,13 +278,13 @@ export function InfoTip({ text, icon = 'question', warn }: { text: string; icon?
   }, [open])
   useEffect(() => {
     if (!open) return
-    const close = () => setOpen(false)
+    const close = () => { setOpen(false) }
     window.addEventListener('scroll', close, true); window.addEventListener('resize', close)
     return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close) }
   }, [open])
   return <>
     <button ref={anchor} type="button" className={warn ? 'dt-info dt-info-warn' : 'dt-info'} aria-label={text}
-      onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)} onBlur={() => setOpen(false)}
+      onMouseEnter={() => { setOpen(true) }} onMouseLeave={() => { setOpen(false) }} onBlur={() => { setOpen(false) }}
       onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) setOpen(true) }}
       onKeyDown={(event) => { if (event.key === 'Escape') setOpen(false) }}
       onPointerUp={(event) => { if (event.pointerType === 'touch') setOpen(!open) }}

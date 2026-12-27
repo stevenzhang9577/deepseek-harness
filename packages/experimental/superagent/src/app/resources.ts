@@ -207,7 +207,7 @@ async function transcript(
   const id = workerSessionId(ticketId) as SessionId
   signal?.throwIfAborted()
   const live = host.context.agents.get(id)
-  if (live !== undefined) return live.session.snapshotEvents()
+  if (live !== undefined) return live.session.readEvents()
   await using handle = await host.context.sessionPersistence.open(
     id,
     'read',
@@ -561,7 +561,7 @@ export async function readResource(
   if (!route) throw new Error('Unknown context resource')
   const sessionId = ticketId ? workerSessionId(ticketId) : host.masterId
   const rest = route[0].endsWith('/') ? name.slice(route[0].length) : ''
-  return route[1]({
+  return await route[1]({
     host,
     resource: name,
     rest,

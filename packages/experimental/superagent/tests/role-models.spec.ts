@@ -18,6 +18,9 @@ async function fixture() {
   const options = { provider: 'host', model: 'default', reasoningEffort: ReasoningEffortId('high') }
   const projection = modelSelectionProjectionDefinition
   const state = () => session.snapshotEvents().reduce(projection.apply, projection.init(session.header, session.inheritedEventCount))
+  ctx.reflect.provide('sessionProjections', {
+    getProjections: () => ({ values: { modelSelection: { next: state().pending ?? state().lastUsed } } }),
+  })
   const model = new AgentModel(state, session, options)
   const unused = (): never => { throw new Error('The role model fixture does not drive an Agent') }
   const agent: Agent = {

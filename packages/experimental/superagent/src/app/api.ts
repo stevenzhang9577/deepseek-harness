@@ -14,7 +14,7 @@ import type {
   ExternalSource,
 } from '../analysis/contracts.ts'
 import type { LocalHandoff, LocalStart, LocalTask, LocalTaskView, LocalView } from '../local/contracts.ts'
-import type { BoardView, TerminalProcess } from '../local/board-types.ts'
+import type { BoardQuery, BoardUpdate, BoardView, TerminalProcess } from '../local/board-types.ts'
 
 export const TICKET_FILTERS = ['open', 'person', 'working', 'idle', 'ended'] as const
 export const THREAD_FILTERS = ['subscribed', 'evaluating', 'recent', 'all'] as const
@@ -35,7 +35,10 @@ export interface GovernedMergeView
 
 export interface Api {
   'GET local': { response: LocalView }
+  'PUT local/codex/settings': { body: { enabled: boolean }; response: { accepted: true } }
+  'POST local/codex/:id/open': { id: string; response: { accepted: true } }
   'GET local/board': { response: BoardView }
+  'POST local/board': { body: BoardQuery; response: BoardUpdate }
   'GET local/board/codex/:id/turn': { id: string; response: { turnId: string | null } }
   'POST local/board/claude/:id/attach': { id: string; body: TerminalProcess; response: { accepted: true } }
   'GET local/board/tasks/:id': { id: string; response: LocalTaskView }
@@ -48,11 +51,12 @@ export interface Api {
   'POST local/tasks/:id/dispatch': { body: { handoff?: LocalHandoff; prompt?: string; separate?: true }; response: LocalTask }
   'POST local/tasks/:id/append': { body: { to: string; prompt: string }; response: LocalTask }
   'POST local/tasks/:id/return': { body: { requestId: string; text: string }; response: { accepted: true } }
+  'POST local/tasks/:id/open-codex': { response: { accepted: true } }
   'POST local/tasks/:id/steer': { body: { requestId: string; text: string }; response: { accepted: true } }
   'POST local/tasks/:id/stop': { response: { accepted: true } }
   'POST local/tasks/:id/release': { response: { accepted: true } }
   'POST local/approvals/:id': { body: { accepted: boolean }; response: { accepted: true } }
-  'GET analysis/catalog': { query: { source: ExternalSource }; response: AnalysisCatalog }
+  'GET analysis/catalog': { query: { source: ExternalSource; scope?: 'all' }; response: AnalysisCatalog }
   'GET analysis/session': { query: AnalysisSessionRef; response: AnalysisExcerpt }
   'GET analysis/reports': { response: readonly AnalysisReportSummary[] }
   'GET analysis/reports/:id': { response: AnalysisReport }
@@ -63,6 +67,11 @@ export interface Api {
   'GET search': { query: { q: string }; response: SearchView }
   'GET sources': { response: SourceStatusView[] }
   'GET settings': { response: SettingsView }
+  'GET deployment/feishu': { response: { enabled: boolean; writable: boolean } }
+  'PUT deployment/feishu': {
+    body: { enabled: boolean | null; expected: boolean }
+    response: { enabled: boolean; restarting: boolean }
+  }
   'POST sources/:id/labels': { response: { added: string[] } }
   'GET threads': { query?: Paged & { filter?: ThreadFilter }; response: ThreadListView }
   'GET threads/:key': { query?: { limit?: number; before?: string; around?: string }; response: ThreadDetailView }

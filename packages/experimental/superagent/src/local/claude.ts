@@ -1,18 +1,27 @@
 /** Claude Code continuation, tool decisions, and active-writer detection through native interfaces. */
-import { lstat, realpath } from 'node:fs/promises'
-import { isAbsolute, dirname, relative, resolve } from 'node:path'
+import { lstat, readFile, realpath } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { isAbsolute, dirname, join, relative, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { CanUseTool, HookCallback, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { scrubbedParentEnv, type SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { z } from 'zod'
 import { externalText, object } from '../analysis/sources.ts'
 import type { AnalysisSession } from '../analysis/contracts.ts'
+import type { Machine } from '../deployment.ts'
 import { terminalProcessSchema, type BoardSession, type TerminalProcess } from './board-types.ts'
 import { findLocalCli, LocalError, type NativeResult, type NativeRun } from './native.ts'
 
 const READ_TOOLS = ['Read', 'Grep', 'Glob']
 const WRITE_TOOLS = ['Edit', 'Write', 'Bash']
 const MAX_REPLY = 32_000
+const credential = z.string().regex(/^[^\s\p{Cc}]+$/u).optional()
+const userConnection = z.object({ env: z.object({
+  ANTHROPIC_BASE_URL: z.url({ protocol: /^https?$/ }).optional(),
+  ANTHROPIC_AUTH_TOKEN: credential,
+  ANTHROPIC_API_KEY: credential,
+}).refine(env => env.ANTHROPIC_AUTH_TOKEN !== undefined || env.ANTHROPIC_API_KEY !== undefined) })
+type ClaudeMachine = Pick<Machine, 'localClaudeCli' | 'localClaudeModel' | 'localClaudeUseUserConnection'>
 const activeSessions = z.array(z.object({
   sessionId: z.string().optional(), id: z.string().optional(), fullId: z.string().optional(),
   kind: z.string().optional(), cwd: z.string().optional(), pid: z.number().optional(),
@@ -68,6 +77,24 @@ const writeGuard = (cwd: string): HookCallback => async (input) => {
   }
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny',
     permissionDecisionReason: 'Choose a file inside the selected project.' } }
+}
+
+async function claudeTurnEnv(useUserConnection: boolean | undefined, signal: AbortSignal) {
+  const configDir = process.env.CLAUDE_CONFIG_DIR
+  const env: NodeJS.ProcessEnv = { ...scrubbedParentEnv(), CLAUDE_CONFIG_DIR: configDir }
+  if (!useUserConnection) return env
+  const directory = configDir ? resolve(configDir) : join(homedir(), '.claude')
+  let connection: z.infer<typeof userConnection>
+  try {
+    const text = await readFile(join(directory, 'settings.json'), { encoding: 'utf8', signal })
+    connection = userConnection.parse(JSON.parse(text))
+  } catch {
+    signal.throwIfAborted()
+    throw new LocalError('claudeConnection')
+  }
+  // A configured credential must travel with its own endpoint and headers.
+  for (const key of Object.keys(env)) if (key.toUpperCase().startsWith('ANTHROPIC_')) Reflect.deleteProperty(env, key)
+  return { ...env, ...connection.env, CLAUDE_CONFIG_DIR: configDir ? directory : undefined }
 }
 
 async function claudeCommand(runtime: Pick<SubprocessRuntime, 'spawn'>, executable: string, args: readonly string[],
@@ -127,25 +154,18 @@ async function handOffClaude(runtime: Pick<SubprocessRuntime, 'spawn'>, executab
 
 /** Runs native Claude Code using the same local auth and persistent conversation id. */
 export class ClaudeTurns {
-  /** @param runtime - Host subprocess owner for the active-session check. @param executable - Optional Claude Code CLI. */
-  constructor(private readonly runtime: Pick<SubprocessRuntime, 'spawn'>, private readonly executable: string | undefined) {}
+  /** @param runtime - Host subprocess owner for the active-session check. @param machine - Claude executable and connection options. */
+  constructor(private readonly runtime: Pick<SubprocessRuntime, 'spawn'>, private readonly machine: ClaudeMachine) {}
 
   /**
-   * Match saved conversations to live Claude processes, including background sessions with no saved messages yet.
+   * Match saved conversations to live Claude processes. Failed process checks leave the previous board observations intact.
    * @param history - Claude SDK directory.
    * @param signal - Catalog refresh lifetime.
    * @returns Native rows with terminal actions only for verified background processes on macOS.
    */
   async boardSessions(history: readonly AnalysisSession[], signal: AbortSignal): Promise<readonly BoardSession[]> {
     const rows = new Map<string, BoardSession>(history.map(session => [session.id.toLowerCase(), { ...session, state: 'recent', archived: false }]))
-    let agents: AgentProcess[]
-    try {
-      agents = await listAgents(this.runtime, findLocalCli('claude', this.executable), process.cwd(), signal)
-    } catch (error) {
-      signal.throwIfAborted()
-      if (!(error instanceof LocalError)) throw error
-      return [...rows.values()]
-    }
+    const agents = await listAgents(this.runtime, findLocalCli('claude', this.machine.localClaudeCli), process.cwd(), signal)
     for (const agent of agents) {
       const id = nativeId(agent)
       if (!id || !z.uuid().safeParse(id).success || !agent.cwd || !isAbsolute(agent.cwd)) continue
@@ -169,7 +189,7 @@ export class ClaudeTurns {
    */
   async attach(id: string, cwd: string, expected: TerminalProcess, signal: AbortSignal): Promise<void> {
     if (process.platform !== 'darwin') throw new LocalError('terminalUnavailable')
-    const executable = findLocalCli('claude', this.executable)
+    const executable = findLocalCli('claude', this.machine.localClaudeCli)
     const current = await background(await listAgents(this.runtime, executable, cwd, signal), id, cwd)
     if (!current || current.id !== expected.shortId || current.pid !== expected.pid || current.startedAt !== expected.startedAt)
       throw new LocalError('terminalUnavailable')
@@ -192,7 +212,9 @@ export class ClaudeTurns {
   async run(run: NativeRun): Promise<NativeResult> {
     const { target, cwd, prompt, id } = run.task
     const { signal } = run
-    const executable = findLocalCli('claude', this.executable)
+    const executable = findLocalCli('claude', this.machine.localClaudeCli)
+    const model = this.machine.localClaudeModel.get()
+    const env = await claudeTurnEnv(this.machine.localClaudeUseUserConnection.get(), signal)
     const resume = target.kind === 'resume' ? target.id : undefined
     if (resume) await handOffClaude(this.runtime, executable, resume, run)
     const { query } = await import('@anthropic-ai/claude-agent-sdk')
@@ -231,7 +253,8 @@ export class ClaudeTurns {
       prompt: prompts(),
       options: {
         cwd, pathToClaudeCodeExecutable: executable, abortController: controller,
-        env: { ...scrubbedParentEnv(), CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR },
+        env,
+        ...(model === undefined ? {} : { model }),
         ...(resume ? { resume } : {}),
         persistSession: true, includePartialMessages: true, settingSources: [],
         executableArgs: ['--replay-user-messages'],

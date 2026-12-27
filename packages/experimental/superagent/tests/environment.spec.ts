@@ -1,3 +1,4 @@
+import { matching } from './fixtures/matching.ts'
 import { requireValue } from '../src/core/errors.ts'
 import { execFile, spawn } from 'node:child_process'
 import {
@@ -132,8 +133,8 @@ describe('worker shims', () => {
   })
   it("replaces the files it wrote under the project's earlier names", async () => {
     await writeEnvironment(testDeployment({ stateDir: dir }), ['old-cli', 'older-cli'])
-    const legacy = (file: string, name: string) =>
-      writeFileSync(file, readFileSync(file, 'utf8').replace('Written by dsh-superagent', `Written by ${name}`))
+    const legacy = (file: string, name: string) => {
+      writeFileSync(file, readFileSync(file, 'utf8').replace('Written by dsh-superagent', `Written by ${name}`)) }
     legacy(join(workerBin(dir), 'old-cli'), 'dsh-tag')
     legacy(join(workerBin(dir), 'older-cli'), 'dsh-freelancer')
     legacy(workerGitConfig(dir), 'dsh-go')
@@ -188,7 +189,7 @@ describe('agent git configuration', () => {
     expect(env).not.toHaveProperty('GIT_COMMITTER_EMAIL')
     await expect(
       git('-C', 'repo', 'commit', '--allow-empty', '-q', '-m', 'without identity'),
-    ).rejects.toMatchObject({ stderr: expect.stringContaining('no email was given') })
+    ).rejects.toMatchObject({ stderr: matching.stringContaining('no email was given') })
     await git(
       '-C',
       'repo',
@@ -225,7 +226,7 @@ it("fails instead of asking the operator's askpass helpers when the agent's cred
   await exec('git', ['-C', 'repo', 'config', 'core.askPass', askpass], { cwd: dir, env })
   const fill = exec('git', ['-C', 'repo', 'credential', 'fill'], { cwd: dir, env, timeout: 10_000 })
   fill.child.stdin?.end('protocol=https\nhost=github.com\n\n')
-  await expect(fill).rejects.toMatchObject({ stderr: expect.stringContaining('terminal prompts disabled') })
+  await expect(fill).rejects.toMatchObject({ stderr: matching.stringContaining('terminal prompts disabled') })
   expect(() => readFileSync(log, 'utf8')).toThrow()
 })
 
@@ -263,7 +264,7 @@ class GitSubprocess extends SubprocessRuntime {
     })
     const done = new Promise<SubprocessOutcome>((resolve, reject) => {
       child.once('error', reject)
-      child.once('close', (exitCode, signal) => resolve({ exitCode, signal }))
+      child.once('close', (exitCode, signal) => { resolve({ exitCode, signal }) })
     })
     return {
       stdin: undefined,

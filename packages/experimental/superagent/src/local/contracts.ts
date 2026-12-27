@@ -11,6 +11,28 @@ export const localPrompt = z.string().trim().min(1).max(LOCAL_PROMPT_LIMIT)
 const folder = z.string().max(4096).regex(/^\/[^\0\r\n]*$/u)
 const access = z.enum(['read-only', 'workspace-write', 'agy-native']).describe('Antigravity requires agy-native. Other agents use read-only or workspace-write.')
 
+const projectChoice = z.union([
+  z.object({ id: z.string().min(1).max(200), root: folder.optional().describe('Selected root when the project has several folders.') }).strict(),
+  z.object({ name: z.string().trim().min(1).max(100), directory: folder.optional().describe('Existing folder explicitly identified by the owner. Omit to create a folder for the project.') }).strict(),
+])
+/** Selection from the native project catalog or the name of a new project. */
+export type ManagedProjectChoice = z.infer<typeof projectChoice>
+/** One independently tracked Codex assignment in the owner's batch. */
+export const managedCodexItemSchema = z.object({
+  project: projectChoice, title: z.string().trim().min(1).max(LOCAL_TITLE_LIMIT),
+  prompt: localPrompt, access: z.enum(['read-only', 'workspace-write']),
+}).strict()
+/** Validated project, work request and access mode for one dispatch. */
+export type ManagedCodexItem = z.infer<typeof managedCodexItemSchema>
+/** An instruction, native question answer, or one progress check for an exact managed receipt. */
+export const managedCodexReplySchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('message'), taskId: z.uuid(), text: localPrompt }).strict(),
+  z.object({ kind: z.literal('answer'), taskId: z.uuid(), requestId: z.uuid(), replies: z.record(z.string().min(1).max(128), localPrompt) }).strict(),
+  z.object({ kind: z.literal('nudge'), taskId: z.uuid() }).strict(),
+])
+/** Validated follow-up addressed to a managed task. */
+export type ManagedCodexReply = z.infer<typeof managedCodexReplySchema>
+
 /** Targets select either a project for new work or an exact native session for continuation. */
 export const targetSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('new'), source: z.enum(analysisSources), cwd: folder, access }).strict(),
@@ -44,14 +66,17 @@ export type LocalStart = z.infer<typeof startSchema>
 
 /** Failures that can be shown without displaying internal CLI output. */
 export const localFailures = [
-  'busy', 'notFound', 'badDirectory', 'nativeUnavailable', 'agyLogin', 'sessionUnavailable', 'handoffRequired',
-  'sharedUnavailable', 'handoffUnconfirmed', 'terminalUnavailable', 'terminalOpenFailed', 'staleTurn', 'approvalGone', 'requestConflict', 'limitReached', 'sendUnknown', 'diffUnavailable',
+  'busy', 'notFound', 'badDirectory', 'nativeUnavailable', 'agyLogin', 'claudeConnection', 'sessionUnavailable', 'handoffRequired',
+  'sharedUnavailable', 'handoffUnconfirmed', 'terminalUnavailable', 'terminalOpenFailed', 'staleTurn', 'approvalGone', 'requestConflict', 'limitReached', 'sendUnknown', 'notSubmitted', 'diffUnavailable',
+  'managedDisabled', 'projectUnavailable', 'projectAmbiguous', 'desktopProjectPending', 'codexOpenFailed',
 ] as const
 /** Localization discriminator for an owner-facing local workbench failure. */
 export type LocalFailure = typeof localFailures[number]
 
 /** Source of truth for a local dispatch and its outcome. Session metadata, reply text, and failure reason are independently optional. */
 export interface LocalTask extends LocalDraft {
+  /** Native project membership, and the prior receipt if the owner continued its thread. */
+  readonly managed?: { readonly projectId: string; readonly projectName: string; readonly parentId?: string; readonly automatic?: true }
   readonly expectedTurnId?: string
   readonly activityAt?: number
   readonly responseAt?: number
@@ -67,7 +92,7 @@ export interface LocalTask extends LocalDraft {
   readonly cwd: string
   readonly title?: string
   readonly session?: AnalysisSession
-  readonly status: 'draft' | 'running' | 'completed' | 'failed' | 'stopped' | 'unknown' | 'released' | 'forwarded'
+  readonly status: 'draft' | 'queued' | 'running' | 'completed' | 'failed' | 'stopped' | 'unknown' | 'released' | 'forwarded'
   readonly response?: string
   readonly failure?: LocalFailure
 }
@@ -97,6 +122,7 @@ export interface LocalQuestion {
 /** A message or partial assistant response displayed in the workbench. */
 export interface LocalMessage {
   readonly taskIds?: readonly string[]
+  readonly receiptId?: string
   readonly id: string
   readonly role: 'user' | 'assistant' | 'status'
   readonly text: string
@@ -104,6 +130,7 @@ export interface LocalMessage {
 
 /** Owner workbench view backed by the DSH Session log and native task receipts. */
 export interface LocalTaskView {
+  readonly canOpenCodex?: boolean
   readonly tasks: readonly LocalTask[]
   readonly approvals: readonly LocalApproval[]
   readonly questions?: readonly LocalQuestion[]
@@ -113,6 +140,7 @@ export interface LocalTaskView {
 
 /** The local chat adds the supervisor's conversation to its task receipts. */
 export interface LocalView extends LocalTaskView {
+  readonly managedCodex?: boolean
   readonly supervisorId?: string
   readonly chatting: boolean
   readonly messages: readonly LocalMessage[]

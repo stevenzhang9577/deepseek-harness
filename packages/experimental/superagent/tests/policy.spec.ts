@@ -1179,7 +1179,7 @@ describe('bots and events without a sender', () => {
       row: 'ci',
     })
     expect(sources.scope(github({ ci: true, number: 4 }))).toEqual({ listened: true, observed: false })
-    const rows = requireValue(requireValue(githubKind.policy).rows).bind(requireValue(githubKind.policy))({ observeIssues: true })
+    const rows = requireValue(githubKind.policy?.rows?.({ observeIssues: true }))
     expect(rows.map(row => [row.id, row.cells])).toEqual([
       ['issues', { listedUnaddressed: true, unlistedAddressed: true, unlistedUnaddressed: true }],
       ['pulls', { listedUnaddressed: false, unlistedAddressed: true, unlistedUnaddressed: false }],

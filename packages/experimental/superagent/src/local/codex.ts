@@ -9,10 +9,13 @@ import { JsonRpcLineTransport, JsonRpcResponseError } from '@deepseek-ai/dsh-sdk
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import WebSocket from 'ws'
 import { z } from 'zod'
+import { bindDesktopProject, existingCodexDirectory, listCodexProjects, resolveCodexProject } from './codex-projects.ts'
+import type { LocalTask, ManagedProjectChoice } from './contracts.ts'
+import { DesktopCodexProjects } from './desktop-projects.ts'
 import { findLocalCli, LocalError, type NativeResult, type NativeRun } from './native.ts'
 
 const threadValue = z.object({ id: z.uuid(), cwd: z.string(), name: z.string().nullish(),
-  preview: z.string().optional(), updatedAt: z.number(), ephemeral: z.boolean().optional(),
+  preview: z.string().optional(), updatedAt: z.number(), ephemeral: z.boolean().optional(), projectId: z.string().nullish(),
   status: z.object({ type: z.string(), activeFlags: z.array(z.string()).optional() }).optional() })
 const threadResponse = z.object({ thread: threadValue })
 const itemValue = z.object({ id: z.string(), type: z.string(), text: z.string().optional(), status: z.string().optional(),
@@ -21,14 +24,36 @@ const itemValue = z.object({ id: z.string(), type: z.string(), text: z.string().
 const turnValue = z.object({ id: z.string(), status: z.enum(['inProgress', 'completed', 'failed', 'interrupted']),
   items: z.array(itemValue).default([]) })
 const MAX_REPLY = 32_000
+const activityEvents = new Set(['item/started', 'item/completed', 'item/agentMessage/delta', 'item/plan/delta',
+  'item/reasoning/summaryTextDelta', 'item/reasoning/summaryPartAdded', 'item/reasoning/textDelta',
+  'item/commandExecution/outputDelta', 'item/commandExecution/terminalInteraction', 'item/fileChange/outputDelta',
+  'item/fileChange/patchUpdated', 'item/mcpToolCall/progress', 'turn/diff/updated', 'turn/plan/updated'])
 const deadline = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(20_000)])
 const waiting = (thread: z.infer<typeof threadValue>) => thread.status?.activeFlags?.some(flag => flag === 'waitingOnApproval' || flag === 'waitingOnUserInput')
-const latestTurn = async (peer: JsonRpcLineTransport, threadId: string, signal: AbortSignal) =>
+const readThread = async (peer: JsonRpcLineTransport, threadId: string, signal: AbortSignal) =>
+  threadResponse.parse(await peer.request('thread/read', { threadId, includeTurns: false }, signal)).thread
+const latestTurn = async (peer: JsonRpcLineTransport, threadId: string, signal: AbortSignal, itemsView: 'full' | 'notLoaded' = 'full') =>
   z.object({ data: z.array(turnValue) }).parse(await peer.request('thread/turns/list', {
-    threadId, limit: 1, sortDirection: 'desc', itemsView: 'full',
+    threadId, limit: 1, sortDirection: 'desc', itemsView,
   }, deadline(signal))).data[0]
 const matchesCwd = async (reported: string, expected: string) =>
   reported === expected || (await realpath(reported).catch(() => undefined)) === expected
+
+async function verifyThread(thread: z.infer<typeof threadValue>, id: string | undefined,
+  cwd: string, projectId: string | undefined): Promise<void> {
+  if ((id !== undefined && thread.id !== id) || thread.ephemeral || (projectId !== undefined && thread.ephemeral !== false)
+    || !(await matchesCwd(thread.cwd, cwd))) throw new LocalError('sessionUnavailable')
+  if (projectId !== undefined && thread.projectId !== projectId) throw new LocalError('projectUnavailable')
+}
+
+async function requireIdleTurn(peer: JsonRpcLineTransport, thread: z.infer<typeof threadValue>, signal: AbortSignal): Promise<void> {
+  if (thread.status?.type !== 'notLoaded' && thread.status?.type !== 'idle') throw new LocalError('sendUnknown')
+  const latest = await latestTurn(peer, thread.id, signal, 'notLoaded').catch((error: unknown) => {
+    signal.throwIfAborted()
+    throw new LocalError('sendUnknown', error)
+  })
+  if (!latest || latest.status === 'inProgress') throw new LocalError('sendUnknown')
+}
 
 async function useCodexPeer<Value>(peer: JsonRpcLineTransport, signal: AbortSignal, closed: Promise<never>,
   use: (peer: JsonRpcLineTransport) => Promise<Value>): Promise<Value> {
@@ -115,14 +140,82 @@ export async function withCodex<Value>(runtime: Pick<SubprocessRuntime, 'spawn'>
 
 /** Codex thread creation, handoff, and control through the native App Server. */
 export class CodexTurns {
+  private readonly desktop: DesktopCodexProjects | undefined
   /**
    * @param runtime - Owner of the private CLI subprocess.
    * @param executable - Optional Codex CLI path.
    * @param socket - Optional shared server socket.
    * @param logger - Reports rejected native thread names.
+   * @param desktopProjects - Require local Codex Desktop registration before using a managed project.
+   * @param rootlessBase - Stable base for existing projects whose native records have no registered folders.
    */
   constructor(private readonly runtime: Pick<SubprocessRuntime, 'spawn'>, private readonly executable: string | undefined,
-    private readonly socket: string | undefined, private readonly logger: Pick<Logger, 'warn'>) {}
+    private readonly socket: string | undefined, private readonly logger: Pick<Logger, 'warn'>, desktopProjects = false,
+    private readonly rootlessBase?: string) {
+    if (desktopProjects) this.desktop = new DesktopCodexProjects(runtime, {
+      list: signal => this.withProjects(signal, listCodexProjects),
+      bind: (row, signal) => this.withProjects(signal, (peer, lifetime) => bindDesktopProject(peer, row, lifetime)),
+    })
+  }
+
+  private async withProjects<Value>(signal: AbortSignal,
+    use: (peer: JsonRpcLineTransport, lifetime: AbortSignal) => Promise<Value>): Promise<Value> {
+    const lifetime = deadline(signal)
+    try {
+      return await withCodex(this.runtime, this.executable, lifetime, peer => use(peer, lifetime), this.socket)
+    } catch (error) {
+      signal.throwIfAborted()
+      throw error instanceof LocalError ? error : new LocalError('projectUnavailable', error)
+    }
+  }
+
+  /**
+   * List native projects on the server used for managed threads.
+   * @param signal - Caller lifetime.
+   * @returns Every listed project in native order, including empty projects.
+   */
+  projects(signal: AbortSignal): Promise<{ id: string; name: string; roots: string[] }[]> {
+    return this.desktop ? this.desktop.projects(signal) : this.withProjects(signal, listCodexProjects)
+  }
+
+  /**
+   * Select an existing project or create a persistent native project by name.
+   * @param choice - Project identity or requested name and optional working directory.
+   * @param base - Parent for managed directories.
+   * @param signal - Caller lifetime.
+   * @param beforeDesktopOpen - Persist the original assignments before handing a new directory to the desktop app.
+   * @returns Confirmed native project and local working directory.
+   */
+  resolveProject(choice: ManagedProjectChoice, base: string, signal: AbortSignal,
+    beforeDesktopOpen?: () => void): Promise<{ id: string; name: string; cwd: string }> {
+    if (this.desktop) return this.desktop.resolve(choice, base, signal, beforeDesktopOpen)
+    return this.withProjects(signal, (peer, lifetime) => resolveCodexProject(peer, choice, base, lifetime, this.rootlessBase))
+  }
+
+  /**
+   * Verify the original managed thread has a terminal latest turn before recovering an uncertain receipt.
+   * @param task - Recorded native project, thread and working directory.
+   * @param signal - Caller lifetime.
+   * @returns After both native thread state and persisted turn history confirm idle work.
+   */
+  async verifyManagedIdle(task: LocalTask, signal: AbortSignal): Promise<void> {
+    const id = task.target.kind === 'resume' ? task.target.id : task.session?.id
+    if (!id || !task.managed || task.target.source !== 'codex' || (task.session && (task.session.source !== 'codex' || task.session.id !== id)))
+      throw new LocalError('sessionUnavailable')
+    const projectId = task.managed.projectId
+    const lifetime = deadline(signal)
+    try {
+      await withCodex(this.runtime, this.executable, lifetime, async (peer) => {
+        const thread = await readThread(peer, id, lifetime)
+        await verifyThread(thread, id, task.cwd, projectId)
+        await requireIdleTurn(peer, thread, lifetime)
+      }, this.socket)
+    } catch (error) {
+      signal.throwIfAborted()
+      if (error instanceof LocalError && ['sessionUnavailable', 'projectUnavailable', 'sendUnknown'].includes(error.reason)) throw error
+      throw new LocalError('sendUnknown', error)
+    }
+  }
 
   /**
    * Read the active turn the owner can join on the configured shared server.
@@ -133,7 +226,7 @@ export class CodexTurns {
   async currentTurn(id: string, signal: AbortSignal): Promise<string | null> {
     if (!this.socket) throw new LocalError('sharedUnavailable')
     return withCodex(this.runtime, this.executable, deadline(signal), async (peer) => {
-      const { thread } = threadResponse.parse(await peer.request('thread/read', { threadId: id, includeTurns: false }, deadline(signal)))
+      const thread = await readThread(peer, id, deadline(signal))
       if (thread.id !== id || thread.ephemeral) throw new LocalError('sessionUnavailable')
       if (thread.status?.type !== 'active' || waiting(thread)) return null
       const latest = await latestTurn(peer, id, signal)
@@ -148,16 +241,23 @@ export class CodexTurns {
    */
   async run(run: NativeRun): Promise<NativeResult> {
     const shared = run.handoff === 'shared'
+    const projectId = run.task.managed?.projectId
+    if (projectId !== undefined && run.task.session !== undefined) {
+      if (run.task.target.kind === 'new') throw new LocalError('sendUnknown')
+      if (run.task.session.source !== 'codex' || run.task.session.id !== run.task.target.id) throw new LocalError('sessionUnavailable')
+    }
+    if (projectId !== undefined && await existingCodexDirectory(run.task.cwd) !== run.task.cwd) throw new LocalError('badDirectory')
+    if (projectId !== undefined && this.desktop) await this.desktop.verify(projectId, run.task.cwd, run.signal)
     if (shared && !this.socket) throw new LocalError('sharedUnavailable')
     const closed = new AbortController()
     const signal = AbortSignal.any([run.signal, closed.signal])
+    const dispatch = { submitted: false, observedOtherTurn: false }
     return withCodex(this.runtime, this.executable, signal, async (peer) => {
       const { target, cwd } = run.task
       const connection = AbortSignal.any([signal, AbortSignal.timeout(30_000)])
       const permission = { approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: target.access }
-      let threadId: string | undefined
+      let threadId = projectId !== undefined && target.kind === 'resume' ? target.id : undefined
       let currentTurn: string | undefined
-      let submitted = false
       const terminal = Promise.withResolvers<NativeResult>()
       const completed = new Map<string, z.infer<typeof turnValue>>()
       const text = new Map<string, string>()
@@ -191,6 +291,7 @@ export class CodexTurns {
       }
       peer.onNotification((method, params) => {
         if (threadId === undefined || params.threadId !== threadId) return
+        if (!dispatch.submitted && projectId !== undefined && method === 'turn/started') dispatch.observedOtherTurn = true
         if (method === 'turn/completed') {
           const received = turnValue.safeParse(params.turn)
           if (received.success) {
@@ -199,15 +300,17 @@ export class CodexTurns {
           }
           return
         }
-        if (method === 'item/started' || method === 'item/completed') {
+        if (typeof params.turnId === 'string' && (currentTurn === undefined || params.turnId === currentTurn)
+          && (method === 'item/started' || method === 'item/completed')) {
           const item = z.object({ type: z.literal('fileChange'), id: z.string(), changes: z.array(z.object({
             path: z.string(), diff: z.string(),
           })) }).safeParse(params.item)
           if (item.success && patches.size < 40)
-            patches.set(item.data.id, item.data.changes.slice(0, 8)
+            patches.set(JSON.stringify([params.turnId, item.data.id]), item.data.changes.slice(0, 8)
               .map(change => `${change.path}\n${change.diff.slice(0, 1200)}`).join('\n'))
         }
         if (currentTurn === undefined || params.turnId !== currentTurn) return
+        if (activityEvents.has(method)) run.activity?.()
         if (method === 'item/agentMessage/delta' && typeof params.itemId === 'string' && typeof params.delta === 'string')
           publish(params.itemId, params.delta, true)
         if (method === 'item/started') {
@@ -223,7 +326,7 @@ export class CodexTurns {
       peer.onRequest(async (method, params) => {
         if (method === 'item/permissions/requestApproval') return { permissions: {}, scope: 'turn' }
         if (method === 'item/tool/requestUserInput') {
-          if (!run.ask || !submitted || threadId === undefined || params.threadId !== threadId ||
+          if (!run.ask || !dispatch.submitted || threadId === undefined || params.threadId !== threadId ||
             typeof params.turnId !== 'string' || (currentTurn !== undefined && params.turnId !== currentTurn)) return { answers: {} }
           const parsed = z.array(z.object({
             id: z.string().min(1).max(128),
@@ -238,35 +341,42 @@ export class CodexTurns {
         }
         const command = method === 'item/commandExecution/requestApproval'
         if (!command && method !== 'item/fileChange/requestApproval') throw new Error('Unsupported Codex request')
-        if (!submitted || threadId === undefined || params.threadId !== threadId
+        if (!dispatch.submitted || threadId === undefined || params.threadId !== threadId
           || typeof params.turnId !== 'string' || (currentTurn !== undefined && params.turnId !== currentTurn)
           || (!shared && target.access === 'read-only')) return { decision: 'decline' }
         const details = command
           ? [params.command, params.cwd, params.reason,
             params.networkApprovalContext === undefined ? undefined : JSON.stringify(params.networkApprovalContext)]
-          : [typeof params.itemId === 'string' ? patches.get(params.itemId) : undefined, params.grantRoot, params.reason]
+          : [typeof params.itemId === 'string' ? patches.get(JSON.stringify([params.turnId, params.itemId])) : undefined, params.grantRoot, params.reason]
         const detail = details.filter((value): value is string => typeof value === 'string' && value.trim() !== '').join('\n')
         if (!detail) return { decision: 'decline' }
         return { decision: await run.approve(command ? 'command' : 'file', detail, signal) ? 'accept' : 'decline' }
       })
       const request = (method: string, params: object) => peer.request(method, params, deadline(signal))
       if (target.kind === 'resume') {
-        const known = threadResponse.parse(await peer.request('thread/read', { threadId: target.id, includeTurns: false }, connection)).thread
-        if (known.id !== target.id || known.ephemeral || !(await matchesCwd(known.cwd, cwd))) throw new LocalError('sessionUnavailable')
+        const known = await readThread(peer, target.id, connection)
+        await verifyThread(known, target.id, cwd, projectId)
+        if (projectId !== undefined) await requireIdleTurn(peer, known, connection)
         if (shared ? known.status?.type !== 'active' : known.status?.type === 'active')
           throw new LocalError(shared ? 'sharedUnavailable' : 'handoffRequired')
         if (shared && waiting(known)) throw new LocalError('staleTurn')
         threadId = known.id
       }
       const started = threadResponse.parse(await peer.request(target.kind === 'new' ? 'thread/start' : 'thread/resume',
-        target.kind === 'new' ? { cwd, ...permission, ephemeral: false, runtimeWorkspaceRoots: [cwd] }
+        target.kind === 'new' ? { cwd, ...permission, ephemeral: false, runtimeWorkspaceRoots: [cwd], ...(projectId !== undefined && { projectId }) }
           : { threadId: target.id, excludeTurns: true, ...(shared ? {} : { cwd, ...permission, runtimeWorkspaceRoots: [cwd] }) },
         connection)).thread
-      if (started.ephemeral || (threadId !== undefined && started.id !== threadId) || !(await matchesCwd(started.cwd, cwd)))
-        throw new LocalError('sessionUnavailable')
+      await verifyThread(started, threadId, cwd, projectId)
       threadId = started.id
       const id = threadId
       let title = started.name ?? started.preview ?? ''
+      let savedTitle: string | undefined
+      const saveThread = () => {
+        if (savedTitle === title) return
+        run.opened({ source: 'codex', id, title, project: cwd, updatedAt: started.updatedAt * 1000 })
+        savedTitle = title
+      }
+      if (projectId !== undefined) saveThread()
       try {
         if (target.kind === 'new' && !started.name && started.status?.type !== 'active') {
           const firstLine = /^[^\r\n]{1,72}/u.exec(run.task.prompt)?.[0] ?? ''
@@ -278,7 +388,7 @@ export class CodexTurns {
         if (!(error instanceof JsonRpcResponseError)) throw error
         this.logger.warn('Codex rejected the name for thread %s (RPC %s); use its ID instead.', id, error.code)
       } finally {
-        run.opened({ source: 'codex', id, title, project: cwd, updatedAt: started.updatedAt * 1000 })
+        saveThread()
       }
       const steer = async (prompt: string, turnId: string, messageId?: string): Promise<void> => {
         try {
@@ -295,12 +405,14 @@ export class CodexTurns {
         currentTurn = latest.id
         for (const item of latest.items) if (item.type === 'agentMessage' && item.text) publish(item.id, item.text)
         run.submitted()
-        submitted = true
+        dispatch.submitted = true
         await steer(run.task.prompt, currentTurn, run.task.id)
       } else {
+        if (projectId !== undefined && target.kind === 'resume') await requireIdleTurn(peer, started, connection)
+        if (dispatch.observedOtherTurn) throw new LocalError('sendUnknown')
         if (started.status?.type === 'active') throw new LocalError('handoffRequired')
         run.submitted()
-        submitted = true
+        dispatch.submitted = true
         const { turn } = z.object({ turn: turnValue }).parse(await request('turn/start', {
           threadId: id, cwd, runtimeWorkspaceRoots: [cwd], clientUserMessageId: run.task.id,
           input: [{ type: 'text', text: run.task.prompt, textElements: [] }],
@@ -324,6 +436,10 @@ export class CodexTurns {
           reject(reason instanceof Error ? reason : new LocalError('sendUnknown', reason))
         }, { once: true })
       })])
-    }, shared ? this.socket : undefined).finally(() => { closed.abort() })
+    }, shared || projectId !== undefined ? this.socket : undefined).catch((error: unknown) => {
+      if (projectId === undefined || error instanceof LocalError) throw error
+      run.signal.throwIfAborted()
+      throw new LocalError(dispatch.submitted ? 'sendUnknown' : 'nativeUnavailable', error)
+    }).finally(() => { closed.abort() })
   }
 }

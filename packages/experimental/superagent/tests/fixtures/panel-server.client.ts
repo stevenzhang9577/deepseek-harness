@@ -78,7 +78,8 @@ const dayAgo = () => new Date(Date.now() - 86_400_000).toISOString()
 export const problemOf = (code: SetupCode, values: Record<string, string> = {}) => new SetupError(code, values).problem
 const KINDS = [feishuKind, githubKind]
 export const MACHINE = { stateDir: '/srv/dsh-superagent', promptMaxChars: 100000, admissionContextMaxPages: 10,
-  admissionContextTimeoutMs: 15000 }
+  admissionContextTimeoutMs: 15000, localCodexProjectRoot: '/srv/Projects/Superagent', localCodexIdleMs: 300_000,
+  localClaudeUseUserConnection: false }
 
 type Settings = ReturnType<typeof SettingsSchema.parse>
 export interface PanelServer {
@@ -101,6 +102,7 @@ export interface PanelServer {
   queued: Set<string>
   searching?: (query: string) => Promise<void>
   setup: SetupView
+  feishuDeployment: ApiResponse<'GET deployment/feishu'>
   health: Record<string, Health>
   /** When true, all API requests return an empty 404 to simulate the host plugin being stopped. */
   down: boolean
@@ -255,6 +257,7 @@ function initial(): PanelServer {
   const defaults = { revision: 0, previousRevision: null, savedAt: '', source: 'defaults' }
   return {
     health: {}, down: false, pending: 0, opened: [], requests: [], misuse: [], queued: new Set(), dropped: [], failing: [],
+    feishuDeployment: { enabled: false, writable: true },
     setup: { machine: MACHINE, problem: null, feishuProblem: null,
       accounts: { repository: 'acme/widgets', agent: 'agent-bot', feishu: { appId: 'cli_bot', brand: 'feishu', botId: 'ou_bot',
         name: 'Widgets Bot' } } },
@@ -301,6 +304,15 @@ const SourceSave = z.object({ enabled: z.boolean(), config: z.unknown() })
 type AutomationRoute = Exclude<keyof Api, `${string} analysis/${string}` | `${string} local` | `${string} local/${string}`>
 const ROUTES: { [K in AutomationRoute]: Route<K> } = {
   'GET state': { answer: stateView },
+  'GET deployment/feishu': { answer: () => server.feishuDeployment },
+  'PUT deployment/feishu': { body: true, answer: ({ body }) => {
+    const { enabled, expected } = body
+    const current = server.feishuDeployment
+    if (!current.writable || current.enabled !== expected) return refuse(409, 'Feishu configuration changed. Reload before saving.')
+    const next = enabled ?? false
+    server.feishuDeployment = { ...current, enabled: next }
+    return { enabled: next, restarting: next !== current.enabled }
+  } },
   'GET overview': { answer: overviewView },
   'GET search': { query: ['q'], answer: async ({ query }) => {
     const q = query.q ?? ''
@@ -393,7 +405,7 @@ const ROUTES: { [K in AutomationRoute]: Route<K> } = {
     if (body.baseRevision !== revision) return refuse(409,
       `Prompt version changed to ${revision}; compare the latest version before saving`)
     // As the host does: a template keeps its placeholders, and no overrides are stored as none.
-    const { overrides = {}, ...config } = body.config as PromptsView['current']['config']
+    const { overrides = {}, ...config } = body.config
     for (const [part, override] of Object.entries(overrides)) {
       if (!builtInPart(part)) return refuse(400, 'refused', { code: 'unknownPromptPart', values: { part } })
       const missing = (builtInPart(part)?.placeholders ?? []).filter(placeholder => !override.text.includes(placeholder))
@@ -405,7 +417,7 @@ const ROUTES: { [K in AutomationRoute]: Route<K> } = {
   } },
   'POST prompts/preview': { body: true, answer: ({ body }) => {
     const skills = [...server.setup.accounts?.feishu ? ['feishu'] : [], 'github', ...Object.keys(body.skills)].map(name => [name,
-      composeSkill(body, name)])
+      composeSkill(body, name)] as const)
     // The generated parts from their templates, without variables or rules.
     const environment = environmentSection(body, []), policy = policySection(SettingsSchema.parse({ policy: { rules: [] } }), body)
     return { parts: { orchestrator: promptParts(body, 'orchestrator', environment, policy), worker: promptParts(body, 'worker', environment) },
@@ -455,7 +467,8 @@ export function usePanelServer(cleanup: () => void) {
       const address = new URL(url, 'http://127.0.0.1:3082')
       const path = address.pathname.replace('/orchestrator/api/', '')
       const method = init?.method ?? 'GET'
-      const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined
+      if (init?.body != null && typeof init.body !== 'string') throw new Error('Expected a JSON request body')
+      const body: unknown = init?.body ? JSON.parse(init.body) : undefined
       server.requests.push({ path: decodeURIComponent(`${path}${address.search}`), method, ...body === undefined ? {} : { body } })
       const route = match(method, path.split('/'))
       if (!route) return new Reply({ error: 'Unknown operation' }, 404)

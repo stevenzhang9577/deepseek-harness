@@ -103,7 +103,7 @@ export class Runtime extends Service implements SourceHost {
   private readonly sourceLinks = new TextCache(200_000)
   private readonly stopped = new AbortController()
   private readonly disposers: (() => void)[] = []
-  private releaseLock?: () => Promise<void>
+  private readonly releaseLock: () => void
   private closingFlag = false
   private stopping?: Promise<void>
   private mergeRecovery?: Promise<void>
@@ -127,9 +127,7 @@ export class Runtime extends Service implements SourceHost {
       this.stopped.abort()
     }
     const release = lockSync(machine.stateDir, { stale: 30_000, onCompromised: compromised })
-    this.releaseLock = async () => {
-      release()
-    }
+    this.releaseLock = release
     let opened: Store | undefined
     try {
       const report = (error: unknown) => {
@@ -170,7 +168,7 @@ export class Runtime extends Service implements SourceHost {
           // Sync source member lists once startup completes when a source plugin loads dynamically.
           if (kind.policy?.sync)
             void this.ready
-              ?.then(() =>
+              .then(() =>
                 this.settings.syncable().includes(kind.kind) ? this.settings.sync(kind.kind) : undefined,
               )
               .catch(() => {
@@ -624,10 +622,11 @@ export class Runtime extends Service implements SourceHost {
       try {
         this.store.close()
       } finally {
-        const unreleased = (error: unknown) => {
+        try {
+          this.releaseLock()
+        } catch (error) {
           this.ctx.logger.warn('dsh-superagent could not release its state directory lock: %s', String(error))
         }
-        await this.releaseLock?.().catch(unreleased)
       }
     }
   }

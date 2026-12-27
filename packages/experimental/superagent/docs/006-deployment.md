@@ -100,16 +100,31 @@ For Web, merge [the example patch](../examples/profile.cordis.patch.yml) into th
 | `stateDir` | `superagent/` in the Desktop profile directory. Required for Web | Absolute directory for the database, runtime lock, worker shims, agent Git configuration, and default ticket directories |
 | `enableFeishu` | `false` | Mount the optional Feishu source. Configure the bot in the panel after enabling it |
 | `analysisCodexCli` | Codex on `PATH` or the macOS Homebrew path | Absolute path to the installed Codex executable for history and local turns |
-| `localCodexSocket` | Unset | Unix socket of the owner-controlled Codex App Server that already hosts a running turn. Set this to enable shared live control |
-| `localAgyCli` | `agy` on PATH or in `~/.local/bin` | Antigravity CLI with `agy acp` support. Sign in with `agy acp --login` for model execution. |
+| `localCodexSocket` | Unset | Unix socket of the owner-controlled Codex App Server for managed threads and shared live control |
+| `localAgyCli` | `agy` on PATH or in `~/.local/bin` | Antigravity CLI with `agy acp` support. Sign in with `agy acp --login` and complete any account verification requested by Antigravity. |
 | `localClaudeCli` | Claude on `PATH` or the macOS Homebrew path | Absolute path to the installed Claude Code executable for local tasks |
+| `localClaudeUseUserConnection` | `false` | Pass the local user's configured Claude Code endpoint and authentication environment to the Claude Code child process. Superagent continues to isolate settings sources, hooks, and tools. |
+| `localClaudeModel` | Unset | Explicit model for local Claude Code tasks. Use a model supported by the selected Claude endpoint. |
 | `workerPermissionMode` | `workspace-write` | Worker filesystem permission mode. The legacy option restores unrestricted shell access |
 | `governedMergeReviewers` | `[]` | GitHub users whose independent approval can authorize an exact-head merge. See Governed execution from the package README |
 | `promptMaxChars`, `admissionContextMaxPages`, `admissionContextTimeoutMs` | From the schema | Limits for saved prompts and thread context read during assessment |
 
 Machine limits support live updates. Apply state directory, source selection, or reviewer changes through the profile configuration. An invalid configuration prevents startup and appears in the DSH log.
 
+Use a separate `stateDir` for each GitHub repository. Saved threads and polling cursors use issue numbers, which can recur across repositories. Older queued replies without a URL also lack a repository identifier.
+
 Local chat uses the profile's DSH model. Native tasks use the local CLI's account. GitHub setup applies to repository automation. For direct control of a running Codex turn, the configured socket must lead to the App Server process that owns the selected turn.
+
+On macOS, use the Codex desktop app and Superagent on the same App Server if new threads should appear in an already open sidebar. The Desktop profile keeps folder registration and trust prompts when `localCodexSocket` points to the standard `~/.codex/app-server-control/app-server-control.sock` in the default Codex home. Set the field to its absolute path and restart DSH.
+
+The desktop build tested here (`26.1201.41126`) accepts an explicit Unix WebSocket URL at launch. Start the daemon with the desktop app's bundled CLI and, after fully quitting Codex, open it with that URL. This keeps the endpoint on the user's Unix socket.
+
+```sh
+/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex app-server daemon start
+open --env "CODEX_APP_SERVER_WS_URL=ws+unix://localhost${HOME}/.codex/app-server-control/app-server-control.sock:/rpc" -b com.openai.codex
+```
+
+The launch option applies to the new app process. To use the same backend on a later cold start, rerun these commands. A normal Finder launch can use a separate App Server. The tested desktop build disables its account workspace switching service while the explicit App Server URL is set.
 
 ## Start and stop
 

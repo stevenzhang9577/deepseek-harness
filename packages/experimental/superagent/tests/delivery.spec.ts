@@ -85,14 +85,14 @@ it.each(['pending', 'consumed', 'live'] as const)(
   'recognizes legacy plugin identity in %s input without rewriting it',
   async (location) => {
     // Bypass TypeScript's current source union to construct the retired serialized shape.
-    const old: UserMessage = JSON.parse(
+    const old = JSON.parse(
       JSON.stringify({
         id: 'dsh-superagent:request',
         role: 'user',
         content: [],
         source: { kind: 'plugin', plugin: 'dsh-superagent', form: 'relay' },
       }),
-    )
+    ) as UserMessage
     const before = JSON.stringify(old)
     const f = await fixture(location === 'consumed' ? [old] : [])
     if (location === 'pending') f.inbox.nextTurn.push(old)
@@ -112,14 +112,14 @@ it.each(['pending', 'consumed', 'live'] as const)(
 it.each(['another-plugin', undefined])(
   'does not treat a legacy plugin source %s as this producer',
   async (plugin) => {
-    const old: UserMessage = JSON.parse(
+    const old = JSON.parse(
       JSON.stringify({
         id: 'dsh-superagent:request',
         role: 'user',
         content: [],
         source: { kind: 'plugin', plugin, form: 'relay' },
       }),
-    )
+    ) as UserMessage
     const f = await fixture([old])
     await f.send()
     expect(f.steer).toHaveBeenCalledOnce()

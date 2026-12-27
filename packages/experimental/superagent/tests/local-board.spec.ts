@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { Store } from '../src/app/store.ts'
 import { KV } from '../src/kv.ts'
-import { LocalBoard } from '../src/local/board.ts'
-import type { BoardSession } from '../src/local/board-types.ts'
+import { BoardPages, LocalBoard } from '../src/local/board.ts'
+import { codexThreadLink, type BoardSession } from '../src/local/board-types.ts'
 import type { LocalTask } from '../src/local/contracts.ts'
 
 const old = Date.UTC(2022, 1, 1)
@@ -26,6 +26,86 @@ function setup() {
   return { list, store, open }
 }
 const rows = (board: LocalBoard) => board.view(new Set(), []).rows
+
+it('pages a 5,000-session directory, including old matches and only changed rows on refresh', () => {
+  const pages = new BoardPages()
+  const records = Array.from({ length: 5000 }, (_, index) => {
+    const id = `00000000-1111-4444-8555-${String(index).padStart(12, '0')}`
+    const group = index % 2 ? 'recent' as const : 'archive' as const
+    const session = { source: 'codex' as const, id, title: `Project planning ${index}`, updatedAt: old - index,
+      project: `/work/sample-${index}` }
+    return { key: `codex:${id}`, status: 'recent' as const, at: session.updatedAt, group, source: session.source, session,
+      later: false, title: session.title, cwd: session.project }
+  })
+  const view = { rows: records, days: null, catalog: 'ready' as const, canShareCodex: false, unavailableSources: [] }
+  const query = { archive: false, limits: {}, source: '' as const, project: '', query: '' }
+  const first = pages.read(view, query)
+  if ('unchanged' in first) throw new Error('Expected first page')
+  expect(first.rows).toHaveLength(8)
+  expect(first.counts).toMatchObject({ recent: 2500, archive: 0 })
+  expect(JSON.stringify(first).length).toBeLessThan(10_000)
+  expect(JSON.stringify(first)).not.toContain('Project planning 0"')
+  expect(pages.read(view, { ...query, revision: first.revision })).toEqual({ unchanged: true })
+  const next = pages.read(view, { ...query, revision: first.revision, limits: { recent: 16 } })
+  if ('unchanged' in next) throw new Error('Expected expanded list')
+  expect(next.rows.slice(0, 8)).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
+  records[1]!.title = 'Updated task'
+  const changed = pages.read(view, { ...query, revision: first.revision })
+  if ('unchanged' in changed) throw new Error('Expected one change')
+  expect(changed.rows.filter(item => typeof item !== 'number')).toEqual([records[1]])
+  expect(pages.read(view, { ...query, archive: true, query: 'planning 4998' })).toMatchObject({ rows: [records[4998]] })
+  expect(pages.read(view, { ...query, source: 'claude' })).toMatchObject({ rows: [] })
+  expect(new BoardPages().read(view, { ...query, revision: first.revision })).toMatchObject({ rows: [records[1], ...first.rows.slice(1)] })
+})
+
+it('requests only the saved identifiers belonging to each provider after the board reopens', async () => {
+  const { store } = setup()
+  const saved = { ...session(), source: 'claude' as const }
+  store.set(KV.local.placement(`claude:${saved.id}`), { later: true })
+  store.set(KV.local.placement(`claude:${randomUUID()}`), { archivedThrough: old })
+  store.set(KV.local.placement(`agy:${randomUUID()}`), { later: true })
+  const claude = vi.fn(async (_signal: AbortSignal, pinned: readonly string[]) => pinned.includes(saved.id) ? [saved] : [])
+  const board = new LocalBoard(store, { claude }, new AbortController().signal, false)
+  rows(board)
+  await board.drain()
+  expect(claude.mock.calls[0]?.[1]).toEqual([saved.id])
+  expect(rows(board)).toMatchObject([{ group: 'later', key: `claude:${saved.id}` }])
+})
+
+it('keeps a queued continuation independently actionable beside the active thread and retains its native project name', async () => {
+  const { store, list, open } = setup()
+  const native = session('running')
+  const managed = { projectId: 'project-1', projectName: 'Mobile release' }
+  const active = { ...receipt(native, 'running'), managed }
+  const queued = { ...receipt(native, 'queued'), managed: { ...managed, parentId: active.id } }
+  for (const task of [active, queued]) store.set(KV.local.task(task.id), task)
+  list.mockResolvedValue([native])
+  const board = open()
+  board.setDays(1)
+  rows(board)
+  board.setLater(`task:${queued.id}`, true)
+  await board.drain()
+  expect(board.view(new Set(), [active]).rows).toEqual(expect.arrayContaining([
+    expect.objectContaining({ key: `task:${queued.id}`, taskId: queued.id, projectName: managed.projectName, status: 'queued', group: 'working' }),
+    expect.objectContaining({ key: `codex:${native.id}`, taskId: active.id, projectName: managed.projectName, status: 'running', group: 'working' }),
+  ]))
+  expect(rows(board).find(row => row.key === `codex:${native.id}`)).toMatchObject({ projectName: managed.projectName, status: 'running' })
+})
+
+it('links only the Codex thread recorded by the selected receipt or its exact queued continuation', () => {
+  const native = session()
+  const task = receipt(native, 'completed')
+  const link = `codex://threads/${native.id}`
+  expect(codexThreadLink(task)).toBe(link)
+  expect(codexThreadLink({ ...task, status: 'queued' })).toBe(link)
+  const rejected: LocalTask[] = [
+    receipt(native, 'draft'), { ...task, status: 'unknown', forwardedTo: randomUUID() },
+    { ...task, session: { ...native, source: 'claude' } }, { ...task, session: { ...native, id: '../other' } },
+    { ...task, status: 'queued', target: { kind: 'new', source: 'codex', cwd: task.cwd, access: 'read-only' } },
+    { ...task, status: 'queued', target: { kind: 'resume', source: 'codex', id: randomUUID(), access: 'read-only' } },
+  ]
+  for (const item of rejected) expect(codexThreadLink(item)).toBeUndefined()
+})
 
 it('files idle receipts only after reading the Codex directory and retains restoration across reloads', async () => {
   const { store, list, open } = setup()

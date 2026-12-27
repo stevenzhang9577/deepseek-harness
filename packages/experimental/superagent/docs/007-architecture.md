@@ -298,14 +298,18 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/limits.ts` | The limits of the values a person sets, which the settings schemas check and the panel's fields offer |
 | `src/kv.ts` | `KV`: every family of `kv` records with its key, its value's type and its owner, and the `Key` and `Family` types the Store and `SourceContext.state` take |
 | `src/analysis/contracts.ts`, `src/analysis/errors.ts` | Local history and report values, validated request and model output, and analysis failures |
-| `src/analysis/sources.ts`, `src/analysis/dsh.ts`, `src/analysis/codex.ts`, `src/analysis/claude.ts` | Read-only history sources and normalization of visible messages, tool activity, and original record positions |
+| `src/analysis/sources.ts`, `src/analysis/dsh.ts`, `src/analysis/codex.ts`, `src/analysis/claude.ts` | Native project and session metadata for dispatch, and separate history readers for messages, tool activity, and original record positions |
 | `src/analysis/engine.ts` | Preview snapshots, bounded tool-free model requests, validated evidence references, and profile-local report storage |
 | `src/client/transfer.tsx` | Editable cross-agent handoff notes |
 | `src/client/analysis.tsx` | Local catalog, approved scope preview, saved reports, and evidence dialogs |
-| `src/client/board.tsx`, `src/client/board-detail.tsx` | Workbench entry, archive search, progress timeline and instructions addressed to one session or live turn |
+| `src/client/board.tsx`, `src/client/board-detail.tsx` | Workbench and archive search, progress timeline and actions for one session or live turn |
+| `src/client/instructions.ts` | Unsent text, outstanding requests and retry IDs by recipient while the panel is open |
 | `src/local/board.ts`, `src/local/board-types.ts` | Home and archive membership from the native directory, task receipts and saved filing choices |
 | `src/local/chat.ts`, `src/client/workbench.tsx` | The owner conversation, local history and task tools, draft review, recipient selection, and native approvals |
 | `src/local/contracts.ts`, `src/local/workbench.ts` | Local task and control requests, durable receipts, one active writer per project, and owner interactions |
+| `src/local/managed-codex.ts` | Managed batches, queued tasks, activity observations, exact-thread replies and recovery of uncertain writers |
+| `src/local/codex-projects.ts` | Native project lookup, creation and working directory selection |
+| `src/local/desktop-projects.ts` | Register the local project directory through Codex Desktop and resolve the corresponding App Server project |
 | `src/local/native.ts`, `src/local/codex.ts`, `src/local/claude.ts`, `src/local/agy.ts` | CLI selection, Codex App Server, Claude Agent SDK and Antigravity ACP history and turns |
 | `src/core/model.ts` | The domain types, among them the typed Ticket and `MandateBasis`, with `threadKey`, `ticketOutcome`, `reached`, `followupOwners`, `settled`, `waitsForPerson`, `liveTicket`, `runningAssignment`, `latestAssignment` and `latestReport` |
 | `src/core/ports.ts` | The ports: `Repositories`, `Policy`, `SourceScope`, `Assessor`, `Executor`, `Outbox`, and the domain events |
@@ -416,8 +420,13 @@ The bundle mounts one Host row and five Session presets. The Host entry register
 | Test | Covers |
 | --- | --- |
 | `tests/analysis.spec.ts` | Review consent, request logging, citation validation, and external transcript normalization |
+| `tests/local-agy.spec.ts` | Preserve Antigravity account verification responses and report them as failed turns |
 | `tests/local-claude.spec.ts` | Resume the original Claude session, refuse a running writer, and wait for a native delivery receipt |
 | `tests/local-codex.spec.ts` | Bind live input and approvals to the observed shared turn, and disconnect independently of interruption |
+| `tests/local-codex-projects.spec.ts` | Resolve native projects, verify durable thread membership and require a confirmed idle thread for recovery |
+| `tests/local-desktop-projects.spec.ts` | Resolve registered desktop folders and wait for the app to register a new project before dispatch |
+| `tests/local-managed-chat.spec.ts` | Verify owner and background message origins, directed task replies and chat receipts |
+| `tests/local-managed-workbench.spec.ts` | Dispatch independent tasks concurrently, route decisions, review quiet turns and recover queued work across restarts |
 | `tests/local-board.spec.ts` | Restore archived work, retain pending or protected sessions and reconcile live and historical receipts |
 | `tests/local-task-receipts.spec.ts` | Read draft, live, completed, and recovered task receipts through the supervisor's registered tool |
 | `tests/core-engine.spec.ts` | Domain rules on in-memory repositories: receiving, Eval, fan-out, resume and stop, interrupted Assignments, the pause, Policy changes, reports and outcomes, attaching, replies, failed deliveries and dismissed problems |

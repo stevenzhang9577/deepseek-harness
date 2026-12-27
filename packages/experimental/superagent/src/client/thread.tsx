@@ -1,5 +1,5 @@
 /** Thread detail page: Trigger timeline with gap-free pagination, Decisions, subscribed Tickets, and correlated Threads. */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { ApiError, usePoll, type ThreadPageView, type TriggerRow } from './api.ts'
 import { Button, DisclosureRow, Icon, Tag } from './controls.tsx'
 import { decisionMark } from './marks.ts'
@@ -35,8 +35,8 @@ function TriggerItem({ trigger, earlier, target, subscribed, requeue }: {
   const { t, navigate } = usePanel()
   const ticketId = trigger.disposition.decision?.ticketId
   const scroll = (element: HTMLLIElement | null) => {
-    if (element && target === trigger.id
-      && !element.dataset.scrolled) { element.dataset.scrolled = '1'; element.scrollIntoView?.({ block: 'center' }) }
+    if (element && typeof element.scrollIntoView === 'function' && target === trigger.id
+      && !element.dataset.scrolled) { element.dataset.scrolled = '1'; element.scrollIntoView({ block: 'center' }) }
   }
   return <li id={`trigger-${trigger.id}`} className={`dt-event${target === trigger.id ? ' dt-highlight' : ''}${trigger.human ? ''
     : ' dt-event-quiet'}`} ref={scroll}>
@@ -49,7 +49,7 @@ function TriggerItem({ trigger, earlier, target, subscribed, requeue }: {
     <div className="dt-event-foot">
       {triggerTags(t, trigger, subscribed)}
       {ticketId && !subscribed.has(ticketId) && <button type="button" className="dt-textlink dt-icon-link"
-        onClick={() => navigate({ page: 'execution', id: ticketId })}>{t('openTicket')}</button>}
+        onClick={() => { navigate({ page: 'execution', id: ticketId }) }}>{t('openTicket')}</button>}
       {requeue && <button type="button" className="dt-textlink dt-icon-link dt-reveal" disabled={requeue.busy} aria-busy={requeue.busy}
         onClick={requeue.run}>
         <Icon name="refresh" size={13} />{t('requeue')}
@@ -89,7 +89,7 @@ function useThreadTimeline(key: string, target: string | undefined) {
   }, [missing, call, key, target, notify])
   const gap = !!newest && gapBetween(newest, older)
   useEffect(() => {
-    if (!gap || !newest || !older) return
+    if (!gap || !older) return
     let active = true
     const fill = async () => {
       let run = newest.timeline, cursor = newest.earlier
@@ -117,6 +117,14 @@ export function ThreadPage({ id, target }: { id: string; target?: string | undef
     const result = await call('POST triggers/:id/requeue', { id: trigger })
     if (!result.queued) notify(t('requeueAlready'))
   }, { reload })
+  const toggleDecisions = useCallback(() => { setDecisionsOpen(!decisionsOpen) }, [decisionsOpen])
+  const loadEarlier = useCallback(() => { if (data) void earlier.run(data) }, [earlier, data])
+  const unsubscribe = useCallback(async () => {
+    if (!data) return
+    const result = await call('POST threads/:key/unsubscribe', { key: data.key })
+    if (result.context_delivery === 'pending') notify(t('unsubscribePending'))
+    await reload()
+  }, [call, data, notify, t, reload])
   if (!data) return <><PageHead
     title={t('term.thread')} />{error instanceof ApiError && error.missing ? <Hint>{t('threadNotFound')}</Hint> : <LoadState
     error={error} loading />}</>
@@ -124,11 +132,6 @@ export function ThreadPage({ id, target }: { id: string; target?: string | undef
   // Never fold a deep-linked `target` Trigger into an automated run.
   const sender = (trigger: TriggerRow) => !trigger.human && trigger.id !== target ? `${trigger.actor.source}:${trigger.actor.id}`
     : undefined
-  const unsubscribe = async () => {
-    const result = await call('POST threads/:key/unsubscribe', { key: data.key })
-    if (result.context_delivery === 'pending') notify(t('unsubscribePending'))
-    await reload()
-  }
   return <>
     <PageHead title={readableMarkers(t, data.title)}>{data.url && <ActionLink href={data.url}>{t('openOriginal')}</ActionLink>}</PageHead>
     {error && <LoadState error={error} loading={false} />}
@@ -147,13 +150,13 @@ export function ThreadPage({ id, target }: { id: string; target?: string | undef
     </Section>}
     {data.decisions.length > 0 && <DisclosureRow icon={<Icon name="decision" />} title={t('threadDecisions',
       { count: data.decisions.length })} open={decisionsOpen}
-    onToggle={() => setDecisionsOpen(!decisionsOpen)}>
+    onToggle={toggleDecisions}>
       <div className="dt-disclosure-body"><ul className="dt-list">{data.decisions.map(decision => <DecisionLine key={decision.id}
         decision={decision} />)}</ul></div>
     </DisclosureRow>}
     {data.correlated.length > 0 && <Section title={t('term.correlation')}>
       <ul className="dt-plain-list">{data.correlated.map(item => <li key={item.key}>
-        <button type="button" className="dt-textlink" onClick={() => navigate({ page: 'trigger', id: item.key })}>{readableMarkers(t,
+        <button type="button" className="dt-textlink" onClick={() => { navigate({ page: 'trigger', id: item.key }) }}>{readableMarkers(t,
           item.title)}</button>
       </li>)}</ul>
     </Section>}
@@ -165,7 +168,7 @@ export function ThreadPage({ id, target }: { id: string; target?: string | undef
         : <Hint>{t('noTriggers')}</Hint>}
       {data.earlier && <div>
         <Button variant="outline" size="sm" icon={<Icon name="chevron-down"
-          size={14} />} disabled={earlier.busy} onClick={() => { void earlier.run(data) }}>
+          size={14} />} disabled={earlier.busy} onClick={loadEarlier}>
           {t('loadEarlier')}
         </Button>
       </div>}

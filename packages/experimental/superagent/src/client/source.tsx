@@ -1,5 +1,5 @@
 /** Source status view (health, filtered Triggers, dropped replies) and Source settings cards. */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { FieldSpec } from '../sources/kind.ts'
 import { usePoll, type DroppedReply, type SourceStatusRow, type SourceView } from './api.ts'
 import { DisclosureRow, Dot, Icon, InfoTip, Switch, Tag } from './controls.tsx'
@@ -16,21 +16,26 @@ function SourceCard({ source }: { source: SourceView }) {
   const { running } = usePanelData()
   const { reload } = useSettings()
   const [advancedOpen, setAdvancedOpen] = useState(false)
-  const refreshLabels = async () => { const { added } = await call('POST sources/:id/labels',
-    { id: source.id }); await reload(); return added }
+  const refreshLabels = useCallback(async () => { const { added } = await call('POST sources/:id/labels',
+    { id: source.id }); await reload(); return added }, [call, source, reload])
   const draft = useBlockDraft(`source:${source.id}`, source.value, source.revision)
   const value = draft.value
   const { problem, value: saved } = source
-  const changed = (key: string) => String(value.config[key] ?? '') !== String(saved.config[key] ?? '')
+  const changed = (key: string) => JSON.stringify(value.config[key] ?? '') !== JSON.stringify(saved.config[key] ?? '')
   // Saving a modified setup-sensitive field restarts dsh-superagent, interrupting running Assignments.
   const restarts = draft.dirty && source.restarts.some(changed)
   const description = localized(t, source.description)
+  const changeField = useCallback((key: string, next: unknown) => {
+    draft.edit({ ...value, config: { ...value.config, [key]: next } })
+  }, [draft.edit, value])
   // Hide derived facts for unsaved field edits until the new value is saved.
   const field = (spec: FieldSpec) => <SourceField key={spec.key} field={spec} value={value.config[spec.key]} saved={saved.config[spec.key]}
     labels={source.labels}
     refreshLabels={refreshLabels} fact={spec.type === 'fact' || !changed(spec.key) ? source.facts[spec.key] : undefined}
-    onChange={next => draft.edit({ ...value, config: { ...value.config, [spec.key]: next } })} />
+    onChange={changeField} />
   const advanced = source.fields.filter(spec => spec.advanced)
+  const changeEnabled = useCallback((enabled: boolean) => { draft.edit({ ...value, enabled }) }, [draft.edit, value])
+  const toggleAdvanced = useCallback(() => { setAdvancedOpen(!advancedOpen) }, [advancedOpen])
   return <form id={`dt-source-${source.id}`} className="dt-card" onSubmit={(event) => { void draft.submit(event) }}>
     <Fields disabled={draft.busy}>
       <div className="dt-card-head">
@@ -40,7 +45,7 @@ function SourceCard({ source }: { source: SourceView }) {
             {!source.installed && <Tag tone="warning">{t('sourceNotInstalled')}</Tag>}
           </div>
         </div>
-        {source.installed && <Switch checked={value.enabled} onChange={enabled => draft.edit({ ...value, enabled })}
+        {source.installed && <Switch checked={value.enabled} onChange={changeEnabled}
           label={t('sourceEnable', { name: localized(t, source.title) })} />}
       </div>
       {problem && <div className="dt-row-buttons">
@@ -49,7 +54,7 @@ function SourceCard({ source }: { source: SourceView }) {
       {!source.installed && <Hint>{t('sourceNotInstalledHint')}</Hint>}
       {source.installed && source.fields.filter(spec => !spec.advanced).map(field)}
       {source.installed && advanced.length > 0 && <DisclosureRow icon={<Icon name="settings" />} title={t('advanced')} open={advancedOpen}
-        onToggle={() => setAdvancedOpen(!advancedOpen)}>
+        onToggle={toggleAdvanced}>
         <div className="dt-disclosure-body">{advanced.map(field)}</div>
       </DisclosureRow>}
     </Fields>
@@ -60,7 +65,11 @@ function SourceCard({ source }: { source: SourceView }) {
 
 export function SourceSettings({ focus }: { focus?: string }) {
   const { sources } = useSettings().settings
-  useEffect(() => { if (focus) document.getElementById(`dt-source-${focus}`)?.scrollIntoView?.({ block: 'start' }) }, [focus])
+  useEffect(() => {
+    if (!focus) return
+    const card = document.getElementById(`dt-source-${focus}`)
+    if (typeof card?.scrollIntoView === 'function') card.scrollIntoView({ block: 'start' })
+  }, [focus])
   return <div className="dt-form">
     {sources.map(source => <SourceCard key={source.id} source={source} />)}
     <ConfigHistory blocks={['source:']} />
@@ -74,9 +83,10 @@ function DroppedReplies({ items }: { items: DroppedReply[] }) {
   const target = (item: DroppedReply): { route: Route; name: string } | undefined => item.ticket
     ? { route: { page: 'execution', id: item.ticket.id }, name: item.ticket.title }
     : item.thread ? { route: { page: 'trigger', id: item.thread }, name: t('term.thread') } : undefined
+  const toggleOpen = useCallback(() => { setOpen(!open) }, [open])
   return <DisclosureRow icon={<Icon name="dismiss" />} title={<>{t('sourceDroppedTitle')} <span
     className="dt-count">{items.length}</span></>} open={open}
-  onToggle={() => setOpen(!open)}>
+  onToggle={toggleOpen}>
     <div className="dt-disclosure-body">
       <Hint>{t('sourceDroppedHint')}</Hint>
       <ul className="dt-list">{items.map((item) => {
@@ -85,7 +95,7 @@ function DroppedReplies({ items }: { items: DroppedReply[] }) {
           <div className="dt-row-title dt-line">{readableMarkers(t, item.preview) || t('empty')}</div>
           <div className="dt-row-meta">
             <Tag tone="neutral">{reasonLabel(t, item.dropped.reason)}</Tag><When at={item.dropped.at} />
-            {link && <button type="button" className="dt-textlink" onClick={() => navigate(link.route)}>{link.name}</button>}
+            {link && <button type="button" className="dt-textlink" onClick={() => { navigate(link.route) }}>{link.name}</button>}
           </div>
         </div></li>
       })}</ul>
@@ -102,6 +112,7 @@ function SourceRow({ source }: { source: SourceStatusRow }) {
   // Omit healthy parts and suppress per-part notes when a setup problem already explains why the Source is stopped.
   const notes = source.enabled && !problem && !setup?.problem ? source.health.filter(item => item.state === 'error'
     || item.state === 'paused') : []
+  const toggleFiltered = useCallback(() => { setFilteredOpen(!filteredOpen) }, [filteredOpen])
   return <li className="dt-row">
     <Dot state={dot} label={state} />
     <div className="dt-row-main">
@@ -114,7 +125,7 @@ function SourceRow({ source }: { source: SourceStatusRow }) {
       </div>
       {problem && <p className="dt-error">
         <SetupMessage problem={problem} lead /> <button type="button" className="dt-textlink"
-          onClick={() => navigate(settingsRoute('source', { source: source.id }))}>
+          onClick={() => { navigate(settingsRoute('source', { source: source.id })) }}>
           {t('sourceOpenSettings')}
         </button>
       </p>}
@@ -123,7 +134,7 @@ function SourceRow({ source }: { source: SourceStatusRow }) {
           item)}</span>
       </p>)}
       {source.filtered.length > 0 && <DisclosureRow icon={<Icon name="filter" />} title={t('sourceFilteredTitle')} open={filteredOpen}
-        onToggle={() => setFilteredOpen(!filteredOpen)}>
+        onToggle={toggleFiltered}>
         <div className="dt-disclosure-body">
           <ul className="dt-list">{source.filtered.map(item => <li key={item.id} className="dt-row"><Dot state="idle" /><div
             className="dt-row-main">
@@ -148,7 +159,7 @@ export function SourceStatus() {
     <StatusHead hint={t('sourceStatusIntro')} settings="source" />
     {elsewhere && <p className="dt-error">
       <SetupMessage problem={elsewhere} lead /> <button type="button" className="dt-textlink"
-        onClick={() => navigate(setupPage(elsewhere.place))}>{t('setupFixLink')}</button>
+        onClick={() => { navigate(setupPage(elsewhere.place)) }}>{t('setupFixLink')}</button>
     </p>}
     <LoadState error={error} loading={!data} />
     {data && <ul className="dt-list">{data.map(source => <SourceRow key={source.id} source={source} />)}</ul>}

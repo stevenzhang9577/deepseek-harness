@@ -1,7 +1,8 @@
+import { matching } from './fixtures/matching.ts'
 import { requireValue } from '../src/core/errors.ts'
 import { execFile } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -42,7 +43,7 @@ const machine = (overrides: Partial<Machine> = {}): Machine => ({ ...machineOf(C
 /** Runs commands like worker shells do, but locally: the stand-ins first on PATH, then the system's git. */
 const probe: Probe = async argv => (await exec(requireValue(argv[0]), argv.slice(1), { env: { PATH: path, HOME: dir } })).stdout
 const setupError = (place: string, code: string, values: Record<string, unknown> = {}) =>
-  expect.objectContaining({ place, code, values: expect.objectContaining(values) })
+  matching.objectContaining({ place, code, values: matching.objectContaining(values) })
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'deployment-'))
@@ -80,15 +81,23 @@ describe('configuration schema', () => {
   it('requires only the state directory and reads the editable fields through references', () => {
     expect(() => machineOf(Config({}))).toThrow('stateDir')
     const read = machineOf(Config({ stateDir: join(dir, 'state') }))
-    // Limits are volatile references that the loader updates in place and callers read when used.
+    // Volatile references are updated in place and read when used.
     expect({
       ...read,
+      localCodexProjectRoot: read.localCodexProjectRoot.get(),
+      localCodexIdleMs: read.localCodexIdleMs.get(),
+      localClaudeUseUserConnection: read.localClaudeUseUserConnection.get(),
+      localClaudeModel: read.localClaudeModel.get(),
       promptMaxChars: read.promptMaxChars.get(),
       admissionContextMaxPages: read.admissionContextMaxPages.get(),
       admissionContextTimeoutMs: read.admissionContextTimeoutMs.get(),
     }).toEqual({
       stateDir: join(dir, 'state'),
       enableFeishu: false,
+      localCodexProjectRoot: join(homedir(), 'Projects', 'Superagent'),
+      localCodexIdleMs: 300_000,
+      localClaudeUseUserConnection: false,
+      localClaudeModel: undefined,
       workerPermissionMode: 'workspace-write',
       governedMergeReviewers: [],
       promptMaxChars: 100000,
@@ -98,10 +107,33 @@ describe('configuration schema', () => {
     expect(() => Config(minimal({ stateDir: 'relative/dir' }))).toThrow()
     expect(() => Config(minimal({ stateDir: '~/dir' }))).toThrow()
   })
+  it('keeps Claude user connection and model overrides explicit', () => {
+    const machine = machineOf(Config(minimal({ localClaudeUseUserConnection: true, localClaudeModel: 'auto/glm-5.3' })))
+    expect(machine.localClaudeUseUserConnection.get()).toBe(true)
+    expect(machine.localClaudeModel.get()).toBe('auto/glm-5.3')
+    for (const model of ['', '--bare', 'model with spaces', 'model\n']) {
+      expect(() => Config(minimal({ localClaudeModel: model }))).toThrow()
+    }
+  })
   it('uses the Desktop state directory only when it has no override', () => {
     expect(machineOf(Config({}), '/srv/default').stateDir).toBe('/srv/default')
     expect(machineOf(Config({ stateDir: '/srv/custom' }), '/srv/default').stateDir).toBe('/srv/custom')
     expect(() => machineOf(Config({}))).toThrow('Set stateDir')
+  })
+  it('keeps desktop project registration on the owner’s local Codex home and server', () => {
+    const machine = Config({ stateDir: join(dir, 'state') })
+    const daemon = Config({ localCodexSocket: join(homedir(), '.codex', 'app-server-control', 'app-server-control.sock') })
+    const desktop = process.platform === 'darwin' ? true : undefined
+    vi.stubEnv('CODEX_HOME', join(homedir(), '.codex'))
+    try {
+      expect(machineOf(machine, '/desktop/state').desktopCodexProjects).toBe(desktop)
+      expect(machineOf(daemon, '/desktop/state').desktopCodexProjects).toBe(desktop)
+      expect(machineOf(machine).desktopCodexProjects).toBeUndefined()
+      expect(machineOf(Config({ localCodexSocket: '/shared/socket' }), '/desktop/state').desktopCodexProjects).toBeUndefined()
+      vi.stubEnv('CODEX_HOME', join(dir, 'isolated-codex'))
+      expect(machineOf(machine, '/desktop/state').desktopCodexProjects).toBeUndefined()
+      expect(machineOf(daemon, '/desktop/state').desktopCodexProjects).toBeUndefined()
+    } finally { vi.unstubAllEnvs() }
   })
   it('names keys the configuration does not define, and where the values of older keys live now', () => {
     const raw = minimal({
@@ -170,7 +202,7 @@ describe('setup', () => {
       join(dir, 'bin', 'gh-outsider'),
       'case "$*" in\n  "api user") echo \'{"login":"Agent-Bot","id":7}\' ;;\n  *) echo \'HTTP 404\' >&2; exit 1 ;;\nesac',
     )
-    const output: unknown = expect.stringContaining('HTTP 404')
+    const output: unknown = matching.stringContaining('HTTP 404')
     await needs(
       'github',
       'repositoryUnreadable',
@@ -215,6 +247,6 @@ describe('setup', () => {
     )
     await refuses('feishuNoBot')
     program(join(dir, 'bin', 'lark-cli'), 'echo "not configured" >&2; exit 1')
-    await refuses('feishuCliFailed', { output: expect.stringContaining('not configured') })
+    await refuses('feishuCliFailed', { output: matching.stringContaining('not configured') })
   })
 })

@@ -94,7 +94,8 @@ it('reads an empty list and returns draft, running, and completed tasks together
     const next = { id: randomUUID(), target, cwd, status: 'running' }
     provider.mockImplementationOnce(() => nextFinished.promise)
     await workbench.start({ id: next.id, target, prompt: 'Read the remaining files.' })
-    const receipts = [next, { ...running, status: 'completed', session, response: response.slice(0, 2000) }, draft]
+    const receipts = [next, { ...running, status: 'completed', session,
+      response: `${response.slice(0, 998)}\n[…]\n${response.slice(-997)}`, partial: true }, draft]
     const batch = await execute(call('first-read'), call('second-read'))
     expect(batch).toHaveLength(2)
     for (const result of batch) {
@@ -162,16 +163,16 @@ it('retires unanswered questions when their exact turn ends and consumes each re
     const ask = () => run.ask!([{ id: 'scope', question: 'Which records?' }], run.signal)
     const first = ask()
     const firstId = workbench.selectedTask(task.id).questions![0]!.id
-    expect(() => workbench.answer(firstId, { wrong: 'One' })).toThrow('requestConflict')
+    expect(() => { workbench.answer(firstId, { wrong: 'One' }) }).toThrow('requestConflict')
     workbench.answer(firstId, { scope: 'All' })
-    expect(() => workbench.answer(firstId, { scope: 'All' })).toThrow('approvalGone')
+    expect(() => { workbench.answer(firstId, { scope: 'All' }) }).toThrow('approvalGone')
     await expect(first).resolves.toEqual({ scope: 'All' })
     const abandoned = ask()
     const secondId = workbench.selectedTask(task.id).questions![0]!.id
     finish.resolve('completed')
     await expect(abandoned).resolves.toEqual({})
     expect(workbench.selectedTask(task.id).questions).toEqual([])
-    expect(() => workbench.answer(secondId, { scope: 'Two' })).toThrow('approvalGone')
+    expect(() => { workbench.answer(secondId, { scope: 'Two' }) }).toThrow('approvalGone')
   } finally { finish.resolve('completed'); await workbench.drain(); native.mockRestore() }
 })
 
@@ -195,6 +196,21 @@ it('keeps handoff results under the original question and returns only the revie
       { id: parentId, transfer: undefined, response: undefined, artifacts: undefined },
       { id, transfer: input.transfer, response: 'Output from Codex', artifacts: ['review.md'] },
     ])
+    const note = randomUUID()
+    store.set(KV.local.task(note), { target, id: note, cwd: target.cwd, status: 'forwarded', forwardedTo: parentId,
+      prompt: 'Appended instruction', createdAt: 2, supervisor: true })
+    store.set(KV.local.children(parentId), [id, note])
+    const chain = [id]
+    for (let index = 0; index < 40; index++) {
+      const previous = chain.at(-1)!
+      const next = randomUUID()
+      store.set(KV.local.task(next), { ...input, id: next, transfer: { from, parentId: previous }, cwd: target.cwd,
+        status: 'completed', supervisor: false, createdAt: index + 3 })
+      store.set(KV.local.children(previous), [next])
+      chain.push(next)
+    }
+    expect(workbench.selectedTask(parentId).tasks.map(task => task.id)).toEqual([parentId, note])
+    expect((await workbench.view()).tasks).toHaveLength(chain.length + 2)
     expect(() => workbench.returnToDsh(parentId, requestId, 'Not a handoff result')).toThrow()
     expect(admit).not.toHaveBeenCalled()
     await expect(workbench.returnToDsh(id, requestId, 'Share only the reviewed finding.')).resolves.toEqual({ accepted: true })

@@ -12,6 +12,7 @@ import {
   commentTrigger,
   CommentSchema,
   githubAddress,
+  githubPage,
   issueTrigger,
   IssueSchema,
   pullTrigger,
@@ -302,8 +303,9 @@ async function watch(ctx: SourceContext, signal: AbortSignal): Promise<void> {
     ctx.report('github', health('paused', 'setupPending'))
     return
   }
-  while (!signal.aborted) {
-    const config = ctx.config<GithubConfig>(SOURCE)
+  const stoppedWatching = () => signal.aborted
+  while (!stoppedWatching()) {
+    const config = ctx.config(SOURCE)
     try {
       if (config) interval = await pollRound(ctx, signal)
       else ctx.report('github', health('paused', 'sourceOff'))
@@ -313,7 +315,7 @@ async function watch(ctx: SourceContext, signal: AbortSignal): Promise<void> {
       const failed = pollFailure(failures, config?.failuresBeforeError ?? 1, error)
       if (!signal.aborted && failed) ctx.report('github', failed)
     }
-    await pause(Math.max(interval, ctx.config<GithubConfig>(SOURCE)?.pollSeconds ?? 60) * 1000, signal)
+    await pause(Math.max(interval, ctx.config(SOURCE)?.pollSeconds ?? 60) * 1000, signal)
   }
 }
 interface Round {
@@ -353,10 +355,15 @@ function failed(ctx: SourceContext, round: Round, number: number, error: unknown
   else round.failures.push(`#${number}: ${String(error)}`)
   ctx.threads.patch(`github:${number}`, { pollError: String(error) })
 }
-function included(raw: string): { headers: string; body: string } {
+async function listedItems<Item>(commands: SourceContext['commands'], path: string, schema: z.ZodType<Item>, tally: Tally,
+  flags: string[] = []) {
+  const raw = await commands.api(path, '--include', ...flags)
   const split = raw.search(/\r?\n\r?\n/)
   if (split < 0) throw new Error('GitHub returned no HTTP headers')
-  return { headers: raw.slice(0, split), body: raw.slice(split).trim() }
+  const headers = raw.slice(0, split)
+  if (/^link:.*rel="next"/im.test(headers)) return { headers, items: await commands.pages(schema, path, tally) }
+  const items = validItems(schema, z.array(z.unknown()).parse(JSON.parse(raw.slice(split))), tally)
+  return { headers, items, etag: /^etag:\s*(.+)$/im.exec(headers)?.[1]?.trim() }
 }
 const ListedSchema = CommentSchema.extend({
   issue_url: z.string().nullish(),
@@ -380,7 +387,7 @@ const STREAMS = [
  * resets when switched off, and fails independently.
  */
 async function pollRepository(ctx: SourceContext, round: Round): Promise<void> {
-  const config = ctx.config<GithubConfig>(SOURCE)
+  const config = ctx.config(SOURCE)
   if (!config) return
   for (const stream of STREAMS) {
     if (stopped(ctx, round)) return
@@ -408,9 +415,8 @@ async function pollRepository(ctx: SourceContext, round: Round): Promise<void> {
 }
 /**
  * Polls one repository-wide event stream (oldest first) since its cursor and steps the cursor to five seconds before the
- * newest item (`cursorAt`), relying on Trigger ID deduplication so repeated messages are no-ops. While the cursor stays
- * unchanged (including when clamped to the hourly horizon), sending the last page's ETag makes an unchanged list return
- * HTTP 304 and cost no rate limit. Items from before their kind was switched on or beyond the horizon are ignored.
+ * newest item (`cursorAt`) after all pages arrive. Trigger IDs deduplicate repeated messages. Only single-page lists can
+ * reuse an ETag at an unchanged cursor. Items from before their kind was switched on or beyond the horizon are ignored.
  */
 async function readStream(
   ctx: SourceContext,
@@ -432,16 +438,15 @@ async function readStream(
   const horizon = Math.floor((Date.parse(round.started) - POLL_HORIZON_MS) / 3_600_000) * 3_600_000
   const since = new Date(Math.max(Date.parse(stored?.since ?? round.started), horizon)).toISOString()
   const conditional = stored?.etag && stored.since === since ? ['-H', `If-None-Match: ${stored.etag}`] : []
-  let raw: string
+  let result
   const listed = `${path}&sort=updated&direction=asc&per_page=100&since=${encodeURIComponent(since)}`
   try {
-    raw = await ctx.commands.withSignal(round.signal).api(listed, '--include', ...conditional)
+    result = await listedItems(ctx.commands.withSignal(round.signal), listed, ListedSchema, round.tally, conditional)
   } catch (error) {
     if (error instanceof CliError && error.code === 304) return
     throw error
   }
-  const { headers, body } = included(raw)
-  const items = validItems(ListedSchema, z.array(z.unknown()).parse(JSON.parse(body)), round.tally)
+  const { items, etag } = result
   const { login } = ctx.deployment.github
   const fresh = (at: string | null | undefined, kind: string) =>
     kind in started && Date.parse(at ?? '') >= Math.max(Date.parse(requireValue(started[kind])), horizon)
@@ -457,19 +462,17 @@ async function readStream(
       nameThread(ctx, issue.data.number, issue.data.title)
       continue
     }
-    const number = Number(
-      /\/(?:issues|pulls)\/(\d+)$/.exec((id === 'comments' ? item.issue_url : item.pull_request_url) ?? '')?.[1],
-    )
+    const target = id === 'comments' ? item.issue_url : item.pull_request_url
+    const number = githubAddress(target ?? '', ctx.deployment.repository)?.number
     if (!number || !fresh(item.updated_at ?? item.created_at, 'comments')) continue
     const isPr = id === 'review-comments' || /\/pull\//.test(item.html_url ?? '')
-    const ref = { number, isPr, ...(item.html_url ? { url: item.html_url } : {}) }
+    const ref = { number, isPr, url: githubPage(ctx.deployment.repository, number, isPr) }
     const trigger = commentTrigger(item, ref, id === 'comments' ? 'conversation' : 'inline', login)
     if (trigger.text) await ctx.receive(trigger)
   }
-  const newest = Math.max(...items.map(item => Date.parse(item.updated_at ?? '')).filter(Number.isFinite))
-  const moved = Number.isFinite(newest) ? cursorAt(new Date(newest).toISOString()) : since
+  const newest = items.reduce((time, item) => Math.max(time, Date.parse(item.updated_at ?? '') || 0), Date.parse(since))
+  const moved = cursorAt(new Date(newest).toISOString())
   const next = Date.parse(moved) > Date.parse(since) ? moved : since
-  const etag = /^etag:\s*(.+)$/im.exec(headers)?.[1]?.trim()
   // The ETag belongs to this request, which the next round repeats only while the cursor stays unchanged.
   ctx.state.set(name, { since: next, started, ...(etag && next === since ? { etag } : {}) })
 }
@@ -544,16 +547,9 @@ async function pollNotifications(ctx: SourceContext, round: Round): Promise<{ co
   if (state.get(KV.github.since) === undefined) state.set(KV.github.since, since)
   const { repository } = ctx.deployment
   const path = `notifications?all=true&per_page=50&since=${encodeURIComponent(since)}`
-  const raw = await commands.api(path, '--include')
-  const split = raw.search(/\r?\n\r?\n/)
-  if (split < 0) throw new Error('GitHub returned no HTTP headers')
-  const headers = raw.slice(0, split)
-  const body = raw.slice(split).trim()
+  const { headers, items: notifications } = await listedItems(commands, path, NotificationSchema, round.tally)
   const asked = Number(/x-poll-interval:\s*(\d+)/i.exec(headers)?.[1] ?? 60)
   const interval = Math.max(60, Number.isFinite(asked) ? asked : 60)
-  const notifications = /rel="next"/.test(headers)
-    ? await commands.pages(NotificationSchema, path, round.tally)
-    : validItems(NotificationSchema, z.array(z.unknown()).parse(JSON.parse(body)), round.tally)
   const retries = { ...state.get(KV.github.retries) }
   // Failed items from the previous round run first, followed by newly notified items in chronological order; each is read once.
   const items = new Map(Object.entries(retries).map(([number, retry]) => [Number(number), retry]))
@@ -562,7 +558,8 @@ async function pollNotifications(ctx: SourceContext, round: Round): Promise<{ co
     const address = githubAddress(notification.subject.url ?? '', repository)
     if (!address || address.discussion || items.has(address.number)) continue
     const { number, pr } = address
-    items.set(number, { since: requireValue([state.get(KV.github.cursor(number)) ?? since, since].sort().at(-1)), pr })
+    const unread = state.get(KV.github.unread(number))
+    items.set(number, { since: unread ?? requireValue([state.get(KV.github.cursor(number)) ?? since, since].sort().at(-1)), pr })
   }
   for (const [number, item] of items) {
     if (stopped(ctx, round)) return { count: notifications.length, interval }
@@ -581,6 +578,7 @@ async function pollNotifications(ctx: SourceContext, round: Round): Promise<{ co
         retries[number] = retry
         continue
       }
+      state.set(KV.github.unread(number), deleted(error) ? undefined : item.since)
       Reflect.deleteProperty(retries, number)
     }
   }
@@ -625,15 +623,21 @@ async function readNotified(ctx: SourceContext, round: Round, number: number, it
     await intakeComments(ctx, { number, isPr: true, url: pr.html_url, prAuthor: pr.user.login }, since, round)
     if (pr.title) nameThread(ctx, number, pr.title)
   }
-  ctx.state.set(KV.github.cursor(number), cursorAt(round.started))
+  finishRead(ctx, number, round)
   ctx.threads.patch(`github:${number}`, { pollError: undefined })
+}
+function finishRead(ctx: SourceContext, number: number, round: Round) {
+  ctx.atomic(() => {
+    ctx.state.set(KV.github.cursor(number), cursorAt(round.started))
+    ctx.state.set(KV.github.unread(number), undefined)
+  })
 }
 /** Reads and observes a PR at most once per polling round. */
 function pull(ctx: SourceContext, round: Round, number: number): Promise<Pull> {
   let read = round.pulls.get(number)
   if (!read) {
-    read = readPull(ctx, number, round.signal).then(async (pr) => {
-      await observePull(ctx, pr)
+    read = readPull(ctx, number, round.signal).then((pr) => {
+      observePull(ctx, pr)
       return pr
     })
     round.pulls.set(number, read)
@@ -741,10 +745,13 @@ async function pollThread(ctx: SourceContext, round: Round, thread: Thread): Pro
     thread = ctx.threads.get(thread.key) ?? thread
   }
   const checkpoint = KV.github.cursor(number)
-  const since = ctx.state.get(checkpoint) ?? thread.createdAt
+  const since = ctx.state.get(KV.github.unread(number)) ?? ctx.state.get(checkpoint) ?? thread.createdAt
   if (thread.meta.isPr === true) {
     const pr = await pull(ctx, round, number)
     await intakeComments(ctx, { number, isPr: true, url: pr.html_url, prAuthor: pr.user.login }, since, round)
-  } else await intakeComments(ctx, { number, isPr: false }, since, round)
-  ctx.state.set(checkpoint, cursorAt(round.started))
+  } else {
+    const url = typeof thread.meta.url === 'string' ? thread.meta.url : githubPage(ctx.deployment.repository, number)
+    await intakeComments(ctx, { number, isPr: false, url }, since, round)
+  }
+  finishRead(ctx, number, round)
 }

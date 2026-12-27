@@ -1,5 +1,5 @@
 /** Show a paper excerpt beside the original DSH conversation. */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import {
   Button, FileTypeIcon, IconPlanOutlineMedium, IconPlanOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -56,7 +56,8 @@ export function EvidenceHandoff({
   const request = usePendingCitation(value => value?.sessionId === sessionId ? value : undefined)
   const [failed, setFailed] = useState(false)
   useEffect(() => { if (request !== undefined) setFailed(!openCitation(request)) }, [request, openCitation])
-  return request === undefined || !failed ? null : <Button size="sm" onClick={() => { openCitation(request) }}>{t('topic.openEvidence')}</Button>
+  const retryCitation = useCallback(() => { if (request) openCitation(request) }, [openCitation, request])
+  return request === undefined || !failed ? null : <Button size="sm" onClick={retryCitation}>{t('topic.openEvidence')}</Button>
 }
 
 /**
@@ -103,6 +104,8 @@ export function EvidenceSidebar({
       .catch(() => { if (active) setSource({ versionId: evidence.versionId }) })
     return () => { active = false }
   }, [evidence, readSource, attempt])
+  const togglePdf = useCallback(() => { setShowPdf(!showPdf) }, [showPdf])
+  const retrySource = useCallback(() => { setSource(undefined); setAttempt(attempt + 1) }, [attempt])
   if (navigation === undefined || evidence === undefined) return <p className={css.center}>{t('failure.source')}</p>
   const page = source?.versionId === evidence.versionId ? source.content?.pages.find(item => item.page === evidence.page) : undefined
   return <div className={css.sidebar}>
@@ -110,7 +113,7 @@ export function EvidenceSidebar({
       <div className={css.eyebrow}>{t('reader.page', { page: evidence.page })}</div>
       <h2>{navigation.title}</h2>
       <div className={css.actions}>
-        <Button size="sm" variant="outline" onClick={() => { setShowPdf(!showPdf) }}>
+        <Button size="sm" variant="outline" onClick={togglePdf}>
           {t(showPdf ? 'reader.text' : 'reader.original')}
         </Button>
         <Button size="sm" onClick={openWorkspace}>{t('nav.returnReading')}</Button>
@@ -122,7 +125,7 @@ export function EvidenceSidebar({
         : <div className={css.empty}>
           <blockquote>{evidence.quote}</blockquote>
           {source?.versionId === evidence.versionId
-            ? <><p role="alert">{t('failure.source')}</p><Button size="sm" onClick={() => { setSource(undefined); setAttempt(attempt + 1) }}>{t('common.retry')}</Button></>
+            ? <><p role="alert">{t('failure.source')}</p><Button size="sm" onClick={retrySource}>{t('common.retry')}</Button></>
             : <p role="status">{t('common.loading')}</p>}
         </div>}
   </div>

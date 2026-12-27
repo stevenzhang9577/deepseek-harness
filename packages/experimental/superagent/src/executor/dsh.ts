@@ -99,9 +99,10 @@ const PASSING = new RegExp(
 export function transient(error: unknown): boolean {
   const status = (error as { status?: unknown } | undefined)?.status
   if (typeof status === 'number') return status === 408 || status === 429 || status >= 500
+  const code = error instanceof Error && 'code' in error ? error.code : undefined
   const text =
     error instanceof Error
-      ? `${error.name} ${error.message} ${String((error as { code?: unknown }).code ?? '')}`
+      ? `${error.name} ${error.message} ${typeof code === 'string' || typeof code === 'number' ? code : ''}`
       : String(error)
   return PASSING.test(text)
 }
@@ -705,7 +706,7 @@ export class DshExecutor implements Executor {
           return
         }
         // The turn a stop of the worker's subagents woke and cancelled is no turn of the worker's.
-        if (status !== 'idle' || cancelled.delete(agent) || this.host.closing()) return
+        if (cancelled.delete(agent) || this.host.closing()) return
         const ticket = this.ticketOf(agent)
         const assignment = ticket && runningAssignment(ticket)
         if (ticket && assignment && liveTicket(ticket))
@@ -750,12 +751,12 @@ export class DshExecutor implements Executor {
       }),
     )
     this.disposers.push(
-      ctx.on('agent/error', ({ agent, error }) => {
+      ctx.on('agent/error', ({ agent, error, turn, step }) => {
         const ticket = this.ticketOf(agent)
         const assignment = ticket && runningAssignment(ticket)
         if (!ticket || !assignment || !liveTicket(ticket) || this.host.closing()) return
         if (this.retries(assignment.id, error)) {
-          this.resumeAfter(ticket.id, assignment.id, error)
+          this.resumeAfter(ticket.id, assignment.id, error, turn, step)
           return
         }
         void this.background(
@@ -821,7 +822,7 @@ export class DshExecutor implements Executor {
     return true
   }
   /** Schedules a worker turn retry with exponential backoff after a transient provider or network error. */
-  private resumeAfter(ticketId: string, assignmentId: string, error: unknown): void {
+  private resumeAfter(ticketId: string, assignmentId: string, error: unknown, turn: number, step: number): void {
     const tries = requireValue(this.transient.get(assignmentId))
     const text = `Your last turn failed for a passing reason (${String(error).slice(0, 200)}). Continue the assignment where it stopped.`
     this.resuming.add(assignmentId)
@@ -846,14 +847,14 @@ export class DshExecutor implements Executor {
         this.after(SLOT_WAIT_MS, go)
         return
       }
-      const sent = this.host.sessions.prompt(sessionId, `retry:${assignmentId}:${tries}`, text, 'queue')
+      const sent = this.host.sessions.prompt(sessionId, `retry:${assignmentId}:${turn}:${step}:${tries}`, text, 'queue')
       void this.background(
         sent
           .finally(() => {
             if (waking) this.slots.free(ticketId)
             this.resuming.delete(assignmentId)
           })
-          .catch((failure) => {
+          .catch((failure: unknown) => {
             this.failed(ticketId, String(failure))
           }),
       )
@@ -866,7 +867,7 @@ export class DshExecutor implements Executor {
       this.timers.delete(timer)
       then()
     }, ms)
-    timer.unref?.()
+    timer.unref()
     this.timers.add(timer)
   }
   /**
@@ -892,7 +893,8 @@ export class DshExecutor implements Executor {
   private async workerIdle(ticket: Ticket, idle: Assignment, agent: Agent): Promise<void> {
     await agent.whenIdle()
     // A turn that failed for a passing reason goes on after its backoff, which is no end of the turn.
-    if (this.resuming.has(idle.id) || agent.status !== 'idle') return
+    const stillIdle = () => agent.status === 'idle' && !this.resuming.has(idle.id)
+    if (!stillIdle()) return
     // A turn that ended as turns do starts the count of passing failures again.
     this.transient.delete(idle.id)
     // The ticket while the Assignment that went idle runs it.
@@ -928,7 +930,7 @@ export class DshExecutor implements Executor {
     const timer = setTimeout(() => {
       limit.abort()
     }, BACKGROUND_LIMIT_MS)
-    timer.unref?.()
+    timer.unref()
     let quiet: boolean
     const left = this.left.get(ticket.id)?.jobs
     try {
@@ -974,10 +976,11 @@ export class DshExecutor implements Executor {
     }
     // The worker may have reported while its turn ended; a blocked or failed report a person's message has lifted is stale.
     if (handedOff(current)) return
-    const last = agent.session
-      .snapshotEvents()
-      .filter(event => event.type === 'assistant/message')
-      .at(-1)
+    const end = agent.session.seq
+    const history = await agent.session.readEvents()
+    const latest = live()
+    if (!latest || this.host.closing() || !stillIdle() || agent.session.seq !== end || handedOff(latest)) return
+    const last = history.findLast(event => event.type === 'assistant/message')
     const text =
       last?.type === 'assistant/message'
         ? last.data.message.content
@@ -988,7 +991,7 @@ export class DshExecutor implements Executor {
         : ''
     const said = [text, stopped].filter(Boolean).join('\n\n')
     this.host.store.atomic(() => {
-      const before = latestReport(current)?.summary ?? ''
+      const before = latestReport(latest)?.summary ?? ''
       const updated = this.host.engine.report(ticket.id, { state: 'waiting', summary: said || before })
       // A quiet final after orchestrator_report is not a new status or an empty handoff.
       if (said) this.relay(resultRelay(updated, 'waiting', said))

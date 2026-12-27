@@ -1,3 +1,4 @@
+import { matching } from './fixtures/matching.ts'
 import { requireValue } from '../src/core/errors.ts'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -90,7 +91,7 @@ function views() {
 }
 const at = new Date().toISOString()
 /** A live ticket with no Assignment, as a follow-up's owner needs one. */
-const live = (id: string) =>
+const live = (id: string) => {
   store.tickets.save({
     id,
     title: id,
@@ -109,7 +110,7 @@ const live = (id: string) =>
     origin: { triggerId: 'e0', triggerIds: ['e0'] },
     assignments: [],
     inputs: [],
-  })
+  }) }
 const message = (id: string, actor: { source: string; id: string }, human = true) => ({
   id,
   source: actor.source,
@@ -305,7 +306,7 @@ it("lists an Eval past its deadline, and as dsh-superagent's own errors only par
   const found = problems(host, health)
   expect(found).toContainEqual({
     kind: 'eval-overdue',
-    thread: expect.objectContaining({ key: 'github:1', stage: 'evaluating' }),
+    thread: matching.objectContaining({ key: 'github:1', stage: 'evaluating' }),
   })
   // Effects are dsh-superagent's own; a Source shows its parts and its Policy sync, and the Evals are listed one by one.
   expect(found.filter(item => item.kind === 'runtime-error')).toEqual([
@@ -404,7 +405,7 @@ it("names a listed bot as the Policy lists it, and gives a bot's Mandate a basis
     en: '评审机器人',
   })
   expect(
-    basisFacts({ via: 'bot', sender: '评审机器人', addressed: 'mention', observation: { mode: 'auto' } }, view.rule)
+    basisFacts({ via: 'bot', sender: '评审机器人', addressed: 'mention', observation: { mode: 'auto' } }, id => view.rule(id))
       .facts,
   ).toEqual([
     { name: 'sender', value: '评审机器人' },

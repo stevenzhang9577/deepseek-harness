@@ -24,6 +24,7 @@
     "apps/web/tests/plugin-recommendations.e2e.ts",
     "apps/web/tests/connector-recommendations.e2e.ts",
     "apps/web/tests/deepseek-chat-import.e2e.ts",
+    "apps/web/tests/academic-gallery.e2e.ts",
     "apps/web/tests/research-reading.e2e.ts",
     "apps/web/tests/superagent-agy.e2e.ts",
     "apps/web/tests/superagent-analysis.e2e.ts",

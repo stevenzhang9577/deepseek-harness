@@ -36,7 +36,7 @@ export const SKILL_PREFIX = 'dsh-superagent-'
 const SkillNameSchema = z
   .string()
   .regex(SKILL_NAME)
-  .refine(name => !(Object.keys(sourceSkills) as string[]).includes(name), 'This name belongs to a built-in skill')
+  .refine(name => !(Object.keys(sourceSkills)).includes(name), 'This name belongs to a built-in skill')
 /** The built-in parts a team may override, by key: both roles' parts, the Source skills, and the generated parts' templates. */
 const PART_KEYS = [
   'runtime/shared',

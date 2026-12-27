@@ -1,3 +1,4 @@
+import { matching } from './fixtures/matching.ts'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -96,7 +97,7 @@ it('persists an exact-head proposal without dispatch and resumes that proposal a
   transport.reviews.mockResolvedValue([review(12, 'owner')])
   transport.merge.mockImplementationOnce(async () => {
     expect(restarted.forTicket('ticket')).toEqual([
-      expect.objectContaining({ state: 'in_flight', reviewer: 'owner', reviewId: 12, startedAt: NOW }),
+      matching.objectContaining({ state: 'in_flight', reviewer: 'owner', reviewId: 12, startedAt: NOW }),
     ])
     return { merged: true, sha: MERGE }
   })
@@ -147,7 +148,7 @@ it('rechecks the latest head and policy just before reserving an irreversible wr
   })
   expect(await merge.advance(proposed.id)).toMatchObject({
     state: 'rejected',
-    detail: expect.stringMatching(/head changed/),
+    detail: matching.stringMatching(/head changed/),
   })
   const fresh = await merge.request('ticket', 12)
   expect(fresh).toMatchObject({ state: 'awaiting_review', head: NEW_HEAD })
@@ -160,7 +161,7 @@ it('rechecks the latest head and policy just before reserving an irreversible wr
   })
   expect(await merge.advance(fresh.id)).toMatchObject({
     state: 'rejected',
-    detail: expect.stringMatching(/no longer/),
+    detail: matching.stringMatching(/no longer/),
   })
   expect(transport.merge).not.toHaveBeenCalled()
 })
@@ -176,7 +177,7 @@ it('requires a non-draft pull and never dispatches against a different configure
   transport.repository = 'Example/Different'
   expect(await merge.advance(proposed.id)).toMatchObject({
     state: 'rejected',
-    detail: expect.stringMatching(/repository changed/),
+    detail: matching.stringMatching(/repository changed/),
   })
   expect(transport.merge).not.toHaveBeenCalled()
 })
@@ -230,7 +231,7 @@ it('allows concurrent advances to send one merge request after a committed claim
   transport.merge.mockReturnValue(hold.promise)
   const first = merge.advance(proposed.id)
   const second = merge.advance(proposed.id)
-  await vi.waitFor(() => expect(transport.merge).toHaveBeenCalledTimes(1), { interval: 2 })
+  await vi.waitFor(() => { expect(transport.merge).toHaveBeenCalledTimes(1) }, { interval: 2 })
   hold.resolve({ merged: true, sha: MERGE })
   expect((await Promise.all([first, second])).map(item => item.state).sort()).toEqual(['in_flight', 'merged'])
   expect(transport.merge).toHaveBeenCalledTimes(1)
@@ -256,7 +257,7 @@ it('keeps an ambiguous dispatch blocked across new heads and reconciles only by 
   expect(await merge.reconcileOperation('ticket', proposed.id)).toMatchObject({
     state: 'merged',
     mergeSha: MERGE,
-    detail: expect.stringMatching(/outcome was unavailable/),
+    detail: matching.stringMatching(/outcome was unavailable/),
   })
   const reconciledReads = transport.pull.mock.calls.length
   expect(await merge.reconcileOperation('ticket', proposed.id)).toMatchObject({ state: 'merged' })
@@ -282,7 +283,7 @@ it('recovers an intent left in flight by a crashed host without calling merge ag
   reopen()
   const restarted = service()
   await restarted.recover()
-  expect(restarted.forTicket('ticket')).toEqual([expect.objectContaining({ state: 'unknown' })])
+  expect(restarted.forTicket('ticket')).toEqual([matching.objectContaining({ state: 'unknown' })])
   expect(restarted.pending()).toEqual([])
   expect(await restarted.advance(proposal.id)).toMatchObject({ state: 'unknown' })
 
@@ -290,7 +291,7 @@ it('recovers an intent left in flight by a crashed host without calling merge ag
   Object.assign(current, { state: 'closed', merged: true, mergeSha: MERGE })
   const afterMerge = service()
   await afterMerge.recover()
-  expect(afterMerge.forTicket('ticket')).toEqual([expect.objectContaining({ state: 'merged', mergeSha: MERGE })])
+  expect(afterMerge.forTicket('ticket')).toEqual([matching.objectContaining({ state: 'merged', mergeSha: MERGE })])
   expect(transport.merge).not.toHaveBeenCalled()
 })
 
@@ -309,7 +310,7 @@ it('leaves the receipt unknown when a reconciliation read is aborted before it c
   await expect(merge.reconcileOperation('ticket', proposal.id, abort.signal)).rejects.toMatchObject({
     name: 'AbortError',
   })
-  expect(merge.forTicket('ticket')).toEqual([expect.objectContaining({ state: 'unknown' })])
+  expect(merge.forTicket('ticket')).toEqual([matching.objectContaining({ state: 'unknown' })])
   expect(transport.merge).toHaveBeenCalledTimes(1)
 })
 

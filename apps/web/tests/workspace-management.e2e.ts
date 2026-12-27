@@ -890,6 +890,10 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
     await files.getByRole('searchbox', { name: 'Search files', exact: true }).fill('attached-only')
     await files.getByText('Results: 1', { exact: true }).waitFor()
 
+    const savedDraft = 'Keep this draft in the original folder'
+    const editor = page.locator('[data-composer-input][contenteditable="true"]')
+    await editor.fill(savedDraft)
+    await expect.poll(() => editor.textContent()).toContain(savedDraft)
     await clickHoverAction(row, 'Workspace actions for Shared workspace')
     await page.getByRole('menuitem', { name: 'Edit workspace', exact: true }).click()
     await edit.getByRole('combobox', { name: `Access for ${primary}`, exact: true }).selectOption('read-only')
@@ -910,6 +914,10 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
     await expect.poll(() => workspace.sessionIds.length).toBe(2)
     expect(scaffold.ctx.sessions.get(workspace.sessionIds[0]!)?.header.cwd).toBe(extra)
     expect(scaffold.ctx.sessions.get(first)?.header.cwd).toBe(primary)
+    await clickHoverAction(row, 'Workspace actions for Shared workspace')
+    await page.getByRole('menuitem', { name: `Resume draft in ${primary}`, exact: true }).click()
+    await page.locator(`[data-row-key="session:${first}"][aria-selected="true"]`).waitFor()
+    await expect.poll(() => editor.textContent()).toContain(savedDraft)
     expect(tripwire.pageErrors).toEqual([])
   })
 

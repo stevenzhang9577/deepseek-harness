@@ -23,7 +23,7 @@ export interface ExecutorToolsHost {
   /** GitHub Source context whose pull-request rules govern claiming a reported PR. */
   readonly github: SourceContext
   sendReplies(): Promise<void>
-  requestMerge?(ticketId: string, pullNumber: number, signal: AbortSignal): Promise<GovernedMergeRecord>
+  requestMerge?: (ticketId: string, pullNumber: number, signal: AbortSignal) => Promise<GovernedMergeRecord>
 }
 
 export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
@@ -91,7 +91,7 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
             .describe('One sentence on why the thread is not about this ticket.'),
         })
         .strict(),
-      execute: async (args) => {
+      execute: (args) => {
         host.engine.markUnrelated(ticketId, args.thread, args.reason)
         return { removed: true, thread: args.thread }
       },
@@ -105,7 +105,7 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
           reason: z.string().trim().min(1).max(300).describe('How it relates, in one sentence.'),
         })
         .strict(),
-      execute: async args =>
+      execute: args =>
         host.store.atomic(() => {
           const at = args.thread.indexOf(':')
           if (at < 1 || at === args.thread.length - 1)
@@ -133,7 +133,7 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
             .describe('One sentence on what it asks for beyond this ticket.'),
         })
         .strict(),
-      execute: async args => ({
+      execute: args => ({
         trigger_id: args.trigger_id,
         queued: host.engine.handback(ticketId, args.trigger_id, args.reason),
       }),

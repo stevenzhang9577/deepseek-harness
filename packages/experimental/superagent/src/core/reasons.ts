@@ -38,7 +38,7 @@ export function reasonText(reasons: readonly Reason[] | Reason | undefined): str
   return [reasons ?? []]
     .flat()
     .map((reason) => {
-      const template: string = REASONS[reason.code as ReasonCode] ?? reason.code
+      const template = Object.hasOwn(REASONS, reason.code) ? REASONS[reason.code as ReasonCode] : reason.code
       const text = template.replace(/\{(\w+)\}/g, (match, name: string) => reason.values?.[name] ?? match)
       return reason.triggerId ? `${reason.triggerId}: ${text}` : text
     })

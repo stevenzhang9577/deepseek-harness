@@ -33,8 +33,8 @@ export default class WorkerSubprocess extends Service implements SubprocessRunti
   spawn(spec: SubprocessSpawnSpec) {
     const sessionId = spec.env?.DSH_SESSION_ID
     if (!sessionId) throw new Error('The Superagent shell requires a managed Session.')
-    const { subprocess, environment } = this.ctx.superagentProcesses
-    return subprocess.spawn({ ...spec, env: { ...spec.env, ...environment(sessionId) } })
+    const processes = this.ctx.superagentProcesses
+    return processes.subprocess.spawn({ ...spec, env: { ...spec.env, ...processes.environment(sessionId) } })
   }
 
   spawnTerminal(spec: SubprocessTerminalSpawnSpec) {

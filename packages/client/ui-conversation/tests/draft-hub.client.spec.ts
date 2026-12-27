@@ -57,6 +57,16 @@ async function fixture(draft: unknown) {
   return { ...b, shell: b.hub.shellFor(b.binding) }
 }
 
+it('checks a saved draft without opening the editor, then uses unsaved live changes', async () => {
+  const { hub, binding, id } = await storedSession('Saved text')
+  expect(hub.hasDraft(id)).toBe(true)
+  const shell = hub.shellFor(binding)
+  shell.setDraft('')
+  expect(hub.hasDraft(id)).toBe(false)
+  shell.setDraft('New text')
+  expect(hub.hasDraft(id)).toBe(true)
+})
+
 function textReferences(shell: SessionInputShell): string[] {
   return shell.editor.getEditorState().read(() => $nodesOfType(TextRefNode).map(node => node.getTextContent()))
 }

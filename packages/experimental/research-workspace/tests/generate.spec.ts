@@ -2,7 +2,7 @@
 
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { describe, expect, it, vi } from 'vitest'
-import { draftResearch, summarize, type CompleteResearch } from '../src/generate.ts'
+import { draftResearch, revisedEvidence, summarize, type CompleteResearch } from '../src/generate.ts'
 import type { ContentVersionId, NoteId, Paper, PaperContent, PaperId, ResearchInput } from '../src/types.ts'
 
 const paper: Paper = {
@@ -130,6 +130,11 @@ describe('research generation', () => {
     expect(complete.mock.calls[0]?.[0].input).not.toContain('The older table was replaced.')
     expect(result.proposal).toContain('## 推翻条件\n\n成功率无差异')
     expect(result.proposalSections).toBeUndefined()
+    const missing = fake({ design: proposalDesign, evidence: [{ source: 's1', quote: oldRef.quote }], openQuestions: [] })
+    const limited = await draftResearch({ ...input, contents: input.contents.slice(1),
+      sources: [{ paperId: paper.id, title: paper.title, kind: 'missing' }] }, missing, new AbortController().signal)
+    expect(missing.mock.calls[0]?.[0].input).not.toContain('The older table was replaced.')
+    expect(limited.sources).toMatchObject([{ kind: 'missing' }, { kind: 'quotation', versionId: oldVersion }])
   })
 
   it('connects proposal sections to exact citations and researcher notes independently', async () => {
@@ -155,6 +160,11 @@ describe('research generation', () => {
     const signal = new AbortController().signal
     const result = await draftResearch(input, response, signal)
     const ref = { paperId: paper.id, versionId: version, page: 3, quote: 'at most five\n  items.' }
+    expect(result.proposalEvidence).toEqual([ref])
+    const retained = result.proposalSections?.filter(section => section.heading === '指标与判定规则')
+    expect(revisedEvidence(result, retained).proposalEvidence).toEqual([])
+    expect(revisedEvidence({ ...result, draftEvidence: undefined }, retained).proposalEvidence).toEqual([])
+    expect(revisedEvidence({ ...result, draftEvidence: [ref] }, retained).proposalEvidence).toEqual([ref])
     expect(result.proposalEvidence).toEqual([ref])
     expect(result.proposalSections?.slice(3, 5)).toEqual([
       { heading: '最小验证步骤与控制条件', text: proposalDesign.controls, evidence: [ref], noteIds: [noteId] },

@@ -30,7 +30,7 @@ import type { EffectKind, EffectPayloads } from './effects.ts'
 import { promptsNotice, settingsNotice, subscriptionNotice } from './notices.ts'
 import type { SettingsVersion, Store } from './store.ts'
 import { Versions } from './versions.ts'
-import { KV, type Key } from '../kv.ts'
+import { KV } from '../kv.ts'
 
 export const SCHEMA_VERSION = 11
 /** The oldest database schema version this build can open and migrate directly. */
@@ -690,7 +690,11 @@ export function ticketOf(
   closed: (number: number) => Follow['closed'] = () => undefined,
 ): Ticket {
   const { meta: storedMeta, ...rest } = old as Stored & { meta?: Stored }
-  const ticket = rest as Stored & Ticket
+  type LegacyEnd = Omit<NonNullable<Ticket['ended']>, 'outcome'> & { outcome?: NonNullable<Ticket['ended']>['outcome'] }
+  const { ended: legacyEnd, origin, ...ticket } = rest as Omit<Ticket, 'ended' | 'origin'> & {
+    ended?: LegacyEnd
+    origin?: Ticket['origin']
+  }
   const meta = storedMeta ?? {}
   const triggerId = text(meta.sourceTriggerId) ?? ''
   const triggerIds = Array.isArray(meta.triggerIds) ? (meta.triggerIds as string[]) : triggerId ? [triggerId] : []
@@ -723,7 +727,7 @@ export function ticketOf(
           },
   )
   const reported = [...new Set([...(ticket.answers ?? []), ...(answers.get(ticket.id) ?? [])])]
-  const ended = ticket.ended && { ...ticket.ended, outcome: ticket.ended.outcome ?? outcomeOf(ticket.ended) }
+  const ended = legacyEnd && { ...legacyEnd, outcome: legacyEnd.outcome ?? outcomeOf(legacyEnd) }
   const mandate = { ...ticket.mandate, basis: basisOf(ticket.mandate.basis) }
   const delivery =
     ticket.delivery ??
@@ -735,7 +739,7 @@ export function ticketOf(
     inputs,
     ...(ended ? { ended } : {}),
     mandate,
-    origin: ticket.origin ?? { triggerId, triggerIds },
+    origin: origin ?? { triggerId, triggerIds },
     // A ticket stopped by a person receives no further work, so clear any undelivered inputs.
     ...(ended?.by === 'human' ? { undelivered: [] } : {}),
     ...(kept ? { execution: kept } : {}),
@@ -793,7 +797,7 @@ export function withoutCopies(old: Stored): Ticket {
   // Retain `ended.reason` only when it differs from `ended.outcome`, and drop duplicate end reasons from assignments stopped by that end.
   const { reason, ...end } = ended ?? ({} as NonNullable<Ticket['ended']>)
   const once =
-    ended && ({ ...end, ...(reason && reason !== ended.outcome ? { reason } : {}) } as NonNullable<Ticket['ended']>)
+    ended && ({ ...end, ...(reason && reason !== ended.outcome ? { reason } : {}) })
   for (const item of assignments)
     if (ended && item.endedReason === reason && item.endedAt === ended.at) delete item.endedReason
   return {
@@ -999,7 +1003,7 @@ function issueSourceRecords(store: Store): void {
   store.db.exec(
     'UPDATE trigger SET value = json_set(value, \'$.source\', \'github\') WHERE value ->> \'$.source\' = \'github-issue\'',
   )
-  const pending = store.get('github-issue-pending' as Key<Record<string, { number: number; at: string }>>) ?? {}
+  const pending = store.get<Record<string, { number: number; at: string }>>('github-issue-pending') ?? {}
   const retries = { ...store.get(KV.github.retries) }
   for (const { number, at } of Object.values(pending)) {
     if (!(Date.now() - Date.parse(at) < POLL_HORIZON_MS)) continue
@@ -1018,7 +1022,7 @@ function issueSourceRecords(store: Store): void {
 /** Consolidate per-issue/PR notification and thread subscription cursors into a single cursor holding the later timestamp. */
 function githubCursors(store: Store): void {
   for (const name of [...store.keys('github-thread:'), ...store.keys('thread-since:github:')]) {
-    const at = store.get<string>(name as Key<string>)
+    const at = store.get<string>(name)
     const cursor = KV.github.cursor(Number(name.slice(name.lastIndexOf(':') + 1)))
     const current = store.get(cursor)
     if (at && !(current && current >= at)) store.set(cursor, at)

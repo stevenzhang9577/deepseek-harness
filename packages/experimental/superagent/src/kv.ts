@@ -8,7 +8,7 @@ import type { SettingsSave } from './policy.ts'
 import type { Retry } from './sources/github.ts'
 import type { AnalysisRecord } from './analysis/engine.ts'
 import type { AnalysisReportSummary } from './analysis/contracts.ts'
-import type { LocalTask } from './local/contracts.ts'
+import type { LocalTask, ManagedCodexItem } from './local/contracts.ts'
 import type { BoardPlacement } from './local/board-types.ts'
 
 /** Key of a KV record whose value has type `V`; a plain string represents an untyped key. */
@@ -56,6 +56,18 @@ export const KV = {
     draft: family<string>('local-task-draft-v1:'),
     children: family<string[]>('local-handoffs:'),
     steer: family<{ taskId: string; inputHash: string; accepted: boolean }>('local-steer-v1:'),
+    managedEnabled: record<boolean>('managed-codex-enabled'),
+    managedRootlessProjectBase: record<string>('managed-codex-rootless-project-base'),
+    managedCall: family<{ hash: string; ids: string[]; steering?: true }>('managed-codex-call:'),
+    managedDesktopBatch: family<{ callId: string; hash: string; createdAt: number; items?: readonly ManagedCodexItem[]; projectRoot?: string }>('managed-codex-desktop-batch:'),
+    managedPendingBatches: record<string[]>('managed-codex-pending-batches'),
+    managedResume: family<string>('managed-codex-resume:'),
+    managedQueue: record<string[]>('managed-codex-queue'),
+    managedRunning: record<string[]>('managed-codex-running'),
+    managedPreparing: family<true>('managed-codex-preparing:'),
+    managedUncertain: record<string[]>('managed-codex-uncertain'),
+    managedThread: family<string>('managed-codex-thread:'),
+    managedNotice: family<string>('managed-codex-notice:'),
     placement: family<BoardPlacement>('workbench-placement:'),
     idleDays: record<number | null>('workbench-idle-days'),
   },
@@ -79,6 +91,7 @@ export const KV = {
     since: record<string>('github-since'),
     retries: record<Record<string, Retry>>('github-retry'),
     cursor: family<string, [number: number]>('github-cursor:'),
+    unread: family<string, [number: number]>('github-unread:'),
     stream: family<{ since: string; started: Record<string, string>; etag?: string }, [stream: string]>(
       'github-stream:',
     ),

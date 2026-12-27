@@ -33,7 +33,7 @@
   width: 100%;
   min-height: 36px;
   padding: 6px 10px;
-  border: var(--dsh-hairline-width, 0.5px) solid var(--dsw-alias-border-l3);
+  border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
@@ -73,7 +73,7 @@
 .directory {
   min-width: 0;
   padding-top: 4px;
-  border-top: var(--dsh-hairline-width, 0.5px) solid var(--dsw-alias-border-l3);
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
 }
 
 .path {

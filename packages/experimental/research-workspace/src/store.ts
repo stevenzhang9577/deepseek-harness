@@ -23,6 +23,9 @@ const paper = z.object({
 })
 const library = z.object({ collection: collection.optional(), papers: z.array(paper) })
 const evidence = z.object({ paperId, versionId, page, quote: z.string().min(1) })
+const sources = z.array(z.object({
+  paperId, title: z.string(), versionId: versionId.optional(), kind: z.enum(['current', 'cached', 'missing', 'quotation', 'omitted']),
+}))
 const note = z.object({
   id: id<NoteId>(), text: z.string(), evidence: evidence.optional(), createdAt: z.string(),
   kind: z.enum(['note', 'highlight']).optional(),
@@ -43,6 +46,7 @@ const revision = z.object({
     conditions: z.string(), evidence: z.array(evidence),
   })),
   ideas: z.array(idea), proposal: z.string(), proposalEvidence: z.array(evidence), openQuestions: z.array(z.string()),
+  draftEvidence: z.array(evidence).optional(), sources: sources.optional(),
   proposalSections: z.array(z.object({
     heading: z.string(), text: z.string(), evidence: z.array(evidence), noteIds: z.array(id<NoteId>()),
   })).optional(),
@@ -75,6 +79,7 @@ const job = z.object({
   sessionId: id<SessionId>(), paperIds: z.array(paperId), force: z.boolean().optional(),
   expectedVersion: z.number().int().nonnegative().optional(), ideaIndex: z.number().int().nonnegative().optional(),
   inputNotes: z.array(note).optional(),
+  sources: sources.optional(),
   inputRelatedWork: z.array(relatedWork).optional(),
 })
 

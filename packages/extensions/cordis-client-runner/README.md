@@ -67,7 +67,9 @@ The entry installs the vendored Cordis `TimerService`, shared with the Host, in 
 | [`src/client/inspect-registry.ts`](src/client/inspect-registry.ts) | Client Inspect Providers and the pending-query router |
 | [`src/client/providers.ts`](src/client/providers.ts) | First-party client Inspect Providers (slots, theme, events) |
 
-### Inspecting slot inputs
+### Inspecting services and slot inputs
+
+A `workspaces` service query includes `WorkspaceCreateRequest` and `WorkspaceDirectory`. Inspect the directory declaration for the path and access modes accepted by `create`.
 
 The Slots provider's exact `listSubTree` lookup includes documented owner fields and top-level alias, intersection, and union declarations. Nested field-value types remain named references, so inspecting a Tool view exposes its shared callbacks and stage union without expanding the full Session graph.
 

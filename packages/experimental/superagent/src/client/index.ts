@@ -19,8 +19,10 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { openKnownSession, SessionNavigationError } from './navigation.ts'
 import { App } from './app.tsx'
 import { AnalysisPage } from './analysis.tsx'
-import { WorkbenchPage } from './workbench.tsx'
-import { BoardPage } from './board.tsx'
+import { WorkbenchPage, type ProjectFolders } from './workbench.tsx'
+import { useInstructionDrafts } from './instructions.ts'
+import { BoardPage, useBoardNavigation } from './board.tsx'
+import type { AnalysisSession } from '../analysis/contracts.ts'
 import { PanelHeader, type PanelPage } from './widgets.tsx'
 import { PanelProvider } from './provider.tsx'
 import { PluginConfig } from './deployment.tsx'
@@ -43,6 +45,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 interface PanelInjected {
   openKnown: (id: string, signal: AbortSignal) => Promise<void>
+  picker: Omit<ProjectFolders, 'paths'>
   openDraft: (prompt: string) => void
   mutate: ConfigPageForm['mutate']
   hooks: {
@@ -58,7 +61,8 @@ function PanelIcon({ size }: SidebarPanelIconOwnerProps) {
   return createElement(IconBranchOutlineRegular, { size })
 }
 
-function Panel({ t, openKnown, openDraft, mutate, useDeployment, useAnalysisTarget, useHistoryCatalog }: PanelProps) {
+function Panel({ t, openKnown, openDraft, picker, useWorkspaces, mutate, useDeployment, useAnalysisTarget,
+  useHistoryCatalog }: PanelProps) {
   const pending = useRef<AbortController>(undefined)
   useEffect(() => () => { pending.current?.abort() }, [])
   const openSession = useCallback(async (id: string) => {
@@ -77,14 +81,23 @@ function Panel({ t, openKnown, openDraft, mutate, useDeployment, useAnalysisTarg
   const state = useDeployment(snapshot => snapshot)
   const target = useAnalysisTarget(snapshot => snapshot)
   const history = useHistoryCatalog(snapshot => snapshot)
-  const [selection, setSelection] = useState<{ page: PanelPage; revision: number }>({ page: 'board', revision: 0 })
+  const workspaces = useWorkspaces(snapshot => snapshot.items)
+  const paths = workspaces.flatMap(workspace => [workspace.path, ...workspace.directories?.map(item => item.path) ?? []])
+  const folders = { ...picker, paths: [...new Set(paths)] }
+  const instructions = useInstructionDrafts()
+  const navigation = useBoardNavigation()
+  const [selection, setSelection] = useState<{ page: PanelPage; revision: number; session?: AnalysisSession }>({ page: 'board', revision: 0 })
   const page = selection.revision === target.revision ? selection.page : 'analysis'
+  const analyze = (session: AnalysisSession) => { setSelection({ page: 'analysis', revision: target.revision, session }) }
   const show = (next: PanelPage) => { setSelection({ page: next, revision: target.revision }) }
   const view = page === 'automation'
     ? createElement(App, { t, openSession, deploymentForm: { state, mutate } })
     : createElement(PanelProvider, { t, openSession, pollState: false,
-      children: page === 'board' ? createElement(BoardPage) : page === 'chat' ? createElement(WorkbenchPage)
-        : createElement(AnalysisPage, { key: target.revision, openDraft, history, ...(target.id && { firstSessionId: target.id }) }),
+      children: page === 'board' ? createElement(BoardPage, { instructions, navigation, analyze, folders })
+        : page === 'chat' ? createElement(WorkbenchPage, { instructions, folders })
+          : createElement(AnalysisPage, { key: target.revision, openDraft, history,
+            ...(selection.revision === target.revision && selection.session ? { firstSession: selection.session }
+              : target.id && { firstSessionId: target.id }) }),
     })
   return createElement('div', { className: 'dt-panel' }, createElement(PanelHeader, { t, current: page, onChange: show }), view)
 }
@@ -105,7 +118,21 @@ export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(NS)
   const form = ctx.configForms.get<Record<string, unknown>>(ENTRY)
   const target = createSnapshotStore<{ id?: string; revision: number }>({ revision: 0 })
+  const desktop = (globalThis as typeof globalThis & { __DSH_DIRECTORY_PICKER__?: { pick(): Promise<string | null> } })
+    .__DSH_DIRECTORY_PICKER__
   const face: PanelInjected = {
+    picker: {
+      async open() {
+        if (desktop) return desktop.pick()
+        try { return await ctx.uiWorkspace.listDirectory() }
+        catch (error) {
+          if (error instanceof Error && 'rpcError' in error && error.rpcError && typeof error.rpcError === 'object'
+            && 'code' in error.rpcError && error.rpcError.code === 'directory-picker/unavailable') return ctx.uiWorkspace.pickDirectory()
+          throw error
+        }
+      },
+      list: path => ctx.uiWorkspace.listDirectory(path),
+    },
     openKnown: async (id, signal) => {
       await openKnownSession(ctx.sessions, brandString<SessionId>(id), (target) => { ctx.uiWorkspace.openSession(target) }, signal)
     },

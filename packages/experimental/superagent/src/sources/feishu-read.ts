@@ -204,30 +204,25 @@ function isoTime(value: string): string {
     return value
   }
 }
-export function feishuView(message: FeishuMessage): ContextMessage {
+function messageView(message: FeishuMessage | HistoricalMessage, from: string, content: string): ContextMessage {
   return {
     id: message.message_id,
-    from: message.sender.name || message.sender.id,
+    from,
     at: isoTime(message.create_time),
-    text: message.deleted ? '' : withMentionNames(message.content ?? '', message.mentions ?? []),
+    text: message.deleted ? '' : withMentionNames(content, message.mentions ?? []),
     ...(message.sender.sender_type !== 'user' ? { bot: true } : {}),
     ...(message.deleted ? { deleted: true } : {}),
     ...(message.parent_id ? { reply_to: message.parent_id } : {}),
     ...(message.message_app_link ? { url: message.message_app_link } : {}),
   }
 }
-/** Formats a chat history API message for model inspection; the history API identifies senders by `open_id` only. */
-function historyView(message: HistoricalMessage): ContextMessage {
-  return {
-    id: message.message_id,
-    from: message.sender.id,
-    at: isoTime(message.create_time),
-    text: message.deleted ? '' : withMentionNames(historyText(message), message.mentions ?? []),
-    ...(message.sender.sender_type !== 'user' ? { bot: true } : {}),
-    ...(message.deleted ? { deleted: true } : {}),
-    ...(message.parent_id ? { reply_to: message.parent_id } : {}),
-    ...(message.message_app_link ? { url: message.message_app_link } : {}),
-  }
+/**
+ * Format a Feishu thread message for context with its sender's display name when available.
+ * @param message - Thread API entry.
+ * @returns Message context omitting deleted content.
+ */
+export function feishuView(message: FeishuMessage): ContextMessage {
+  return messageView(message, message.sender.name || message.sender.id, message.content ?? '')
 }
 /** Reads chat messages surrounding `ref.at` (five before and five after on initial read, then pages of ten older messages). */
 async function chatAround(
@@ -269,7 +264,7 @@ async function chatAround(
   const seen = new Set<string>()
   const messages = [...earlier.items.reverse(), ...later]
     .filter(item => !seen.has(item.message_id) && seen.add(item.message_id))
-    .map(historyView)
+    .map(message => messageView(message, message.sender.id, message.deleted ? '' : historyText(message)))
   const more = earlier.has_more && earlier.page_token && earlier.page_token !== cursor
   const next = more ? `feishu/${ref.triggerId}/around/${encodeURIComponent(requireValue(earlier.page_token))}` : null
   return { status: 'available', messages, next_resource: next }
@@ -296,7 +291,7 @@ function sourceRef(trigger: Trigger): FeishuRef {
   return ref
 }
 export const feishuThreadContext: ThreadContext<{ readPageSize: number }> = {
-  messageId: trigger => String(trigger.meta.messageId ?? ''),
+  messageId: trigger => typeof trigger.meta.messageId === 'string' ? trigger.meta.messageId : '',
   read: async (commands, trigger, part, cursor, config) => {
     const ref = sourceRef(trigger)
     const resource = `feishu/${trigger.id}/${part}${cursor ? '/' + encodeURIComponent(cursor) : ''}`

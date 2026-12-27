@@ -1,3 +1,4 @@
+import { matching } from './fixtures/matching.ts'
 import { requireValue } from '../src/core/errors.ts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -23,6 +24,7 @@ import { KV } from '../src/kv.ts'
 import { apply as applyFeishu, pollThreads as pollFeishuThreads } from '../src/sources/feishu.ts'
 import { runFeishu } from '../src/sources/feishu-loops.ts'
 import {
+  ciTrigger,
   commentTrigger,
   githubAddress,
   githubChannel,
@@ -84,12 +86,12 @@ function host(overrides: Partial<SourceContextDeps> = {}) {
   const deployment = testDeployment()
   sources.register(feishuKind)
   sources.register(githubKind)
-  const assessor: Assessor = { request: vi.fn(async () => {}) }
-  const executor: Executor = {
-    start: vi.fn(async () => {}),
-    deliver: vi.fn(async () => {}),
-    stop: vi.fn(async () => {}),
-  }
+  const assessor: Assessor = { request: vi.fn() }
+  const executor = {
+    start: vi.fn(),
+    deliver: vi.fn(),
+    stop: vi.fn(),
+  } satisfies Executor
   const outbox = { send: () => {}, status: () => undefined, withdraw: () => {} }
   const engine = new Engine({
     repo: store,
@@ -142,7 +144,7 @@ const subscribed = (
   h: ReturnType<typeof host>,
   ref: { source: string; id: string },
   meta: Record<string, unknown> = {},
-) =>
+) => {
   h.store.threads.save({
     key: `${ref.source}:${ref.id}`,
     ref,
@@ -151,7 +153,7 @@ const subscribed = (
     correlated: [],
     pending: [],
     meta,
-  })
+  }) }
 const openTicket = (id: string): Ticket => ({
   id,
   title: id,
@@ -232,7 +234,7 @@ describe('feishu source', () => {
           disposers.push(effect())
         },
       } as never)
-      await vi.waitFor(() => expect(value.health.history).toBeDefined())
+      await vi.waitFor(() => { expect(value.health.history).toBeDefined() })
       const registered = value.sources.kind('feishu')
       // Snapshot health before disposal clears the registered entries.
       const health = { ...value.health }
@@ -411,10 +413,10 @@ describe('feishu source', () => {
       actor: { id: 'ou_guest' },
       human: true,
       text: 'more details',
-      meta: expect.objectContaining({ threadId: 'omt_1' }),
+      meta: matching.objectContaining({ threadId: 'omt_1' }),
     })
     expect(h.store.get('thread-seen:feishu:oc_1:om_root')).toEqual(
-      expect.arrayContaining(['om_reply', 'om_mine', 'om_old']),
+      matching.arrayContaining(['om_reply', 'om_mine', 'om_old']),
     )
     expect(h.store.threads.get('feishu:oc_1:om_root')?.meta).toMatchObject({
       threadId: 'omt_1',
@@ -638,6 +640,22 @@ describe('feishu source', () => {
     await pollFeishuThreads(h)
     expect(h.receive.mock.calls.map(([trigger]) => trigger.meta.messageId)).toEqual(['om_3'])
     expect(lark.mock.calls.filter(([args]) => args[1] === '+threads-messages-list')).toHaveLength(1)
+    let page = 0
+    lark.mockImplementation(async (args) => {
+      if (args[0] === 'api') return { items: [{ message_id: 'om_root', chat_id: 'oc_1', thread_id: 'omt_1' }] }
+      if (args[1] === '+messages-mget') return { messages: [] }
+      page++
+      if (page === 2) throw new Error('Second page unavailable')
+      if (page === 1 || page === 3) return { thread_id: 'omt_1', has_more: true, page_token: 'older', messages: [reply('om_6')] }
+      if (page === 4) return { thread_id: 'omt_1', has_more: true, page_token: 'last', messages: [reply('om_6'), reply('om_5')] }
+      return { thread_id: 'omt_1', has_more: false, messages: [reply('om_4'), reply('om_3')] }
+    })
+    await pollFeishuThreads(h)
+    expect(h.store.threads.get('feishu:oc_1:om_root')?.meta.pollError).toContain('Second page unavailable')
+    expect(h.store.get('thread-seen:feishu:oc_1:om_root')).toEqual(['om_2', 'om_3'])
+    await pollFeishuThreads(h)
+    expect(h.store.get('thread-seen:feishu:oc_1:om_root')).toEqual(['om_2', 'om_3', 'om_6', 'om_5', 'om_4'])
+    expect(h.receive.mock.calls.at(-1)?.[0].meta.messageId).toBe('om_4')
     h.store.close()
   })
   it('recovers the topics of a chat while they had a message in the last two weeks, and forgets quieter ones', async () => {
@@ -754,7 +772,7 @@ describe('feishu source', () => {
       syncChat: 'oc_team',
     })
     expect(withSignal).toHaveBeenCalledWith(signal)
-    expect(requireValue(lark.mock.calls[0])[0]).toEqual(expect.arrayContaining(['+chat-members-list', '--chat-id', 'oc_team']))
+    expect(requireValue(lark.mock.calls[0])[0]).toEqual(matching.arrayContaining(['+chat-members-list', '--chat-id', 'oc_team']))
     lark.mockResolvedValue({ users: [], has_more: true })
     await expect(sync.run(h, { allowed: [], syncChat: 'oc_team' }, new AbortController().signal)).rejects.toThrow(
       'incomplete member list',
@@ -763,6 +781,14 @@ describe('feishu source', () => {
   })
 })
 describe('github source', () => {
+  it('keeps the pull request URL for a review without its own link and for check updates', () => {
+    const url = 'https://github.com/acme/widgets/pull/7'
+    const channel = githubChannel(7, url)
+    const review = { id: 6, body: 'Review', user: { login: 'reviewer' } }
+    expect(commentTrigger(review, { number: 7, isPr: true, url }, 'review', 'agent-bot').channel).toEqual(channel)
+    expect(ciTrigger({ number: 7, html_url: url, user: { login: 'alice' } }, 1, 'Checks failed').channel).toEqual(channel)
+  })
+
   it('normalizes comments and reviews into triggers with review-thread channels, and marks only GitHub Apps and machine accounts as automated', () => {
     const trigger = commentTrigger(
       {
@@ -1006,13 +1032,13 @@ describe('github source', () => {
       user: { login: 'agent-bot' },
       head: { sha: 'abc', ref: 'agent/one', repo: { full_name: 'acme/widgets' } },
     })
-    await observePull(h, agentsPull(9))
+    observePull(h, agentsPull(9))
     expect(pullOf(requireValue(h.store.tickets.get('t1')))).toBe(9)
     expect(h.store.threads.get('github:9')?.subscriptions).toEqual(['t1'])
     // A ticket that follows a PR moves to another only by its Executor's report.
-    await observePull(h, agentsPull(10))
+    observePull(h, agentsPull(10))
     expect(pullOf(requireValue(h.store.tickets.get('t1')))).toBe(9)
-    expect(await observePull(h, endedPull(9, '2026-09-02T00:00:00Z'))).toBe(true)
+    expect(observePull(h, endedPull(9, '2026-09-02T00:00:00Z'))).toBe(true)
     expect(h.store.tickets.get('t1')).toMatchObject({
       ended: { by: 'executor', outcome: 'merged', at: '2026-09-02T00:00:00.000Z' },
     })
@@ -1020,10 +1046,10 @@ describe('github source', () => {
     // The notice its end gives follows the language of the source request.
     const notices = pullEndNotices(requireValue(h.store.tickets.get('t1')), request.text, 'acme/widgets')
     expect(notices).toEqual([
-      expect.objectContaining({
+      matching.objectContaining({
         kind: 'notice',
-        channel: expect.objectContaining({ source: 'feishu' }),
-        text: expect.stringContaining('已合并'),
+        channel: matching.objectContaining({ source: 'feishu' }),
+        text: matching.stringContaining('已合并'),
       }),
     ])
     expect(h.executor.stop).toHaveBeenCalledOnce()
@@ -1036,7 +1062,7 @@ describe('github source', () => {
         { id: 'a2', state: 'pending', createdAt: '2026-09-03T00:00:00Z' },
       ],
     })
-    expect(await observePull(h, endedPull(9, '2026-09-02T00:00:00Z'))).toBe(true)
+    expect(observePull(h, endedPull(9, '2026-09-02T00:00:00Z'))).toBe(true)
     expect(requireValue(h.store.tickets.get('t1')).ended).toBeUndefined()
     // Once the resumed work reports ready, the ticket ends with the merged PR, at that time and without a second notice.
     h.engine.report('t1', { state: 'ready', summary: 'answered' })
@@ -1072,7 +1098,7 @@ describe('github source', () => {
     })
     expect(claimPull(h, 't3', agentsPull(21, 'agent/fix-3'))).toBeUndefined()
     expect(claimPull(h, 't3', agentsPull(22, 'agent/fix-3'))).toBeUndefined()
-    expect(await observePull(h, endedPull(22, '2026-09-02T00:00:00Z'))).toBe(true)
+    expect(observePull(h, endedPull(22, '2026-09-02T00:00:00Z'))).toBe(true)
     expect(h.store.tickets.get('t3')).toMatchObject({
       follows: [
         { thread: 'github:21', own: true },
@@ -1082,7 +1108,7 @@ describe('github source', () => {
     expect(h.store.tickets.get('t3')).not.toHaveProperty('ended')
     expect(pullOf(requireValue(h.store.tickets.get('t3')))).toBe(21)
     expect(h.executor.stop).not.toHaveBeenCalled()
-    expect(await observePull(h, endedPull(21, '2026-09-03T00:00:00Z'))).toBe(true)
+    expect(observePull(h, endedPull(21, '2026-09-03T00:00:00Z'))).toBe(true)
     expect(h.store.tickets.get('t3')).toMatchObject({
       ended: { outcome: 'merged', at: '2026-09-03T00:00:00.000Z' },
     })
@@ -1100,7 +1126,7 @@ describe('github source', () => {
         { thread: 'github:22', own: true, closed: { at: '2026-09-02T00:00:00.000Z', outcome: 'closed' } },
       ],
     })
-    await observePull(h, agentsPull(22, 'agent/fix-5'))
+    observePull(h, agentsPull(22, 'agent/fix-5'))
     expect(requireValue(h.store.tickets.get('t5')).follows).toEqual([
       { thread: 'github:21', own: true },
       { thread: 'github:22', own: true },
@@ -1139,7 +1165,7 @@ describe('github source', () => {
       meta: { number: 30, isPr: true },
     })
     expect(claimPull(h, 't4', agentsPull(31, 'agent/fix-4'))).toBeUndefined()
-    expect(await observePull(h, endedPull(31, '2026-09-02T00:00:00Z'))).toBe(true)
+    expect(observePull(h, endedPull(31, '2026-09-02T00:00:00Z'))).toBe(true)
     expect(h.store.tickets.get('t4')).toMatchObject({ ended: { outcome: 'merged' } })
     h.store.close()
   })
@@ -1180,9 +1206,9 @@ describe('github source', () => {
       ...pulled(12),
       origin: { triggerId: request.id, triggerIds: [request.id] },
     })
-    expect(await observePull(h, endedPull(12, '2026-09-02T00:00:00Z', false))).toBe(true)
+    expect(observePull(h, endedPull(12, '2026-09-02T00:00:00Z', false))).toBe(true)
     expect(pullEndNotices(requireValue(h.store.tickets.get('t2')), request.text, 'acme/widgets')).toEqual([
-      expect.objectContaining({
+      matching.objectContaining({
         text: '[PR #12](https://github.com/acme/widgets/pull/12) was closed without merging.',
       }),
     ])
@@ -1246,7 +1272,7 @@ describe('github source', () => {
       pending: [],
       meta: { number: 7, isPr: false, title: 'Login fails' },
     })
-    const ended = (ago: number) =>
+    const ended = (ago: number) => {
       h.store.tickets.save({
         ...openTicket('t1'),
         ended: {
@@ -1255,7 +1281,7 @@ describe('github source', () => {
           reason: 'merged',
           outcome: 'merged',
         },
-      })
+      }) }
     const reads = github(h, {})
     ended(3 * day)
     await pollGithubThreads(h)
@@ -1268,7 +1294,7 @@ describe('github source', () => {
   it('polls a subscribed Thread while a live ticket follows it or its last Trigger is under two weeks old', async () => {
     const h = host()
     const day = 24 * 3600_000
-    const thread = (lastAt: number, subscriptions = ['t']) =>
+    const thread = (lastAt: number, subscriptions = ['t']) => {
       h.store.threads.save({
         key: 'github:7',
         ref: { source: 'github', id: '7' },
@@ -1278,7 +1304,7 @@ describe('github source', () => {
         correlated: [],
         pending: [],
         meta: { number: 7, isPr: false, title: 'Login fails' },
-      })
+      }) }
     const reads = github(h, {})
     thread(15 * day)
     await pollGithubThreads(h)
@@ -1379,7 +1405,7 @@ describe('github source', () => {
     expect(facts()).not.toHaveProperty('autoMerge')
     // Only a change after the first look is a Trigger.
     expect(h.receive.mock.calls.map(([trigger]) => trigger.meta)).toEqual([
-      expect.objectContaining({ ci: true, revision: 1 }),
+      matching.objectContaining({ ci: true, revision: 1 }),
     ])
     routes['pulls/9'] = { ...pr, state: 'closed', merged: true, merged_at: '2026-09-09T00:00:00Z' }
     await pollRound(h)
@@ -1419,7 +1445,7 @@ describe('github source', () => {
     // The cursor moved together with the Issue it does not cover yet.
     expect(Date.parse(requireValue(h.store.get<string>('github-since')))).toBeGreaterThan(Date.parse('2026-09-08T00:00:00.000Z'))
     expect(h.store.get('github-retry')).toEqual({
-      12: { since: '2026-09-08T00:00:00.000Z', pr: false, attempts: 1, failedAt: expect.any(String) },
+      12: { since: '2026-09-08T00:00:00.000Z', pr: false, attempts: 1, failedAt: matching.any(String) },
     })
     expect(requireValue(h.store.threads.get('github:12')).meta.pollError).toContain('Bad Gateway')
     Object.assign(routes, {
@@ -1462,7 +1488,7 @@ describe('github source', () => {
     // GitHub also answers 404 for a private repository the agent lost access to: that is a failure read again.
     github(h, { notifications: [notification(16)] })
     await expect(pollRound(h)).rejects.toThrow('#16: Error: gh: Not Found (HTTP 404)')
-    expect(h.store.get('github-retry')).toEqual({ 16: expect.objectContaining({ pr: false }) })
+    expect(h.store.get('github-retry')).toEqual({ 16: matching.objectContaining({ pr: false }) })
     h.store.close()
   })
   it('skips and counts a notification or comment it cannot read, and names the count in the health', async () => {
@@ -1508,7 +1534,7 @@ describe('github source', () => {
     const notifications = calls.filter(args => requireValue(args[1]).includes('/notifications'))
     expect(notifications.map(args => args.includes('--paginate'))).toEqual([false, true])
     const paths = calls.map(args => requireValue(args[1]).split('?')[0])
-    expect(paths).toEqual(expect.arrayContaining(['repos/acme/widgets/issues/12', 'repos/acme/widgets/issues/13']))
+    expect(paths).toEqual(matching.arrayContaining(['repos/acme/widgets/issues/12', 'repos/acme/widgets/issues/13']))
     expect(h.health.github).toMatchObject({ state: 'ready', detail: '2 notifications; next poll ≥ 120s' })
     h.store.close()
   })
@@ -1528,7 +1554,7 @@ describe('github source', () => {
     github(h, { notifications: [notification(16)] })
     await expect(pollRound(h)).rejects.toThrow('#16: Error: gh: Not Found (HTTP 404)')
     const first = requireValue(requireValue(h.store.get<Record<string, { failedAt: string; attempts: number }>>('github-retry'))[16])
-    expect(first).toMatchObject({ attempts: 1, failedAt: expect.any(String) })
+    expect(first).toMatchObject({ attempts: 1, failedAt: matching.any(String) })
     // However many reads failed, a day of failures has not passed: the read is retried, and the round still fails.
     h.store.set('github-retry', { 16: { ...first, attempts: 99 } })
     github(h, { notifications: [] })
@@ -1544,6 +1570,17 @@ describe('github source', () => {
       state: 'ready',
       detail: '0 notifications; next poll ≥ 60s; dropped after their reads kept failing: #16',
     })
+    expect(h.store.get('github-unread:16')).toBe('2026-09-08T00:00:00.000Z')
+    const reads = github(h, {
+      notifications: [notification(16)],
+      'issues/16': issue(16, { created_at: '2026-08-01T00:00:00Z' }),
+      'issues/16/comments': [{ id: 42, body: '@agent-bot please review', user: { login: 'alice', type: 'User' },
+        html_url: 'https://github.com/acme/widgets/issues/16#issuecomment-42', created_at: '2026-09-08T04:00:00Z' }],
+    })
+    await pollRound(h)
+    expect(reads.some(path => path.includes(`since=${encodeURIComponent('2026-09-08T00:00:00.000Z')}`) && path.includes('issues/16/comments'))).toBe(true)
+    expect(h.receive.mock.calls.map(([trigger]) => trigger.meta.number)).toContain(16)
+    expect(h.store.get('github-unread:16')).toBeUndefined()
     h.store.close()
   })
   it('polls the PRs of open tickets and subscribed Threads although the notifications fail, and then fails the round', async () => {
@@ -1572,7 +1609,10 @@ describe('github source', () => {
       ],
     })
     await expect(pollRound(h)).rejects.toThrow('HTTP 503')
-    expect(h.receive).toHaveBeenCalledWith(expect.objectContaining({ text: 'still broken' }))
+    expect(h.receive).toHaveBeenCalledWith(matching.objectContaining({
+      text: 'still broken',
+      channel: githubChannel(7, 'https://github.com/acme/widgets/issues/7'),
+    }))
     expect(h.store.get('github-since')).toBe('2026-09-08T00:00:00.000Z')
     h.store.close()
   })
@@ -1585,11 +1625,11 @@ describe('github source', () => {
     const opened = h.receive.mock.calls.map(([trigger]) => trigger).filter(trigger => trigger.meta.kind === 'pull')
     const id = issueTrigger({ ...pr, id: 9 } as GithubIssue, 'agent-bot').id
     expect(opened).toEqual([
-      expect.objectContaining({
+      matching.objectContaining({
         id,
         addressed: 'mention',
         actor: { source: 'github', id: 'carol' },
-        meta: expect.objectContaining({ number: 9, isPr: true, prAuthor: 'carol' }),
+        meta: matching.objectContaining({ number: 9, isPr: true, prAuthor: 'carol' }),
       }),
     ])
     // The agent's own PR, and one opened before the cursor, bring no description.
@@ -1643,7 +1683,7 @@ describe('github source', () => {
     }
     github(h, { notifications: [], 'issues/5/comments': refused(410, 'Gone'), 'pulls/7': refused(410, 'Gone') })
     // Every PR read but #8's succeeds or is dropped; #8 fails like a network error.
-    vi.mocked(h.commands.run).mockImplementation(async (_program, args) => {
+    vi.spyOn(h.commands, 'run').mockImplementation(async (_program, args) => {
       const path = requireValue(requireValue(args[1]).replace(/^repos\/acme\/widgets\//, '').split('?')[0])
       if (path === 'notifications') return 'HTTP/2.0 200 OK\r\n\r\n[]'
       if (path === 'issues/5/comments' || path === 'pulls/7') throw refused(410, 'Gone')
@@ -1653,7 +1693,7 @@ describe('github source', () => {
     await expect(pollRound(h)).rejects.toThrow(/#8: .*502/)
     expect(requireValue(h.store.threads.get('github:8')).meta.pollError).toContain('502')
     expect(requireValue(h.store.threads.get('github:7')).meta.pollError).toContain('410')
-    vi.mocked(h.commands.run).mockImplementation(async (_program, args) => {
+    vi.spyOn(h.commands, 'run').mockImplementation(async (_program, args) => {
       const path = requireValue(requireValue(args[1]).replace(/^repos\/acme\/widgets\//, '').split('?')[0])
       if (path === 'notifications') return 'HTTP/2.0 200 OK\r\n\r\n[]'
       if (path === 'issues/5/comments' || path === 'pulls/7' || path === 'pulls/8') throw refused(410, 'Gone')
@@ -1663,7 +1703,7 @@ describe('github source', () => {
     await pollRound(h)
     expect(h.health.github).toMatchObject({
       state: 'ready',
-      detail: expect.stringContaining('deleted on GitHub: #5, #7, #8'),
+      detail: matching.stringContaining('deleted on GitHub: #5, #7, #8'),
     })
     h.store.close()
   })
@@ -1695,12 +1735,12 @@ describe('github source', () => {
         }
       }
       const pending = await start({ configured: () => false })
-      await vi.waitFor(() =>
-        expect(pending.value.health.github).toMatchObject({ state: 'paused', code: 'setupPending' }),
+      await vi.waitFor(() => {
+        expect(pending.value.health.github).toMatchObject({ state: 'paused', code: 'setupPending' }) },
       )
       await pending.stop()
       const off = await start({}, { enabled: false, config: {} })
-      await vi.waitFor(() => expect(off.value.health.github).toMatchObject({ state: 'paused', code: 'sourceOff' }))
+      await vi.waitFor(() => { expect(off.value.health.github).toMatchObject({ state: 'paused', code: 'sourceOff' }) })
       await off.stop()
       // Rounds fail, succeed, fail, fail: only the last two in a row make the error. A round reads through a Commands of its own.
       const outcomes = [false, true, false, false]
@@ -1713,19 +1753,19 @@ describe('github source', () => {
       // Each round reads its notifications once, then waits a minute for the next.
       const until = async (count: number) => {
         while (round < count) {
-          await vi.waitFor(() => expect(round).toBeGreaterThan(0))
+          await vi.waitFor(() => { expect(round).toBeGreaterThan(0) })
           if (round < count) await vi.advanceTimersByTimeAsync(60_000)
         }
       }
       await until(3)
       expect(flaky.value.health.github).toMatchObject({ state: 'ready' })
       await until(4)
-      await vi.waitFor(() =>
+      await vi.waitFor(() => {
         expect(flaky.value.health.github).toMatchObject({
           state: 'error',
           code: 'pollFailures',
           values: { count: '2' },
-        }),
+        }) },
       )
       await flaky.stop()
       run.mockRestore()
@@ -1743,8 +1783,8 @@ describe('github source', () => {
         disposers.push(effect())
       },
     } as never)
-    await vi.waitFor(() =>
-      expect(value.health.github).toMatchObject({ state: 'error', detail: expect.stringContaining('lock held') }),
+    await vi.waitFor(() => {
+      expect(value.health.github).toMatchObject({ state: 'error', detail: matching.stringContaining('lock held') }) },
     )
     for (const dispose of disposers) await dispose()
     value.store.close()
@@ -1792,7 +1832,7 @@ describe('github source', () => {
     const routes: Record<string, unknown> = {
       notifications,
       ...Object.fromEntries(
-        issues.flatMap(item => [
+        issues.flatMap((item): [string, unknown][] => [
           [`issues/${item.number}`, item],
           [`pulls/${item.number}`, openPull(item.number)],
           [`issues/${item.number}/comments`, comments[item.number] ?? []],
@@ -1957,9 +1997,9 @@ describe('github source', () => {
       'pulls/9/reviews',
     ])
     expect(h.receive.mock.calls.map(([trigger]) => trigger)).toEqual([
-      expect.objectContaining({
+      matching.objectContaining({
         text: 'APPROVED review of commit abc',
-        meta: expect.objectContaining({ isPr: true }),
+        meta: matching.objectContaining({ isPr: true }),
       }),
     ])
     h.store.close()
@@ -2041,7 +2081,7 @@ describe('github source', () => {
       meta: { isPr: true, prAuthor: 'agent-bot' },
     })
     // The PR the ticket started from is not one it opened: when its own PR merges, the ticket ends instead of following it.
-    expect(await observePull(h, endedPull(43, '2026-09-02T00:00:00Z'))).toBe(true)
+    expect(observePull(h, endedPull(43, '2026-09-02T00:00:00Z'))).toBe(true)
     expect(h.store.tickets.get('t1')).toMatchObject({ ended: { outcome: 'merged' } })
     expect(claimPull(h, 't1', openPull(30))).toBe('Ticket ended because its PR was closed')
     h.store.close()
@@ -2063,7 +2103,7 @@ describe('source context', () => {
     const github = h.context(githubKind)
     github.report('github', { state: 'ready', detail: 'ok' })
     expect(h.health.github).toEqual({ state: 'ready', detail: 'ok' })
-    expect(() => github.report('feishu', { state: 'error', detail: 'x' })).toThrow('no health entry feishu')
+    expect(() => { github.report('feishu', { state: 'error', detail: 'x' }) }).toThrow('no health entry feishu')
     h.store.close()
   })
   it("patches a Thread's meta as it is now, so a change another writer made meanwhile stays", () => {
@@ -2189,12 +2229,12 @@ describe('feishu event consumer', () => {
     const board = new HealthBoard()
     const sources = new SourceRegistry(() => store.settings(), board)
     sources.register(feishuKind)
-    const assessor: Assessor = { request: vi.fn(async () => {}) }
-    const executor: Executor = {
-      start: vi.fn(async () => {}),
-      deliver: vi.fn(async () => {}),
-      stop: vi.fn(async () => {}),
-    }
+    const assessor: Assessor = { request: vi.fn() }
+    const executor = {
+      start: vi.fn(),
+      deliver: vi.fn(),
+      stop: vi.fn(),
+    } satisfies Executor
     const outbox = { send: () => {}, status: () => undefined, withdraw: () => {} }
     const policy = () => settingsPolicy(store.settings(), sources)
     const engine = new Engine({ repo: store, scope: sources, policy, assessor, executor, outbox })
@@ -2241,10 +2281,10 @@ describe('feishu event consumer', () => {
     )
     const { ctx, health, store } = consumerSource(cli('events'))
     running = runFeishu(ctx, controller.signal)
-    await vi.waitFor(() => expect(store.triggers.get(feishuTriggerId('om_3'))).toBeDefined(), until)
+    await vi.waitFor(() => { expect(store.triggers.get(feishuTriggerId('om_3'))).toBeDefined() }, until)
     expect(['om_1', 'om_2'].map(id => store.triggers.get(feishuTriggerId(id))?.meta.direct)).toEqual([false, true])
     expect(store.get(KV.feishu.chats)).toEqual({ oc_group: false, oc_dm: true })
-    expect(health.feishu).toMatchObject({ state: 'error', detail: expect.stringContaining('JSON') })
+    expect(health.feishu).toMatchObject({ state: 'error', detail: matching.stringContaining('JSON') })
     controller.abort()
     await running
     store.close()
@@ -2253,10 +2293,10 @@ describe('feishu event consumer', () => {
     writeFileSync(join(dir, 'events'), event('om_9', 'oc_group', 'group') + '\n')
     const { ctx, health, store, turnOff } = consumerSource(cli('late'))
     running = runFeishu(ctx, controller.signal)
-    await vi.waitFor(() => expect(health.feishu).toMatchObject({ state: 'ready' }), until)
+    await vi.waitFor(() => { expect(health.feishu).toMatchObject({ state: 'ready' }) }, until)
     turnOff()
     // The CLI prints the event a second after it is ready, before the consumer stops for the Source being off.
-    await vi.waitFor(() => expect(existsSync(join(dir, 'printed'))).toBe(true), until)
+    await vi.waitFor(() => { expect(existsSync(join(dir, 'printed'))).toBe(true) }, until)
     await new Promise(resolve => setTimeout(resolve, 300))
     expect(store.triggers.get(feishuTriggerId('om_9'))).toBeUndefined()
     controller.abort()
@@ -2285,7 +2325,7 @@ describe('feishu event consumer', () => {
       })
       const stop = new AbortController()
       const loops = runFeishu(ctx, AbortSignal.any([stop.signal, controller.signal]))
-      await vi.waitFor(() => expect(['ready', 'error']).toContain(health.history?.state), until)
+      await vi.waitFor(() => { expect(['ready', 'error']).toContain(health.history?.state) }, until)
       stop.abort()
       await loops
       lark.mockRestore()
@@ -2303,7 +2343,7 @@ describe('feishu event consumer', () => {
     expect(on.chats).toEqual(['oc_a', 'oc_b', 'oc_dm'])
     expect(on.history).toMatchObject({
       state: 'error',
-      detail: expect.stringContaining('oc_a: Error: rate limited'),
+      detail: matching.stringContaining('oc_a: Error: rate limited'),
     })
     expect(on.cursors.oc_a).toBe(hour)
     expect(Date.parse(requireValue(on.cursors.oc_b))).toBeGreaterThan(Date.parse(hour))
@@ -2316,15 +2356,15 @@ describe('feishu event consumer', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const { ctx, health, store } = consumerSource(cli('never'))
     running = runFeishu(ctx, controller.signal)
-    await vi.waitFor(() => expect(runs()).toBe(1), until)
+    await vi.waitFor(() => { expect(runs()).toBe(1) }, until)
     const pid = Number(readFileSync(join(dir, 'pid'), 'utf8'))
     await vi.advanceTimersByTimeAsync(45_000)
     await vi.waitFor(
-      () =>
+      () => {
         expect(health.feishu).toMatchObject({
           state: 'error',
-          detail: expect.stringContaining('did not become ready within 45 seconds'),
-        }),
+          detail: matching.stringContaining('did not become ready within 45 seconds'),
+        }) },
       until,
     )
     expect(alive(pid)).toBe(false)
@@ -2336,7 +2376,7 @@ describe('feishu event consumer', () => {
     const { ctx, health, store } = consumerSource(cli('warn'))
     running = runFeishu(ctx, controller.signal)
     await vi.waitFor(
-      () => expect(health.feishu).toMatchObject({ state: 'error', detail: 'WARN the connection was reset' }),
+      () => { expect(health.feishu).toMatchObject({ state: 'error', detail: 'WARN the connection was reset' }) },
       until,
     )
     controller.abort()
@@ -2348,13 +2388,13 @@ describe('feishu event consumer', () => {
     const { ctx, health, store, turnOff } = consumerSource(cli('ready'))
     running = runFeishu(ctx, controller.signal)
     await vi.waitFor(
-      () => expect(health.feishu).toMatchObject({ state: 'ready', detail: 'Listening for bot events' }),
+      () => { expect(health.feishu).toMatchObject({ state: 'ready', detail: 'Listening for bot events' }) },
       until,
     )
     const pid = Number(readFileSync(join(dir, 'pid'), 'utf8'))
     turnOff()
     await vi.advanceTimersByTimeAsync(5000)
-    await vi.waitFor(() => expect(health.feishu).toMatchObject({ state: 'paused', code: 'sourceOff' }), until)
+    await vi.waitFor(() => { expect(health.feishu).toMatchObject({ state: 'paused', code: 'sourceOff' }) }, until)
     expect(alive(pid)).toBe(false)
     controller.abort()
     await running
@@ -2363,11 +2403,11 @@ describe('feishu event consumer', () => {
   it('starts the consumer again after it exits, and is ready once the next run listens', async () => {
     const { ctx, health, store } = consumerSource(cli('flaky'))
     running = runFeishu(ctx, controller.signal)
-    const exited = { state: 'error', detail: expect.stringContaining('exited (1, ready=true)') }
-    await vi.waitFor(() => expect(health.feishu).toMatchObject(exited), until)
+    const exited = { state: 'error', detail: matching.stringContaining('exited (1, ready=true)') }
+    await vi.waitFor(() => { expect(health.feishu).toMatchObject(exited) }, until)
     // The first restart waits a second.
-    await vi.waitFor(() => expect(runs()).toBe(2), until)
-    await vi.waitFor(() => expect(health.feishu).toMatchObject({ state: 'ready' }), until)
+    await vi.waitFor(() => { expect(runs()).toBe(2) }, until)
+    await vi.waitFor(() => { expect(health.feishu).toMatchObject({ state: 'ready' }) }, until)
     controller.abort()
     await running
     store.close()
@@ -2451,12 +2491,36 @@ describe('observing the GitHub repository', () => {
     expect(h.store.get('github-stream:issues')).toEqual({ since: cursorAt(at(4)), started, etag: '"same"' })
     h.receive.mockClear()
     await pollRound(h)
-    expect(list().at(-1)).toEqual(expect.arrayContaining(['-H', 'If-None-Match: "same"']))
+    expect(list().at(-1)).toEqual(matching.arrayContaining(['-H', 'If-None-Match: "same"']))
     expect(h.receive).not.toHaveBeenCalled()
     // Switched off, the stream forgets where it was, so it starts afresh once switched on again.
     observe(h, {})
     await pollRound(h)
     expect(h.store.get('github-stream:issues')).toBeUndefined()
+    h.store.close()
+  })
+  it('reads all issues sharing an update time and commits no partial cursor or first-page ETag', async () => {
+    const h = host()
+    observe(h, { observeIssues: true })
+    h.store.set('github-since', at(-24))
+    const initial = { since: at(0), started: { issues: at(0) } }
+    h.store.set('github-stream:issues', initial)
+    const items = Array.from({ length: 101 }, (_, index) => issue(index + 1, { created_at: at(1), updated_at: at(1) }))
+    let fail = true
+    vi.spyOn(h.commands, 'run').mockImplementation(async (_program, args) => {
+      if (args[1]?.includes('/notifications?')) return 'HTTP/2.0 200 OK\r\n\r\n[]'
+      if (!args[1]?.startsWith('repos/acme/widgets/issues?')) throw new Error('Unexpected stream')
+      if (args.includes('--include')) return `HTTP/2.0 200 OK\r\nETag: "first"\r\nLink: <next>; rel="next"\r\n\r\n${JSON.stringify(items.slice(0, 100))}`
+      if (fail) throw refused(502, 'Bad Gateway')
+      return JSON.stringify([items.slice(0, 100), items.slice(100)])
+    })
+    await expect(pollRound(h)).rejects.toThrow(/issues: .*502/)
+    expect(h.store.get('github-stream:issues')).toEqual(initial)
+    fail = false
+    await pollRound(h)
+    expect(h.receive.mock.calls.map(([trigger]) => trigger.meta.number)).toEqual(items.map(item => item.number))
+    await pollRound(h)
+    expect(h.store.get('github-stream:issues')).toEqual({ ...initial, since: cursorAt(at(1)) })
     h.store.close()
   })
   it("takes in the repository's conversation and review comments, on the Issue or PR each is on", async () => {
@@ -2485,6 +2549,7 @@ describe('observing the GitHub repository', () => {
           html_url: 'https://github.com/acme/widgets/pull/9#issuecomment-2',
           user: { login: 'dependabot[bot]', type: 'Bot' },
         }),
+        comment(4, { issue_url: 'https://api.github.com/repos/acme/widgets/issues/10' }),
       ],
       reviewComments: [
         comment(3, {
@@ -2506,8 +2571,12 @@ describe('observing the GitHub repository', () => {
     ).toEqual([
       [7, false, 'conversation', true],
       [9, true, 'conversation', false],
+      [10, false, 'conversation', true],
       [9, true, 'inline', true],
     ])
+    expect(h.receive).toHaveBeenCalledWith(matching.objectContaining({
+      channel: githubChannel(10, 'https://github.com/acme/widgets/issues/10'),
+    }))
     h.store.close()
   })
   it('fails the round for a stream whose read fails, keeps its cursor, and still reads the other streams', async () => {
@@ -2528,7 +2597,7 @@ describe('observing the GitHub repository', () => {
       html_url: 'https://github.com/acme/widgets/issues/7#issuecomment-1',
     }
     repository(h, { comments: [comment] })
-    const run = vi.mocked(h.commands.run)
+    const run = vi.spyOn(h.commands, 'run')
     const answer = requireValue(run.getMockImplementation())
     run.mockImplementation(async (program, args) => {
       if (requireValue(args[1]).startsWith('repos/acme/widgets/issues?')) throw refused(502, 'Bad Gateway')
@@ -2536,7 +2605,7 @@ describe('observing the GitHub repository', () => {
     })
     await expect(pollRound(h)).rejects.toThrow(/issues: .*502/)
     expect(h.store.get('github-stream:issues')).toEqual({ since: at(0), started: { issues: at(0) } })
-    expect(h.receive).toHaveBeenCalledWith(expect.objectContaining({ text: 'looks off' }))
+    expect(h.receive).toHaveBeenCalledWith(matching.objectContaining({ text: 'looks off' }))
     expect(h.store.get('github-stream:comments')).toEqual({ since: cursorAt(at(1)), started: { comments: at(0) } })
     h.store.close()
   })
@@ -2588,7 +2657,7 @@ describe('observing the GitHub repository', () => {
     ])
     expect(requireValue(h.store.get<{ started: Record<string, string> }>('github-stream:issues')).started).toEqual({
       issues: at(0),
-      pulls: expect.any(String),
+      pulls: matching.any(String),
     })
     // Switched off, a kind forgets its start.
     observe(h, { observePulls: true })
@@ -2618,7 +2687,7 @@ describe('observing the GitHub repository', () => {
     const since = (args: string[]) => decodeURIComponent(requireValue(requireValue(/since=([^&]+)/.exec(requireValue(args[1])))[1]))
     expect(since(requireValue(lists[0]))).toBe(since(requireValue(lists[1])))
     expect(Date.parse(since(requireValue(lists[0]))) % 3_600_000).toBe(0)
-    expect(lists[1]).toEqual(expect.arrayContaining(['-H', 'If-None-Match: "same"']))
+    expect(lists[1]).toEqual(matching.arrayContaining(['-H', 'If-None-Match: "same"']))
     h.store.close()
   })
   it("gives each change of the default branch's CI its own id, also when one commit fails, passes and fails again", async () => {

@@ -1,4 +1,5 @@
 /** The bundle's patch, read with the entry-list dialect DSH reads bundle patches with, and the agent preset it defines. */
+import { matching } from './fixtures/matching.ts'
 import { requireValue } from '../src/core/errors.ts'
 import { join } from 'node:path'
 import { composeEntries, loadOverlayPatches } from '@deepseek-ai/dsh-app-boot'
@@ -41,13 +42,13 @@ it('defines the worker preset Executor Sessions run under, with a shell that mov
   const preset = presetOf(rows, WORKER_PRESET)
   expect(preset.id).toBe(WORKER_PRESET)
   const plugins = flat(preset.plugins)
-  const named = (name: string) => plugins.filter(row => row.name === name).map(row => row.config)
+  const named = (name: string) => plugins.filter(row => row.name === name).map((row): unknown => row.config)
   expect(named('@deepseek-ai/dsh-bash-sandbox')).toEqual([{ timeoutMs: 5000, maxTimeoutMs: 5000 }])
   expect(named('@deepseek-ai/dsh-pwsh-sandbox')).toEqual([{ timeoutMs: 5000, maxTimeoutMs: 5000 }])
   expect(named('@deepseek-ai/dsh-tool-jobs')).toEqual([{ waitTimeoutMs: 5000, maxWaitTimeoutMs: 5000 }])
-  expect(named('@deepseek-ai/dsh-tool-web')).toEqual([expect.objectContaining({ fetch: false })])
+  expect(named('@deepseek-ai/dsh-tool-web')).toEqual([matching.objectContaining({ fetch: false })])
   expect(named('@deepseek-ai/dsh-tool-subagent')).toEqual([
-    expect.objectContaining({ provider: 'spawn', agentPreset: 'dsh-superagent-assistant' }),
+    matching.objectContaining({ provider: 'spawn', agentPreset: 'dsh-superagent-assistant' }),
   ])
   // What a worker needs, and none of what asks a person, presents, plans, changes the profile, schedules, sets goals or runs workflows.
   for (const name of [
@@ -85,9 +86,9 @@ it('isolates the process provider of each managed preset and keeps the delegated
   for (const id of [ROUTER_PRESET, WORKER_PRESET, assistant]) {
     const shell = requireValue(presetOf(rows, id).plugins.find(row => row.id === 'shell'))
     expect(shell.isolate).toEqual({ shell: true, subprocess: true })
-    expect(shell.config).toEqual(expect.arrayContaining([
-      expect.objectContaining({ name: '@deepseek-ai/dsh-superagent/worker-subprocess' }),
-      expect.objectContaining({ name: '@deepseek-ai/dsh-bash-sandbox', config: expect.objectContaining({
+    expect(shell.config).toEqual(matching.arrayContaining([
+      matching.objectContaining({ name: '@deepseek-ai/dsh-superagent/worker-subprocess' }),
+      matching.objectContaining({ name: '@deepseek-ai/dsh-bash-sandbox', config: matching.objectContaining({
         timeoutMs: id === assistant ? 60000 : 5000,
       }) }),
     ]))
@@ -100,7 +101,7 @@ it("defines the router preset the main Session runs under: the worker's 5-second
     worker = presetOf(rows, WORKER_PRESET)
   expect(router.order).toBe(91)
   const plugins = flat(router.plugins)
-  const named = (preset: Row[], name: string) => preset.filter(row => row.name === name).map(row => row.config)
+  const named = (preset: Row[], name: string) => preset.filter(row => row.name === name).map((row): unknown => row.config)
   for (const name of [
     '@deepseek-ai/dsh-bash-sandbox',
     '@deepseek-ai/dsh-pwsh-sandbox',

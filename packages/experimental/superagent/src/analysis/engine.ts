@@ -5,7 +5,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import { KV } from '../kv.ts'
 import type { Store } from '../app/store.ts'
 import {
-  resultSchema, type AnalysisCatalog, type AnalysisExcerpt, type AnalysisPreview, type AnalysisReport, type AnalysisReportSummary,
+  excerptText, resultSchema, type AnalysisCatalog, type AnalysisExcerpt, type AnalysisPreview, type AnalysisReport,
+  type AnalysisReportSummary, type TranscriptEntry,
   type AnalysisRequest, type AnalysisResult, type AnalysisSessionRef, type Evidence, type ExternalSource,
 } from './contracts.ts'
 import { LocalAnalysisError } from './errors.ts'
@@ -13,6 +14,15 @@ import type { HistoryReader, HistorySource, Transcript } from './sources.ts'
 
 const PREVIEW_TTL_MS = 10 * 60_000
 const PREVIEW_LIMIT = 16
+type MessagePosition = { anchor: string; offset: number }
+type PageRequest = AnalysisSessionRef & { before?: string | undefined; message?: MessagePosition | undefined }
+interface TranscriptPage {
+  session: Transcript['session']
+  partial: boolean
+  sourcePartial: boolean
+  before?: string
+  entries: (TranscriptEntry & { clipped?: boolean; offset?: number; message?: MessagePosition })[]
+}
 const RECENT_LIMIT = 40
 const INPUT_LIMIT = 56 * 1024
 const ENTRY_CHARS = 3000
@@ -45,14 +55,6 @@ interface PreparedPreview {
   readonly until: number
 }
 
-function shorten(text: string) {
-  const value = text.trim()
-  if (value.length <= ENTRY_CHARS) return { text: value, clipped: false }
-  const start = value.slice(0, ENTRY_CHARS * 0.7).replace(/[\uD800-\uDBFF]$/u, '')
-  const end = value.slice(-ENTRY_CHARS * 0.3).replace(/^[\uDC00-\uDFFF]/u, '')
-  return { text: `${start}\n[…]\n${end}`, clipped: true }
-}
-
 function modelEntry({ id, kind, text, clipped }: Evidence) {
   return { id, kind, text, ...(clipped ? { clipped: true } : {}) }
 }
@@ -67,7 +69,7 @@ function reviewedExcerpts(transcripts: readonly Transcript[], includeTools: bool
     const included = new Map<Transcript['entries'][number], Omit<Evidence, 'id'>>()
     let remaining = budget
     for (const entry of order) {
-      const excerpt = { ...entry, ...shorten(entry.text) }
+      const excerpt = { ...entry, ...excerptText(entry.text.trim(), ENTRY_CHARS) }
       const bytes = Buffer.byteLength(JSON.stringify(modelEntry({ ...excerpt, id: 'E000000' }))) + 1
       if (bytes > remaining) continue
       included.set(entry, excerpt)
@@ -142,14 +144,52 @@ export class LocalAnalysis {
   /**
    * List local session metadata.
    * @param source - catalog to list.
-   * @returns bounded metadata without a model call.
+   * @param pinned - sessions marked for later on the local board.
+   * @param search - Scan older metadata for a search. Browsing defaults to recent sessions.
+   * @returns local metadata without a model call.
    */
-  async list(source: ExternalSource): Promise<AnalysisCatalog> {
+  async list(source: ExternalSource, pinned?: readonly string[], search = false): Promise<AnalysisCatalog> {
     try {
-      return await this.sources[source]().list(AbortSignal.any([this.lifetime, AbortSignal.timeout(SOURCE_DEADLINE_MS)]))
+      return await this.sources[source]().list(AbortSignal.any([this.lifetime, AbortSignal.timeout(SOURCE_DEADLINE_MS)]), pinned, search)
     } catch (error) {
       throw new LocalAnalysisError('sourceUnavailable', error)
     }
+  }
+
+  /**
+   * Page through available entries and recover the omitted portion of a long message.
+   * @param reference - Session and optional position from a prior page.
+   * @param signal - Calling tool's lifetime.
+   * @returns Recent entries, earlier entries before an anchor, or a contiguous slice of one message.
+   */
+  async page(reference: PageRequest, signal: AbortSignal): Promise<TranscriptPage> {
+    this.assertRunning()
+    const lifetime = AbortSignal.any([this.lifetime, signal, AbortSignal.timeout(SOURCE_DEADLINE_MS)])
+    const transcript = await this.readTranscript(reference, lifetime)
+    const { session, partial } = transcript
+    const entries = transcript.entries.filter(entry => entry.text.trim())
+    if (!entries.length) throw new LocalAnalysisError('noContent')
+    const { before, message } = reference
+    if (message) {
+      const entry = entries.find(item => item.anchor === message.anchor)
+      const offset = message.offset
+      if (!entry || offset >= entry.text.length || /[\uDC00-\uDFFF]/u.test(entry.text.charAt(offset)))
+        throw new LocalAnalysisError('sessionUnavailable')
+      const text = entry.text.slice(offset, offset + ENTRY_CHARS).replace(/[\uD800-\uDBFF]$/u, '')
+      const next = offset + text.length
+      return { session, partial: partial || entries.length > 1 || offset > 0 || next < entry.text.length,
+        entries: [{ kind: entry.kind, text, anchor: entry.anchor, offset,
+          ...(next < entry.text.length && { message: { anchor: entry.anchor, offset: next } }) }], sourcePartial: partial }
+    }
+    const end = before === undefined ? entries.length : entries.findIndex(entry => entry.anchor === before)
+    if (end < 0) throw new LocalAnalysisError('sessionUnavailable')
+    const start = Math.max(0, end - 16)
+    const selected = entries.slice(start, end).map(({ kind, text, anchor }) => {
+      const excerpt = excerptText(text, 900)
+      return { kind, anchor, text: excerpt.text, ...(excerpt.clipped && { clipped: true, message: { anchor, offset: 0 } }) }
+    })
+    return { session, partial: partial || start > 0 || end < entries.length || selected.some(item => item.clipped),
+      entries: selected, sourcePartial: partial, ...(start > 0 && selected[0] && { before: selected[0].anchor }) }
   }
 
   /**
@@ -166,14 +206,18 @@ export class LocalAnalysis {
   }
 
   /**
-   * Resolve a selected source's session without submitting input to it.
+   * Resolve a native conversation's project and title without requesting its messages.
    * @param reference - Source and exact session id.
    * @returns Metadata even when the available transcript is empty.
    */
-  async session(reference: AnalysisSessionRef): Promise<AnalysisExcerpt['session']> {
+  async session(reference: AnalysisSessionRef & { source: ExternalSource }): Promise<AnalysisExcerpt['session']> {
     this.assertRunning()
     const signal = AbortSignal.any([this.lifetime, AbortSignal.timeout(SOURCE_DEADLINE_MS)])
-    return (await this.readTranscript(reference, signal)).session
+    try {
+      return await this.sources[reference.source]().session(reference.id, signal)
+    } catch (error) {
+      throw new LocalAnalysisError('sessionUnavailable', error)
+    }
   }
 
   /**

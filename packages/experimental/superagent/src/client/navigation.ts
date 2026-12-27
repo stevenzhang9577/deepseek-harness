@@ -18,9 +18,10 @@ export class SessionNavigationError extends Error {
 export async function openKnownSession(
   sessions: SessionNavigationCatalog, id: SessionId, open: (id: SessionId) => void, signal: AbortSignal,
 ): Promise<boolean> {
-  if (signal.aborted) return false
+  const cancelled = () => signal.aborted
+  if (cancelled()) return false
   if (sessions.list.getSnapshot().phase !== 'ready' || !sessions.list.getSnapshot().byId[id]) await sessions.refresh()
-  if (signal.aborted) return false
+  if (cancelled()) return false
   const list = sessions.list.getSnapshot()
   if (list.phase !== 'ready') throw new SessionNavigationError('not-ready')
   if (!list.byId[id]) throw new SessionNavigationError('not-listed')

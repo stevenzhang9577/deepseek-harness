@@ -198,7 +198,7 @@ export function threadCard(thread: Thread, label: string) {
       ? { evaluating: { since: thread.evaluating.startedAt, deadline: thread.evaluating.deadline } }
       : {}),
     pending: thread.pending.length,
-    ...(thread.meta.pollError ? { error: preview(String(thread.meta.pollError)) } : {}),
+    ...(typeof thread.meta.pollError === 'string' && thread.meta.pollError ? { error: preview(thread.meta.pollError) } : {}),
     ...(thread.meta.url ? { url: thread.meta.url } : {}),
     read: `thread/${thread.key}`,
   }

@@ -43,6 +43,7 @@ import type {
   WorkspaceByteReadOptions,
   WorkspaceDirectoryEntry,
   WorkspaceDirectoryListing,
+  WorkspaceDirectoryTarget,
   WorkspaceFileBytes,
   WorkspaceFileRange,
   WorkspaceFileSearchRequest,
@@ -345,13 +346,14 @@ export class WorkspaceFiles extends TypertRemoteService {
    * stays inside the registered directory after resolving links. Within the
    * Session's root, listing also follows links reached by child names.
    * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
-   * @param path - absolute directory path or a path relative to the Session's root.
+   * @param directory - Selected tree root and path. A plain path uses the Session root or an external attachment.
    * @param signal - caller cancellation.
    * @returns the directory's children in the backend's stable name order, bounded by the entry cap.
    */
   @Remote
-  async list(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): Promise<WorkspaceDirectoryListing> {
-    const scope = await this.directoryScope(workspaceFileScope, path, signal)
+  async list(workspaceFileScope: WorkspaceFileScope, directory: string | WorkspaceDirectoryTarget,
+    signal: AbortSignal): Promise<WorkspaceDirectoryListing> {
+    const { scope, path } = await this.treeTarget(workspaceFileScope, directory, signal)
     const { root, workspaceRoot, entry } = await this.inspect(scope, path, signal)
     // A final link — a Windows junction or a symlink — is listed through the
     // directory it resolves to, matching the child type `listDir` reports for
@@ -429,15 +431,25 @@ export class WorkspaceFiles extends TypertRemoteService {
    * Watch one file or a directory's direct entries in the Session's filesystem.
    * Files use the backend's read authority; a directory passes the same workspace check as `list`.
    * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
-   * @param path - target path; the Host determines its type and applies the workspace check to a directory.
+   * @param directory - Selected root and path, or a plain path for an unscoped file watch.
    * @param signal - generation cancellation.
    * @returns `ready` once the target watch is active, then current metadata for queued and live invalidations.
    * @throws RemoteError when watching is unavailable or the directory fails the workspace check.
    */
   @Remote({ mode: 'stream' })
-  async *changes(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): AsyncIterable<WorkspaceFileWatchFrame> {
-    const scope = await this.directoryScope(workspaceFileScope, path, signal)
+  async *changes(workspaceFileScope: WorkspaceFileScope, directory: string | WorkspaceDirectoryTarget,
+    signal: AbortSignal): AsyncIterable<WorkspaceFileWatchFrame> {
+    const { scope, path } = await this.treeTarget(workspaceFileScope, directory, signal)
     yield* this.feed.follow(scope.workspaceRoot, path, signal, scope !== workspaceFileScope)
+  }
+
+  private async treeTarget(scope: WorkspaceFileScope, directory: string | WorkspaceDirectoryTarget, signal: AbortSignal) {
+    if (typeof directory !== 'string') {
+      return { scope: await this.directoryScope(scope, directory.root, signal, true), path: directory.path }
+    }
+    const path = scope.workspaceRoot.startsWith('/') ? directory : directory.replace(/\//gu, '\\')
+    return { path: directory, scope: workspaceDescent(scope.workspaceRoot, path) !== undefined
+      ? scope : await this.directoryScope(scope, directory, signal) }
   }
 
   private async directoryScope(

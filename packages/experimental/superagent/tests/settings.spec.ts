@@ -1,4 +1,5 @@
 /** Concurrency, retry, and validation tests for settings saves, pause toggling, and policy synchronization. */
+import { matching } from './fixtures/matching.ts'
 import { requireValue } from '../src/core/errors.ts'
 import { afterEach, expect, it, vi } from 'vitest'
 import { UserError } from '../src/core/index.ts'
@@ -59,7 +60,7 @@ it('refuses a Policy sync that a Policy save outran, reports it on sync:feishu, 
   h = await startRuntime()
   const { settings, store } = h.runtime
   const members = deferred<unknown>()
-  vi.mocked(Commands.prototype.lark).mockImplementationOnce(() => members.promise as never)
+  vi.spyOn(Commands.prototype, 'lark').mockImplementationOnce(() => members.promise)
   const syncing = settings.sync('feishu')
   const policy = store.settings().policy
   const rules = [{ id: 'docs', name: 'Docs', enabled: true, instruction: 'Fix docs' }]
@@ -74,7 +75,7 @@ it('refuses a Policy sync that a Policy save outran, reports it on sync:feishu, 
   await expect(syncing).rejects.toThrow(SettingsConflict)
   expect(h.runtime.health['sync:feishu']).toMatchObject({
     state: 'error',
-    detail: expect.stringContaining('Policy changed during synchronization'),
+    detail: matching.stringContaining('Policy changed during synchronization'),
   })
   expect(store.settings().policy).toMatchObject({
     rules,
@@ -86,16 +87,16 @@ it('syncs a Policy part again after a failed sync, a minute later and then after
   h = await startRuntime()
   const { settings } = h.runtime
   // The syncs the Runtime runs as it starts finish first.
-  await vi.waitFor(() => expect(requireValue(h).runtime.health['sync:feishu']).toMatchObject({ state: 'ready' }))
+  await vi.waitFor(() => { expect(requireValue(h).runtime.health['sync:feishu']).toMatchObject({ state: 'ready' }) })
   await h.runtime.idle()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
-    const lark = vi.mocked(Commands.prototype.lark)
+    const lark = vi.spyOn(Commands.prototype, 'lark')
     lark.mockRejectedValueOnce(new Error('network down')).mockRejectedValueOnce(new Error('network down'))
     await expect(settings.sync('feishu')).rejects.toThrow('network down')
     expect(h.runtime.health['sync:feishu']).toMatchObject({
       state: 'error',
-      detail: expect.stringContaining('network down'),
+      detail: matching.stringContaining('network down'),
     })
     const calls = () => lark.mock.calls.filter(([args]) => args.includes('+chat-members-list')).length
     const before = calls()
@@ -106,7 +107,7 @@ it('syncs a Policy part again after a failed sync, a minute later and then after
     await vi.advanceTimersByTimeAsync(60_000)
     expect(calls()).toBe(before + 1)
     await vi.advanceTimersByTimeAsync(60_000)
-    await vi.waitFor(() => expect(requireValue(h).runtime.health['sync:feishu']).toMatchObject({ state: 'ready' }))
+    await vi.waitFor(() => { expect(requireValue(h).runtime.health['sync:feishu']).toMatchObject({ state: 'ready' }) })
     expect(calls()).toBe(before + 2)
     // A success ends the retries.
     await vi.advanceTimersByTimeAsync(3_600_000)
@@ -128,8 +129,8 @@ it('records nothing for a pause that changes nothing, refuses a sync while setup
     0,
     false,
   ])
-  vi.spyOn(Setup.prototype, 'configured').mockReturnValue(false)
+  const configured = vi.spyOn(Setup.prototype, 'configured').mockReturnValue(false)
   await expect(settings.sync('feishu')).rejects.toThrow(new UserError('nothingToSync', { source: 'feishu' }))
-  vi.mocked(Setup.prototype.configured).mockRestore()
+  configured.mockRestore()
   expect(() => settings.block('source:x')).toThrow(new UserError('unknownBlock', { block: 'source:x' }))
 })

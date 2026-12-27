@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { importPaper, listPapers } from './library.mjs'
+import { galleryStorage, importPaper, listPapers, removeRevision } from './library.mjs'
 import { startViewer } from './viewer.mjs'
 
 test('archives a built tutorial, replaces its arXiv record and keeps old reader links working', async () => {
@@ -29,7 +29,19 @@ test('archives a built tutorial, replaces its arXiv record and keeps old reader 
     const next = await importPaper(project, { source: 'https://arxiv.org/pdf/2005.14165v5' }, root)
     assert.equal(next.id, entry.id)
     assert.notEqual(next.revision, entry.revision)
+    const damaged = join(root, 'entries', `${'a'.repeat(64)}.json`)
+    await writeFile(damaged, '{')
+    const storage = await galleryStorage(root)
+    assert.equal(storage.invalid.length, 1)
+    assert.equal(storage.revisions.length, 2)
+    assert.equal(storage.bytes > 0, true)
+    assert.deepEqual(storage.revisions.find(item => item.revision === entry.revision).previous, [entry.title])
+    await assert.rejects(removeRevision(root, entry.revision, entry.revision), /Repair invalid/)
+    await assert.rejects(removeRevision(root, '../sites', '../sites'), /Confirm/)
     assert.deepEqual((await listPapers(root)).map(paper => paper.source), ['https://arxiv.org/abs/2005.14165v5'])
+    await rm(damaged)
+    await assert.rejects(removeRevision(root, next.revision, next.revision), /not in use/)
+    await assert.rejects(removeRevision(root, entry.revision, 'other'), /Confirm/)
 
     const forbiddenFile = join(temporary, 'private.txt')
     await writeFile(forbiddenFile, 'private')
@@ -50,6 +62,8 @@ test('archives a built tutorial, replaces its arXiv record and keeps old reader 
       assert.equal(await (await fetch(viewer.link(next.revision, 'assets/lesson.js'))).text(), 'document.title = "second"')
       assert.equal((await fetch(viewer.link(next.revision, 'link.txt'))).status, 404)
       assert.equal((await fetch(viewer.link(next.revision, 'assets/.gitkeep'))).status, 404)
+      await removeRevision(root, entry.revision, entry.revision)
+      assert.equal((await galleryStorage(root)).revisions.length, 1)
       assert.equal((await fetch(viewer.link(next.revision, '%2e%2e%2fprivate.txt'))).status, 404)
       assert.equal((await fetch(new URL('/index.html', link))).status, 404)
       assert.equal((await fetch(link, { method: 'POST' })).status, 405)

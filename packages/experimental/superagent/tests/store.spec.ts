@@ -232,7 +232,7 @@ it('counts triggers per Source and lists them newest first, optionally only the 
 
 it('links a Thread to the page its Source named, or else to the message that started it', () => {
   const store = new Store(join(directory, 'links.sqlite'))
-  const thread = (keyValue: string, source: string, id: string, meta: Record<string, unknown> = {}) =>
+  const thread = (keyValue: string, source: string, id: string, meta: Record<string, unknown> = {}) => {
     store.threads.save({
       key: keyValue,
       ref: { source, id },
@@ -241,7 +241,7 @@ it('links a Thread to the page its Source named, or else to the message that sta
       correlated: [],
       pending: [],
       meta,
-    })
+    }) }
   thread('github:7', 'github', '7', { url: 'https://github.com/acme/widgets/pull/7' })
   thread('feishu:oc_1:om_1', 'feishu', 'oc_1:om_1')
   store.triggers.save({

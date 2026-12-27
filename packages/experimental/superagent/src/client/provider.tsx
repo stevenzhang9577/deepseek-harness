@@ -1,5 +1,5 @@
 /** Shared panel React contexts, state polling, restart detection, and action runner hook. */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { caller, usePoll, type ApiMessages, type Call, type SetupView, type StateView } from './api.ts'
 import type { Route } from './route.ts'
@@ -43,15 +43,18 @@ export function useAction<A extends unknown[]>(action: (...args: A) => Promise<u
   const { notify } = usePanel()
   const [busy, setBusy] = useState(false)
   const running = useRef(false)
-  const run = async (...args: A): Promise<boolean> => {
+  const latest = useRef({ action, reload })
+  useLayoutEffect(() => { latest.current = { action, reload } }, [action, reload])
+  const run = useCallback(async (...args: A): Promise<boolean> => {
     if (running.current) return false
     running.current = true
     setBusy(true)
-    try { await action(...args); await reload?.(); return true }
+    const current = latest.current
+    try { await current.action(...args); await current.reload?.(); return true }
     catch (failure) { notify(errorText(failure)); return false }
     finally { running.current = false; setBusy(false) }
-  }
-  return { run, busy }
+  }, [notify])
+  return useMemo(() => ({ run, busy }), [run, busy])
 }
 
 const messages = (t: T): ApiMessages => ({
@@ -66,7 +69,7 @@ const messages = (t: T): ApiMessages => ({
 function Toast({ text, onDone, holdMs = 3000 }: { text: string; onDone: () => void; holdMs?: number }) {
   const done = useRef(onDone)
   done.current = onDone
-  useEffect(() => { const timer = setTimeout(() => done.current(), holdMs + 1000); return () => clearTimeout(timer) }, [holdMs])
+  useEffect(() => { const timer = setTimeout(() => { done.current() }, holdMs + 1000); return () => { clearTimeout(timer) } }, [holdMs])
   return createPortal(<div className="dt-toast" role="status" style={{ ['--dt-toast-hold' as string]: `${holdMs}ms` }}>{text}</div>,
     document.body)
 }
@@ -87,11 +90,11 @@ export function PanelProvider({ t, interval = 5000, openSession = noSession, nav
   copy.current = t
   const call = useMemo(() => caller(() => messages(copy.current)), [])
   const [toast, setToast] = useState<{ text: string; id: number }>()
-  const notify = useCallback((text: string) => setToast({ text, id: Date.now() }), [])
+  const notify = useCallback((text: string) => { setToast({ text, id: Date.now() }) }, [])
   // Poll at 1s during a restart until the server goes down and answers again, or time out after 30s if the restart completed between polls.
   const [restarting, setRestarting] = useState<{ down: boolean }>()
   const [restarts, setRestarts] = useState(0)
-  const restart = useCallback(() => setRestarting({ down: false }), [])
+  const restart = useCallback(() => { setRestarting({ down: false }) }, [])
   const { data: state, error, reload } = usePoll(() => call('GET state'), [call], restarting ? 1000 : interval, pollState)
   if (restarting && !!error !== restarting.down) {
     setRestarting(error ? { down: true } : undefined)
@@ -99,15 +102,16 @@ export function PanelProvider({ t, interval = 5000, openSession = noSession, nav
   }
   useEffect(() => {
     if (!restarting) return
-    const timer = setTimeout(() => setRestarting(undefined), 30_000)
-    return () => clearTimeout(timer)
+    const timer = setTimeout(() => { setRestarting(undefined) }, 30_000)
+    return () => { clearTimeout(timer) }
   }, [restarting])
   const context = useMemo(() => ({ t, call, navigate, back, backLabel, openSession, notify, restart }), [t, call, navigate, back, backLabel,
     openSession, notify, restart])
   const data = useMemo(() => ({ state, error, reload, setup: state?.setup, running: state?.load.running ?? 0, restarts }), [state, error,
     reload, restarts])
+  const clearToast = useCallback(() => { setToast(undefined) }, [])
   return <Panel.Provider value={context}><PanelState.Provider value={data}>
     {children}
-    {toast && <Toast key={toast.id} text={toast.text} onDone={() => setToast(undefined)} />}
+    {toast && <Toast key={toast.id} text={toast.text} onDone={clearToast} />}
   </PanelState.Provider></Panel.Provider>
 }

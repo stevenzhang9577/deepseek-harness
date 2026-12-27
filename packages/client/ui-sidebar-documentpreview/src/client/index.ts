@@ -38,6 +38,7 @@ import { apply as registerMarkdown } from './markdown/index.ts'
 import { apply as registerHtml } from './html/index.ts'
 import { apply as registerImage } from './image/index.ts'
 import { apply as registerPdf } from './pdf/index.ts'
+import { loadPdfModule } from './pdf/LazyPdfBody.tsx'
 import { apply as registerCode } from './code/index.ts'
 import { apply as registerSource } from './source/index.ts'
 import { apply as registerOffice } from './office/index.ts'
@@ -109,7 +110,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
   const previews = new DocumentPreviewRegistry()
   const disposePreviews = ctx.reflect.provide('documentPreviews', previews)
   ctx.effect(() => disposePreviews)
-  ctx.effect(() => ctx.reflect.provide('pdfRenderer', { load: () => import('./pdf/pdf.tsx') }))
+  ctx.effect(() => ctx.reflect.provide('pdfRenderer', { load: loadPdfModule }))
   ctx.effect(() => ctx.sidebarRightTabs.register(textDefinition()), 'ui-sidebar-documentpreview: text type')
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-sidebar-documentpreview: dictionaries')
 

@@ -3,7 +3,7 @@ import type { EngineForSources, ReceiveResult, Trigger } from '../core/index.ts'
 import type { Deployment } from '../deployment.ts'
 import type { Commands } from '../infra/commands.ts'
 import type { SetupProblem } from '../setup.ts'
-import type { SourceContext } from '../sources/host.ts'
+import type { SourceConfig, SourceContext } from '../sources/host.ts'
 import type { SourceRegistry } from '../sources/registry.ts'
 import type { Outbox } from './outbox.ts'
 import type { Store } from './store.ts'
@@ -49,8 +49,8 @@ export function sourceContextOf(
     get problem() {
       return [deps.feishuProblem, deps.setupProblem].find(problem => problem?.place === kind.kind)
     },
-    config: <C extends Record<string, unknown>>(id: string) => {
-      const instance = deps.sources.instance<C>(id)
+    config: <Kind extends string>(id: Kind) => {
+      const instance = deps.sources.instance<SourceConfig[Kind]>(id)
       return instance?.enabled ? instance.config : undefined
     },
     receive: trigger => deps.receive(trigger),
@@ -66,7 +66,7 @@ export function sourceContextOf(
     threads: {
       get: key => store.threads.get(key),
       subscribed: source => store.read.subscribedThreads(source),
-      describe: (key, description) => store.threads.describe(key, description),
+      describe: (key, description) => { store.threads.describe(key, description) },
       patch: (key, meta) => {
         store.threads.patchMeta(key, meta)
       },

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it, onTestFinished } from 'vitest'
+import { z } from 'zod'
 import { launchWebScaffold, webSnapshotMode } from './scaffold.ts'
 
 const bundle = fileURLToPath(new URL('../../../packages/experimental/superagent', import.meta.url))
@@ -88,23 +89,30 @@ for await (const line of createInterface({ input: process.stdin })) {
   const api = (path: string, body?: object) => scaffold.hostFetch(`/orchestrator/api/${path}`, {
     headers, ...(body && { method: 'POST', body: JSON.stringify(body) }),
   })
-  const post = async (path: string, body: object) => {
+  const post = async (path: string, body: object): Promise<unknown> => {
     const response = await api(path, body)
     expect(response.status).toBe(200)
     return response.json()
   }
-  const view = async (id: string) => (await api(`local/board/tasks/${id}`)).json()
+  const task = z.object({ id: z.string().min(1) })
+  const board = z.object({
+    approvals: z.array(z.object({ id: z.string(), taskId: z.string(), action: z.string(), detail: z.string().optional() })),
+    tasks: z.array(z.looseObject({ session: task.optional() })),
+    controls: z.array(z.unknown()),
+  })
+  const view = async (id: string) => board.parse(await (await api(`local/board/tasks/${id}`)).json())
   const target = { kind: 'new', source: 'agy', access: 'agy-native', cwd: project }
-  const start = (prompt: string) => post('local/tasks', { id: randomUUID(), target, prompt })
+  const start = async (prompt: string) => task.parse(await post('local/tasks', { id: randomUUID(), target, prompt }))
   const first = await start('review')
   for (const [action, accepted] of [['Read notes', true], ['Edit notes', false]] as const) {
     await expect.poll(async () => (await view(first.id)).approvals).toMatchObject([{ taskId: first.id, action }])
     const [approval] = (await view(first.id)).approvals
+    expect.assert(approval)
     expect(approval.detail).toContain('notes.md')
     await post(`local/approvals/${approval.id}`, { accepted })
   }
   await expect.poll(async () => (await view(first.id)).tasks).toMatchObject([{ status: 'completed', response: 'Reviewed notes.' }])
-  const native = (await view(first.id)).tasks[0].session.id
+  const native = task.parse((await view(first.id)).tasks[0]?.session).id
   expect(await (await api('analysis/catalog?source=agy')).json()).toMatchObject({ sessions: [{ id: native, source: 'agy', project }] })
   expect(await (await api(`analysis/session?source=agy&id=${native}`)).json()).toMatchObject({ entries: [
     { kind: 'user', text: 'Review notes' }, { kind: 'assistant', text: 'Reviewed notes.' },

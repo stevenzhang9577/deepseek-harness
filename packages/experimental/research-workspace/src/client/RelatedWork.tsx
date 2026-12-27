@@ -1,5 +1,5 @@
 /** Explicit public searches kept visually distinct from parsed PDF evidence. */
-import { useState, type ReactNode } from 'react'
+import { useCallback, type ChangeEvent, useState, type ReactNode } from 'react'
 import { Button, IconSearchOutlineRegular, Input } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { RelatedWorkSearch } from '../types.ts'
 import type { ResearchT } from './locales.ts'
@@ -17,6 +17,7 @@ export function RelatedWork({ records, busy, onSearch, t }: {
   t: ResearchT
 }): ReactNode {
   const [query, setQuery] = useState('')
+  const changeQuery = useCallback((event: ChangeEvent<HTMLInputElement>) => { setQuery(event.target.value) }, [])
   return <details className={css.relatedWork}>
     <summary>{t('topic.related')}</summary>
     <div className={css.topicSection}>
@@ -25,7 +26,7 @@ export function RelatedWork({ records, busy, onSearch, t }: {
         if (query.trim()) void onSearch(query.trim()).then((saved) => { if (saved) setQuery('') })
       }}>
         <Input type="search" icon={<IconSearchOutlineRegular size={16} />} aria-label={t('topic.related.query')}
-          placeholder={t('topic.related.query')} maxLength={500} value={query} onChange={(event) => { setQuery(event.target.value) }} />
+          placeholder={t('topic.related.query')} maxLength={500} value={query} onChange={changeQuery} />
         <Button type="submit" size="sm" variant="outline" disabled={busy || !query.trim()}>{t('topic.related.search')}</Button>
       </form>
       <p className={css.muted}>{t('topic.related.public')}</p>

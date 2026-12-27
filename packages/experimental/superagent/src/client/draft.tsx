@@ -1,7 +1,7 @@
 /**
  * Optimistic settings draft state with sessionStorage persistence and three-way rebase against concurrent saves.
  */
-import { useEffect, useLayoutEffect, useReducer, useRef, type FormEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, type SubmitEvent } from 'react'
 import { ApiError } from './api.ts'
 import { usePanel } from './provider.tsx'
 import { errorText, type T } from './text.ts'
@@ -92,8 +92,11 @@ export function draftReducer<V, M>(state: DraftState<V, M>, action: DraftAction<
     }
     case 'discard': return phase === 'saving' || phase === 'awaitingRevision' ? state : { phase: 'clean', seen }
     case 'submit': return phase === 'editing' ? { ...state, phase: 'saving' } : state
-    case 'saved': return phase === 'saving' && draft ? { phase: 'awaitingRevision', seen,
-      sent: { value: draft.value, revision: action.revision, restarting: action.restarting } } : state
+    case 'saved': {
+      if (phase !== 'saving' || !draft) return state
+      if (seen === action.revision) return { phase: 'clean', seen }
+      return { phase: 'awaitingRevision', seen, sent: { value: draft.value, revision: action.revision, restarting: action.restarting } }
+    }
     case 'refused': return { ...state, phase: phase === 'saving' ? 'editing' : phase, notice: action.notice }
     case 'revisionArrived': {
       // Defer rebasing while a save is running; its completion will either advance to `awaitingRevision` or reload and merge.
@@ -123,6 +126,8 @@ export function saveBarText(t: T, { phase, sent, notice }: DraftState<unknown, u
     case 'unstored': return { error: t('draftFailed', { error: notice.error }), status: '' }
     case 'merged': return { status: words.merged?.(notice.revision) ?? t('saveMerged') }
     case 'rebasing': return { status: t('saveRebasing') }
+    case 'restored':
+    case undefined: break
   }
   if (phase === 'awaitingRevision') return { status: t(sent?.restarting ? 'savedRestarting' : 'saved') }
   return { status: phase === 'clean' ? t('saved') : words.editing ?? t(notice?.kind === 'restored' ? 'draftRestored' : 'draftKept') }
@@ -149,8 +154,8 @@ export function useDraft<V, M = undefined>({ key, saved, revision, save, reload 
     try { if (state.draft) sessionStorage.setItem(key, JSON.stringify(state.draft)); else sessionStorage.removeItem(key) }
     catch (failure) { dispatch({ type: 'refused', notice: { kind: 'unstored', error: errorText(failure) } }) }
   }, [key, state.draft])
-  const failed = (failure: unknown) => dispatch({ type: 'refused', notice: { kind: 'failed', error: errorText(failure) } })
-  const submit = async (event?: FormEvent) => {
+  const failed = (failure: unknown) => { dispatch({ type: 'refused', notice: { kind: 'failed', error: errorText(failure) } }) }
+  const submit = async (event?: SubmitEvent) => {
     event?.preventDefault()
     const { draft } = state
     if (state.phase !== 'editing' || !draft) return
@@ -161,7 +166,7 @@ export function useDraft<V, M = undefined>({ key, saved, revision, save, reload 
     } catch (failure) {
       const fields = failure instanceof ApiError ? failure.issues.map(issue => issue.path) : []
       if (failure instanceof ApiError && failure.status === 409) {
-        await reload().then(() => dispatch({ type: 'refused', notice: { kind: 'rebasing' } }), failed)
+        await reload().then(() => { dispatch({ type: 'refused', notice: { kind: 'rebasing' } }) }, failed)
       } else dispatch({ type: 'refused', notice: fields.length ? { kind: 'invalid', fields } : { kind: 'failed',
         error: errorText(failure) } })
       return
@@ -169,19 +174,21 @@ export function useDraft<V, M = undefined>({ key, saved, revision, save, reload 
     dispatch({ type: 'saved', revision: result.revision, restarting: !!result.restarting })
     if (result.restarting) restart(); else await reload().catch(failed)
   }
+  const edit = useCallback((value: V, meta?: M) => { dispatch({ type: 'edit', value, meta, saved, revision }) }, [saved, revision])
+  const discard = useCallback(() => { dispatch({ type: 'discard' }) }, [])
   return { state, value: state.sent?.value ?? state.draft?.value ?? saved, meta: state.draft?.meta,
     revision: state.draft?.revision ?? revision ?? 0, dirty: state.draft !== undefined,
-    busy: state.phase === 'saving' || state.phase === 'awaitingRevision', submit,
-    edit: (value: V, meta?: M) => dispatch({ type: 'edit', value, meta, saved, revision }), discard: () => dispatch({ type: 'discard' }) }
+    busy: state.phase === 'saving' || state.phase === 'awaitingRevision', submit, edit, discard }
 }
 
 /** Settings save controls that return focus to the parent block when hidden. */
-export function SaveBar({ state, dirty, busy, words, status, onDiscard, onSave }: {
+export function SaveBar({ state, dirty, busy, words, status, saveDisabled, onDiscard, onSave }: {
   state: DraftState<unknown, unknown>
   dirty: boolean
   busy: boolean
   words?: DraftWords
   status?: string | undefined
+  saveDisabled?: boolean
   onDiscard: () => void
   onSave?: () => void
 }) {
@@ -200,11 +207,11 @@ export function SaveBar({ state, dirty, busy, words, status, onDiscard, onSave }
   if (!shown) return null
   const leave = (next: Element | null) => { if (next && !bar.current?.contains(next)) focused.current = false }
   return <div ref={bar} className="dt-savebar" onFocus={() => { focused.current = true }}
-    onBlur={event => leave(event.relatedTarget as Element | null)}>
+    onBlur={(event) => { leave(event.relatedTarget) }}>
     {line.error ? <p className="dt-error dt-clamp" role="alert">{line.error}</p>
       : <p className="dt-hint" aria-live="polite">{status ?? line.status}</p>}
     <Button variant="ghost" size="sm" disabled={!dirty || busy} onClick={onDiscard}>{t('discard')}</Button>
-    <Button variant="primary" size="sm" disabled={!dirty || busy} {...onSave ? { onClick: onSave } : { type: 'submit' as const }}>
+    <Button variant="primary" size="sm" disabled={!dirty || busy || saveDisabled} {...onSave ? { onClick: onSave } : { type: 'submit' as const }}>
       {t('save')}
     </Button>
   </div>

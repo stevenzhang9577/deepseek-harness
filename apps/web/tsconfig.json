@@ -38,6 +38,7 @@
     "tests/plugin-recommendations.e2e.ts",
     "tests/connector-recommendations.e2e.ts",
     "tests/deepseek-chat-import.e2e.ts",
+    "tests/academic-gallery.e2e.ts",
     "tests/research-reading.e2e.ts",
     "tests/superagent-agy.e2e.ts",
     "tests/superagent-analysis.e2e.ts",
