@@ -42,7 +42,7 @@ export async function prepareLocalMacOSCuaHelper(
       return
     }
   }
-  const script = resolve(import.meta.dirname, '../../../packages/experimental/cua-macos/native/build_app.py')
+  const script = resolve(import.meta.dirname, '../../../packages/computer-use/cua-macos/native/build_app.py')
   execFileSync('/usr/bin/xcrun', ['python3', script, '--arch', arch === 'x64' ? 'x86_64' : arch,
     '--scratch-path', join(scratch, 'swift-cua'), '--output-directory', directory, '--variant', 'release', '--identity', '-'],
   { stdio: 'inherit' })

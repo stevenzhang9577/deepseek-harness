@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-research-workspace",
-  "version": "0.3.0-rc.1",
+  "version": "0.4.0-rc.1",
   "description": "Zotero literature, source-linked reading and research proposals in DeepSeek Harness",
   "publishConfig": {
     "access": "public"
