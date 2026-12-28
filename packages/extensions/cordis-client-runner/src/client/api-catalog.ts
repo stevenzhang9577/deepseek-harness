@@ -104,14 +104,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [],
       },
       {
-        signature: 'openRightbar(track: boolean, fullscreen: boolean): void',
+        signature: 'openRightbar(track: boolean, fullscreen: boolean, instant?: boolean): void',
         description: 'Report the right panel\'s presentation without changing its expanded state.',
-        parameters: [{ name: 'track', description: 'whether the normal panel width reserves a grid track, including beneath a fullscreen overlay.' }, { name: 'fullscreen', description: 'whether the panel covers the frame and hides its outer resize handle; independent of the underlying grid track.' }],
+        parameters: [{ name: 'track', description: 'whether the normal panel width reserves a grid track, including beneath a fullscreen overlay.' }, { name: 'fullscreen', description: 'whether the panel covers the frame and hides its outer resize handle; independent of the underlying grid track.' }, { name: 'instant', description: 'true drops the frame\'s track transition, including one in progress, for a report that replaces the layout without the panel opening; omitted or false leaves the choice to the frame, which still installs a fullscreen exit at once.' }],
       },
       {
-        signature: 'closeRightbar(): void',
+        signature: 'closeRightbar(instant?: boolean): void',
         description: 'Report the right panel as hidden: no track, no handle.',
-        parameters: [],
+        parameters: [{ name: 'instant', description: 'true drops the frame\'s track transition, including one in progress, for a report that replaces the layout without the panel closing; omitted or false leaves the choice to the frame, which still installs a fullscreen exit at once.' }],
       },
     ],
   },
@@ -207,13 +207,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'completion of the current or newly started refresh.',
       },
       {
-        signature: 'search( query: string, signal: AbortSignal, ): Promise<RemoteResult<{ items: SessionSearchResultItem[]; hasMore: boolean }>>',
-        description: 'Search the Host\'s visible message-content index. Results stay request-local; the list snapshot remains the metadata authority.',
-        parameters: [{ name: 'query', description: 'non-blank literal phrase.' }, { name: 'signal', description: 'cancellation for a superseded search.' }],
-        returns: 'bounded results, or a business/transport error.',
+        signature: 'searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame>',
+        description: 'Stream ranked content search hits from the Host\'s index. Results stay request-local; the list snapshot remains the metadata authority.',
+        parameters: [{ name: 'request', description: 'search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.' }, { name: 'signal', description: 'cancellation for a superseded search; it closes the Remote stream.' }],
+        returns: '`matches` batches followed by one `done` frame; a transport or Host failure rejects iteration.',
       },
       {
-        signature: 'fork(opts: { sessionId: SessionId atSeq?: number increaseTitle?: boolean onCreated?: (childId: SessionId) => void /** False refuses source migration; omission preserves the Host default. */ allowMigration?: boolean /** `side` records the child as a side conversation; omission creates an ordinary Session. */ origin?: \'side\' }): Promise<SessionId>',
+        signature: 'fork(opts: { sessionId: SessionId atSeq?: number increaseTitle?: boolean onCreated?: (childId: SessionId) => void /** False refuses source migration; omission preserves the Host default. */ allowMigration?: boolean }): Promise<SessionId>',
         description: 'Fork a session from an exact inclusive prefix of the source; on resolution the child is catalogued and can be explicitly retained.',
         parameters: [{ name: 'opts', description: 'source session id, the optional exact inclusive boundary seq (a real event seq the caller already knows; a cut inside an open turn is balanced Host-side with synthetic closers, and omission selects the latest completed-turn prefix), and whether to increment an inherited durable title, skipping numbers Host-listed titles already use, before resolving. `onCreated` observes the catalogued child before that optional rename, including a child published before Workspace attachment failed.' }],
         returns: 'the child session id.',
@@ -259,42 +259,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
-    key: 'theme',
-    summary: 'Theme registry and preference owner.',
-    description: 'Theme registry and preference owner. `light`/`dark` are built in (the base stylesheets carry both palettes); third-party themes register alias-layer overrides. Reads go through getTheme; preference writes only through setTheme; continuous sync only through the `theme/change` event. overrideTokens stacks partial token layers over the active theme without touching the registry. The service holds the `prefers-color-scheme` media query (environment sensing, not presentation) and re-emits when the OS scheme flips while the preference is `system`.',
-    methods: [
-      {
-        signature: 'getTheme(): ThemeSnapshot',
-        description: 'Read the current immutable theme snapshot.',
-        parameters: [],
-        returns: 'the current snapshot (stable reference until the next change).',
-      },
-      {
-        signature: 'setTheme(id: string): void',
-        description: 'Switch the theme preference — the only user preference write entry. Built-in preferences are written through the settings scope and every accepted value emits `theme/change`.',
-        parameters: [{ name: 'id', description: 'a registered theme id or `system`; unknown ids throw.' }],
-      },
-      {
-        signature: 'setFontSize(role: FontRole, px: number): void',
-        description: 'Change one role\'s font size. Accepted values are written through the settings scope and emit `theme/change`.',
-        parameters: [{ name: 'role', description: 'font role.' }, { name: 'px', description: 'integer px within the role\'s `FONT_SIZE_SPECS` range; out-of-range or fractional values throw.' }],
-      },
-      {
-        signature: 'register(definition: ThemeDefinition): () => void',
-        description: 'Register a theme. Duplicate id throws (single occupant per id; the built-in pair counts; `system` is a preference, not a registrable id).',
-        parameters: [{ name: 'definition', description: 'theme id, colorScheme, alias-token overrides, and optional icon replacements; the runtime keeps a frozen copy of `icons`. Invalid icon replacements throw a `TypeError` naming the theme and icon.' }],
-        returns: 'disposer. Disposing the theme backing the active preference resets the preference to the default so the UI never keeps tokens of an unregistered theme.',
-      },
-      {
-        signature: 'overrideTokens(source: string, tokens: ThemeTokenOverrides): () => void',
-        description: 'Stack a token override layer on top of the active theme — the token-level analogue of slot shading: the base theme stays untouched, layers compose in seq order with later layers winning per-token, and removing a layer restores whatever it covered. Calling again with the same source replaces that source\'s whole layer and restacks it on top (effect re-registration semantics). Emits `theme/change` with the recomposed snapshot.',
-        parameters: [{ name: 'source', description: 'layer identity; one layer per source (dynamic packages pass their package id — the façade pins it, so it also names the layer\'s origin for inspection).' }, { name: 'tokens', description: 'token-name → `{ light, dark }` value pairs. Validated at runtime (model-authored callers reach this boundary with untyped JS); a bare string value throws a teaching error.' }],
-        returns: 'disposer removing exactly the layer this call created; a no-op once the source has re-overridden (the newer layer is not torn down).',
-      },
-    ],
-  },
-  {
-    key: 'timer',
+    key: 'std:timer',
     summary: 'Disposable timer helpers mixed into Cordis contexts.',
     description: 'Disposable timer helpers mixed into Cordis contexts.',
     methods: [
@@ -327,6 +292,41 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'debounce<F extends (...args: any[]) => any>(callback: F, delay: number): ((...args: Parameters<F>) => void) & { dispose: () => void }',
         description: 'Return a debounced function whose timer is disposed with the current fiber.',
         parameters: [],
+      },
+    ],
+  },
+  {
+    key: 'theme',
+    summary: 'Theme registry and preference owner.',
+    description: 'Theme registry and preference owner. `light`/`dark` are built in (the base stylesheets carry both palettes); third-party themes register alias-layer overrides. Reads go through getTheme; preference writes only through setTheme; continuous sync only through the `theme/change` event. overrideTokens stacks partial token layers over the active theme without touching the registry. The service holds the `prefers-color-scheme` media query (environment sensing, not presentation) and re-emits when the OS scheme flips while the preference is `system`.',
+    methods: [
+      {
+        signature: 'getTheme(): ThemeSnapshot',
+        description: 'Read the current immutable theme snapshot.',
+        parameters: [],
+        returns: 'the current snapshot (stable reference until the next change).',
+      },
+      {
+        signature: 'setTheme(id: string): void',
+        description: 'Switch the theme preference — the only user preference write entry. Built-in preferences are written through the settings scope and every accepted value emits `theme/change`.',
+        parameters: [{ name: 'id', description: 'a registered theme id or `system`; unknown ids throw.' }],
+      },
+      {
+        signature: 'setFontSize(role: FontRole, px: number): void',
+        description: 'Change one role\'s font size. Accepted values are written through the settings scope and emit `theme/change`.',
+        parameters: [{ name: 'role', description: 'font role.' }, { name: 'px', description: 'integer px within the role\'s `FONT_SIZE_SPECS` range; out-of-range or fractional values throw.' }],
+      },
+      {
+        signature: 'register(definition: ThemeDefinition): () => void',
+        description: 'Register a theme. Duplicate id throws (single occupant per id; the built-in pair counts; `system` is a preference, not a registrable id).',
+        parameters: [{ name: 'definition', description: 'theme id, colorScheme, alias-token overrides, and optional icon replacements; the runtime keeps a frozen copy of `icons`. Invalid icon replacements throw a `TypeError` naming the theme and icon.' }],
+        returns: 'disposer. Disposing the theme backing the active preference resets the preference to the default so the UI never keeps tokens of an unregistered theme.',
+      },
+      {
+        signature: 'overrideTokens(source: string, tokens: ThemeTokenOverrides): () => void',
+        description: 'Stack a token override layer on top of the active theme — the token-level analogue of slot shading: the base theme stays untouched, layers compose in seq order with later layers winning per-token, and removing a layer restores whatever it covered. Calling again with the same source replaces that source\'s whole layer and restacks it on top (effect re-registration semantics). Emits `theme/change` with the recomposed snapshot.',
+        parameters: [{ name: 'source', description: 'layer identity; one layer per source (dynamic packages pass their package id — the façade pins it, so it also names the layer\'s origin for inspection).' }, { name: 'tokens', description: 'token-name → `{ light, dark }` value pairs. Validated at runtime (model-authored callers reach this boundary with untyped JS); a bare string value throws a teaching error.' }],
+        returns: 'disposer removing exactly the layer this call created; a no-op once the source has re-overridden (the newer layer is not torn down).',
       },
     ],
   },
@@ -400,8 +400,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Workspace Controller\'s Client service face.',
     methods: [
       {
-        signature: 'create(input: WorkspaceCreateRequest): Promise<WorkspaceView>',
-        description: 'Register an existing folder or create a same-name folder for the Workspace.',
+        signature: 'create(input: { path: string }): Promise<WorkspaceView>',
+        description: 'Register an existing path as a Workspace.',
         parameters: [{ name: 'input', description: 'Host create payload.' }],
         returns: 'the created or idempotently resolved Workspace.',
       },
@@ -593,7 +593,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ConnectionWebSocket',
-    declaration: 'export interface ConnectionWebSocket {\n    readonly readyState: number;\n    send(data: string): void;\n    close(code?: number, reason?: string): void;\n    addEventListener<Event extends keyof ConnectionWebSocketEventMap>(event: Event, listener: (event: ConnectionWebSocketEventMap[Event]) => void, options?: {\n        readonly once?: boolean;\n    }): void;\n    removeEventListener<Event extends keyof ConnectionWebSocketEventMap>(event: Event, listener: (event: ConnectionWebSocketEventMap[Event]) => void): void;\n}',
+    declaration: 'export interface ConnectionWebSocket {\n    readonly readyState: number;\n    send(data: Parameters<WebSocket[\'send\']>[0]): void;\n    close(code?: number, reason?: string): void;\n    addEventListener<Event extends keyof ConnectionWebSocketEventMap>(event: Event, listener: (event: ConnectionWebSocketEventMap[Event]) => void, options?: {\n        readonly once?: boolean;\n    }): void;\n    removeEventListener<Event extends keyof ConnectionWebSocketEventMap>(event: Event, listener: (event: ConnectionWebSocketEventMap[Event]) => void): void;\n}',
   },
   {
     name: 'ConnectionWebSocketEventMap',
@@ -602,6 +602,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ContentBlock',
     declaration: 'export type ContentBlock = ContentBlockMap[ContentBlockType];',
+  },
+  {
+    name: 'DirectoryResource',
+    declaration: 'export interface DirectoryResource {\n    readonly kind: \'dir\';\n    readonly access?: \'read-only\' | \'read-write\' | undefined;\n    readonly path: string;\n}',
   },
   {
     name: 'DraftInitializationOptions',
@@ -614,6 +618,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'EntryKeyOf',
     declaration: 'export type EntryKeyOf<K extends keyof SlotMap & string> = SlotMap[K] extends {\n    kind: \'keyed\';\n    keyProps: infer P extends object;\n} ? keyof P & string : string;',
+  },
+  {
+    name: 'EnvironmentId',
+    declaration: 'export type EnvironmentId = Branded<\'EnvironmentId\'>;',
+  },
+  {
+    name: 'EnvironmentResource',
+    declaration: 'export type EnvironmentResource = DirectoryResource;',
   },
   {
     name: 'FactoryComponentPropsOf',
@@ -689,7 +701,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImageAttachmentRef',
-    declaration: 'export interface ImageAttachmentRef {\n    attachmentId: AttachmentId;\n    mediaType: ImageMediaType;\n    bytes: number;\n    width: number;\n    height: number;\n    name?: string;\n    originalDimensions?: {\n        width: number;\n        height: number;\n    };\n}',
+    declaration: 'export interface ImageAttachmentRef {\n    attachmentId: AttachmentId;\n    mediaType: ImageMediaType;\n    bytes: number;\n    width: number;\n    height: number;\n    coordinateSpace?: {\n        width: number;\n        height: number;\n    };\n    name?: string;\n    originalDimensions?: {\n        width: number;\n        height: number;\n    };\n}',
   },
   {
     name: 'ImageMediaType',
@@ -705,11 +717,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ISession',
-    declaration: 'export interface ISession {\n    readonly sessionId: SessionId;\n    readonly projections: ProjectionsFace;\n    beginSubmission(input: BeginSubmissionInput): SubmissionHandle;\n    prompt(content: PromptContentPart[], mode: \'queue\' | \'steer\', signal?: AbortSignal, requestId?: SessionRequestId): Promise<RemoteResult<{\n        accepted: true;\n    }>>;\n    readAttachment(attachment: ImageAttachmentRef): Promise<RemoteResult<{\n        attachment: ImageAttachmentRef;\n        data: Uint8Array<ArrayBuffer>;\n    }>>;\n    updateQueue(itemId: MessageId, action: QueueAction): Promise<RemoteResult<{\n        accepted: true;\n    }>>;\n    cancel(): Promise<RemoteResult<{\n        accepted: true;\n    }>>;\n    rename(title: string): Promise<RemoteResult<{\n        title: string;\n        seq: SessionSeq;\n    }>>;\n    loadOlder(options?: {\n        deferConsumption?: boolean;\n    }): Promise<void>;\n    consumeOlder(): boolean;\n    loadThrough(seq: SessionSeq): Promise<void>;\n    command(line: string): Promise<RemoteResult<{\n        matched: boolean;\n    }>>;\n}',
+    declaration: 'export interface ISession {\n    readonly sessionId: SessionId;\n    readonly projections: ProjectionsFace;\n    workingDirectory(): string | undefined;\n    executionWorkingDirectory(): string | undefined;\n    beginSubmission(input: BeginSubmissionInput): SubmissionHandle;\n    prompt(content: PromptContentPart[], mode: \'queue\' | \'steer\', signal?: AbortSignal, requestId?: SessionRequestId): Promise<RemoteResult<{\n        accepted: true;\n    }>>;\n    readAttachment(attachment: ImageAttachmentRef): Promise<RemoteResult<{\n        attachment: ImageAttachmentRef;\n        data: Uint8Array<ArrayBuffer>;\n    }>>;\n    updateQueue(itemId: MessageId, action: QueueAction): Promise<RemoteResult<{\n        accepted: true;\n    }>>;\n    resumeQueue(): Promise<RemoteResult<{\n        accepted: true;\n    }>>;\n    cancel(): Promise<RemoteResult<{\n        accepted: true;\n    }>>;\n    rename(title: string): Promise<RemoteResult<{\n        title: string;\n        seq: SessionSeq;\n    }>>;\n    loadOlder(options?: {\n        deferConsumption?: boolean;\n    }): Promise<void>;\n    consumeOlder(): boolean;\n    loadThrough(seq: SessionSeq): Promise<void>;\n    command(line: string): Promise<RemoteResult<{\n        matched: boolean;\n    }>>;\n}',
   },
   {
     name: 'ISessions',
-    declaration: 'export interface ISessions {\n    readonly list: ObservableSnapshot<SessionListState>;\n    retain(target: SessionTarget, options: SessionRetainOptions): SessionReference;\n    using<T>(target: SessionTarget, options: SessionRetainOptions, operation: (reference: SessionReference) => T | Promise<T>): Promise<T>;\n    retainInfo(id: SessionId): ObservableSnapshot<SessionRetainInfo>;\n    readonly searchResultLimit: number;\n    create(opts?: {\n        workspaceId?: WorkspaceId;\n        cwd?: string;\n        sessionId?: SessionId;\n        agentPreset?: string;\n    }): Promise<SessionId>;\n    subagentAddress(id: SessionId): SubagentAddress | undefined;\n    refreshProjections(sessionId: SessionId): Promise<void>;\n    refresh(): Promise<void>;\n    search(query: string, signal: AbortSignal): Promise<RemoteResult<{\n        items: SessionSearchResultItem[];\n        hasMore: boolean;\n    }>>;\n    fork(opts: {\n        sessionId: SessionId;\n        atSeq?: number;\n        increaseTitle?: boolean;\n        onCreated?: (childId: SessionId) => void;\n        allowMigration?: boolean;\n        origin?: \'side\';\n    }): Promise<SessionId>;\n    scope(id: SessionId): AgentContext | undefined;\n    scopeOf(ctx: Context): SessionId | undefined;\n    sessionOf(ctx: Context): SessionFace | undefined;\n    binding(id: SessionId): SessionBinding | undefined;\n}',
+    declaration: 'export interface ISessions {\n    readonly list: ObservableSnapshot<SessionListState>;\n    retain(target: SessionTarget, options: SessionRetainOptions): SessionReference;\n    using<T>(target: SessionTarget, options: SessionRetainOptions, operation: (reference: SessionReference) => T | Promise<T>): Promise<T>;\n    retainInfo(id: SessionId): ObservableSnapshot<SessionRetainInfo>;\n    readonly searchResultLimit: number;\n    create(opts?: {\n        workspaceId?: WorkspaceId;\n        cwd?: string;\n        sessionId?: SessionId;\n        agentPreset?: string;\n    }): Promise<SessionId>;\n    subagentAddress(id: SessionId): SubagentAddress | undefined;\n    refreshProjections(sessionId: SessionId): Promise<void>;\n    refresh(): Promise<void>;\n    searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame>;\n    fork(opts: {\n        sessionId: SessionId;\n        atSeq?: number;\n        increaseTitle?: boolean;\n        onCreated?: (childId: SessionId) => void;\n        allowMigration?: boolean;\n    }): Promise<SessionId>;\n    scope(id: SessionId): AgentContext | undefined;\n    scopeOf(ctx: Context): SessionId | undefined;\n    sessionOf(ctx: Context): SessionFace | undefined;\n    binding(id: SessionId): SessionBinding | undefined;\n}',
   },
   {
     name: 'KeyedHooksSources',
@@ -832,16 +844,8 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type PendingSubmissionRetirement = {\n    readonly reason: \'observed\';\n    readonly attachments: readonly (ImageAttachmentRef | FileAttachmentRef)[];\n} | {\n    readonly reason: \'failed\';\n};',
   },
   {
-    name: 'ProjectionsBaseline',
-    declaration: 'export interface ProjectionsBaseline {\n    asOfSeq: SessionSeqCursor;\n    values: Readonly<Record<string, unknown>>;\n}',
-  },
-  {
     name: 'ProjectionsFace',
     declaration: 'export interface ProjectionsFace {\n    faceOf(key: string): ObservableSnapshot<unknown>;\n}',
-  },
-  {
-    name: 'ProjectionValueStore',
-    declaration: 'export class ProjectionValueStore {\n    faceOf(key: string): ObservableSnapshot<unknown>;\n    get(key: string): unknown;\n    seqOf(key: string): SessionSeqCursor | undefined;\n    values(): Readonly<Partial<SessionProjectionMap>>;\n    subscribeAny(listener: () => void): () => void;\n    apply(key: string, value: unknown, seq: SessionSeqCursor): void;\n    applyCached(values: Readonly<Record<string, unknown>>): void;\n    seed(baseline: ProjectionsBaseline): void;\n    clear(): void;\n}',
   },
   {
     name: 'PromptContentPart',
@@ -944,10 +948,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ScopeStandardProps<S extends SlotScope> = (S extends \'session\' ? SessionStandardProps : S extends \'session-maybe\' ? SessionMaybeStandardProps : object) & GlobalStandardProps;',
   },
   {
-    name: 'Session',
-    declaration: 'export class Session implements SessionFace {\n    readonly projections: ProjectionValueStore;\n    readonly eventSource;\n    constructor(readonly sessionId: SessionId, private readonly remote: SessionRemotes, private readonly options: SessionOptions = {});\n    bindScope(actx: Context): void;\n    unbindScope(): void;\n    beginSubmission(input: BeginSubmissionInput): SubmissionHandle;\n    async prompt(content: PromptContentPart[], mode: \'queue\' | \'steer\', signal?: AbortSignal, requestId?: SessionRequestId): Promise<RemoteResult<{\n        accepted: true;\n    }>>;\n    async readAttachment(attachment: ImageAttachmentRef): Promise<RemoteResult<{\n        attachment: ImageAttachmentRef;\n        data: Uint8Array<ArrayBuffer>;\n    }>>;\n    async updateQueue(itemId: MessageId, action: QueueAction): Promise<RemoteResult<{\n        accepted: true;\n    }>>;\n    async cancel(): Promise<RemoteResult<{\n        accepted: true;\n    }>>;\n    async rename(title: string): Promise<RemoteResult<{\n        title: string;\n        seq: SessionSeq;\n    }>>;\n    async command(line: string): Promise<RemoteResult<{\n        matched: boolean;\n    }>>;\n    open(): Promise<void>;\n    async loadOlder(options?: {\n        deferConsumption?: boolean;\n    }): Promise<void>;\n    consumeOlder(): boolean;\n    loadThrough(seq: SessionSeq): Promise<void>;\n    async resync(): Promise<void>;\n    subscribe(listener: () => void): () => void;\n    getSnapshot(): SessionSnapshot;\n    handleRunning(running: boolean): void;\n    configureSubagent(address: SubagentAddress | undefined): void;\n    handleBlank(blank: boolean): void;\n    handleRemoved(removed: boolean): void;\n    handleAgentError(message: string): void;\n    bufferOlder(): void;\n    async disconnect(): Promise<void>;\n    async dispose(): Promise<void>;\n}',
-  },
-  {
     name: 'SessionAreaProps',
     declaration: 'export interface SessionAreaProps {\n    readonly session?: SlotScopeTargetMap[keyof SlotScopeTargetMap & \'session\'] | undefined;\n    empty?: (() => ReactNode) | undefined;\n    children: ReactNode;\n}',
   },
@@ -958,10 +958,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionBinding',
     declaration: 'export interface SessionBinding {\n    readonly sessionId: SessionId;\n    readonly session: SessionFace;\n    readonly eventSource: SessionEventSource;\n    readonly ctx: AgentContext;\n}',
-  },
-  {
-    name: 'SessionCommandsRemote',
-    declaration: 'export interface SessionCommandsRemote {\n    execute(agentId: SessionId, line: string, attachments: readonly CommandSubmitAttachment[], signal?: AbortSignal): Promise<RemoteResult<object | undefined>>;\n}',
   },
   {
     name: 'SessionEvent',
@@ -1008,10 +1004,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionMaybeStandardProps {\n}',
   },
   {
-    name: 'SessionOptions',
-    declaration: 'export interface SessionOptions {\n    address?: SubagentAddress;\n    onEngaged?(session: Session): void;\n    projections?: ProjectionValueStore;\n}',
-  },
-  {
     name: 'SessionProjectionMap',
     declaration: 'export interface SessionProjectionMap {\n}',
   },
@@ -1040,14 +1032,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionReferenceSourceMap {\n    controllerOperation: unknown;\n    gateway: unknown;\n}',
   },
   {
-    name: 'SessionRemote',
-    declaration: 'export type SessionRemote = ClientRemote[\'session\'];',
-  },
-  {
-    name: 'SessionRemotes',
-    declaration: 'export interface SessionRemotes {\n    readonly $stream: ClientRemote[\'$stream\'];\n    readonly commands: SessionCommandsRemote;\n    readonly session: SessionRemote;\n    readonly subagents: SessionSubagentsRemote;\n}',
-  },
-  {
     name: 'SessionRequestId',
     declaration: 'export type SessionRequestId = Branded<\'session-request-id\'>;',
   },
@@ -1068,8 +1052,32 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionRetainOptions {\n    readonly source: SessionReferenceSource;\n    readonly connection?: boolean | undefined;\n    readonly facets?: Readonly<Partial<Record<SessionRetainFacet, true>>> | undefined;\n    readonly signal?: AbortSignal | undefined;\n}',
   },
   {
-    name: 'SessionSearchResultItem',
-    declaration: 'export interface SessionSearchResultItem {\n    sessionId: SessionId;\n    snippet: string;\n}',
+    name: 'SessionSearchArchived',
+    declaration: 'export type SessionSearchArchived = \'exclude\' | \'include\' | \'only\';',
+  },
+  {
+    name: 'SessionSearchField',
+    declaration: 'export type SessionSearchField = \'title\' | \'prompt\' | \'response\' | \'thinking\' | \'tool-call\' | \'tool-result\';',
+  },
+  {
+    name: 'SessionSearchFrame',
+    declaration: 'export type SessionSearchFrame = {\n    readonly type: \'matches\';\n    readonly items: readonly SessionSearchItem[];\n} | {\n    readonly type: \'done\';\n    readonly hasMore: boolean;\n    readonly available: boolean;\n    readonly complete: boolean;\n    readonly progress?: Pick<NonNullable<Extract<SessionSearchStreamFrame, {\n        type: \'done\';\n    }>[\'progress\']>, \'state\'>;\n};',
+  },
+  {
+    name: 'SessionSearchHighlightSpan',
+    declaration: 'export interface SessionSearchHighlightSpan {\n    readonly start: number;\n    readonly end: number;\n}',
+  },
+  {
+    name: 'SessionSearchItem',
+    declaration: 'export interface SessionSearchItem {\n    readonly sessionId: SessionId;\n    readonly title?: string;\n    readonly field: SessionSearchField;\n    readonly snippet: string;\n    readonly highlights: readonly SessionSearchHighlightSpan[];\n}',
+  },
+  {
+    name: 'SessionSearchStreamFrame',
+    declaration: 'export type SessionSearchStreamFrame = {\n    readonly type: \'matches\';\n    readonly items: readonly SessionSearchSessionHit[];\n} | {\n    readonly type: \'done\';\n    readonly hasMore: boolean;\n    readonly complete: boolean;\n    readonly progress?: {\n        readonly state: \'indexing\' | \'settled\' | \'failed\';\n        readonly counts?: {\n            readonly indexed: number;\n            readonly total: number;\n        };\n    };\n};',
+  },
+  {
+    name: 'SessionSearchStreamRequest',
+    declaration: 'export interface SessionSearchStreamRequest {\n    readonly query: string;\n    readonly archived?: SessionSearchArchived;\n    readonly expanded?: boolean;\n    readonly seen?: readonly SessionId[];\n    readonly continuation?: boolean;\n}',
   },
   {
     name: 'SessionSeq',
@@ -1077,15 +1085,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionSnapshot',
-    declaration: 'export interface SessionSnapshot {\n    readonly sessionId: SessionId;\n    readonly pendingSubmissions: readonly PendingSubmission[];\n    readonly running: boolean;\n    readonly subagent: {\n        readonly address: SubagentAddress;\n    } | null;\n    readonly removed: boolean;\n    readonly openState: OpenState;\n    readonly openError: RemoteFailure | null;\n    readonly hasMore: boolean;\n    readonly historyWasPartial: boolean;\n    readonly loadingOlder: boolean;\n    readonly historyLoadStatus: \'idle\' | \'loading\' | \'pendingConsumption\' | \'error\';\n    readonly promptError: PromptError | null;\n    readonly blank: boolean;\n    readonly lastAgentError: string | null;\n    readonly promptAttempted: boolean;\n    readonly awaitingFirstTurn: boolean;\n}',
+    declaration: 'export interface SessionSnapshot {\n    readonly cwd?: string;\n    readonly sessionId: SessionId;\n    readonly pendingSubmissions: readonly PendingSubmission[];\n    readonly running: boolean;\n    readonly subagent: {\n        readonly address: SubagentAddress;\n    } | null;\n    readonly removed: boolean;\n    readonly openState: OpenState;\n    readonly openError: RemoteFailure | null;\n    readonly hasMore: boolean;\n    readonly historyWasPartial: boolean;\n    readonly loadingOlder: boolean;\n    readonly historyLoadStatus: \'idle\' | \'loading\' | \'pendingConsumption\' | \'error\';\n    readonly promptError: PromptError | null;\n    readonly blank: boolean;\n    readonly lastAgentError: string | null;\n    readonly promptAttempted: boolean;\n    readonly awaitingFirstTurn: boolean;\n}',
   },
   {
     name: 'SessionStandardProps',
     declaration: 'export interface SessionStandardProps {\n}',
-  },
-  {
-    name: 'SessionSubagentsRemote',
-    declaration: 'export interface SessionSubagentsRemote {\n    prompt(request: SubagentPromptRequest, signal?: AbortSignal): Promise<RemoteResult<SubagentPromptReceipt>>;\n    interruptByUser(childSessionId: SessionId): Promise<RemoteResult<SubagentInterruptReceipt>>;\n}',
   },
   {
     name: 'SessionTarget',
@@ -1177,31 +1181,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'StreamChunk',
-    declaration: 'export type StreamChunk = {\n    type: \'block-start\';\n    index: number;\n    blockType: ContentBlockType;\n} | {\n    type: \'text-delta\';\n    index: number;\n    text: string;\n} | {\n    type: \'reasoning-delta\';\n    index: number;\n    text: string;\n} | {\n    type: \'tool-call-delta\';\n    index: number;\n    id: ToolCallId;\n    name?: string;\n    argumentsDelta: string;\n} | {\n    type: \'block-end\';\n    index: number;\n    block: ContentBlock;\n} | {\n    type: \'usage\';\n    usage: TokenUsage;\n} | {\n    type: \'finish\';\n    reason: FinishReason;\n    replayState?: ReplayEnvelope;\n};',
+    declaration: 'export type StreamChunk = {\n    type: \'block-start\';\n    index: number;\n    blockType: ContentBlockType;\n} | {\n    type: \'text-delta\';\n    index: number;\n    text: string;\n} | {\n    type: \'reasoning-delta\';\n    index: number;\n    text: string;\n} | {\n    type: \'tool-call-delta\';\n    index: number;\n    id: ToolCallId;\n    name?: string;\n    argumentsDelta: string;\n} | {\n    type: \'block-end\';\n    index: number;\n    block: ContentBlock;\n} | {\n    type: \'usage\';\n    usage: TokenUsage;\n} | {\n    type: \'finish\';\n    reason: FinishReason;\n    replayState?: ReplayEnvelope;\n    requestId?: ProviderRequestId;\n    traceId?: ProviderTraceId;\n};',
   },
   {
     name: 'SubagentAddress',
     declaration: 'export type SubagentAddress = {\n    readonly parentSessionId: SessionId;\n    readonly childSessionId: SessionId;\n} & ({\n    readonly mode: \'one-shot\';\n} | {\n    readonly mode: \'continuable\';\n} | {\n    readonly mode: \'unknown\';\n});',
-  },
-  {
-    name: 'SubagentDelivery',
-    declaration: 'export type SubagentDelivery = \'queue\' | \'steer\';',
-  },
-  {
-    name: 'SubagentInterruptReceipt',
-    declaration: 'export interface SubagentInterruptReceipt {\n    readonly accepted: true;\n}',
-  },
-  {
-    name: 'SubagentPromptReceipt',
-    declaration: 'export interface SubagentPromptReceipt {\n    readonly messageId: MessageId;\n}',
-  },
-  {
-    name: 'SubagentPromptRequest',
-    declaration: 'export interface SubagentPromptRequest {\n    readonly requestId: SubagentPromptRequestId;\n    readonly childSessionId: SessionId;\n    readonly delivery: SubagentDelivery;\n    readonly content: readonly PromptContentPart[];\n    readonly clientTimeZone?: string;\n}',
-  },
-  {
-    name: 'SubagentPromptRequestId',
-    declaration: 'export type SubagentPromptRequestId = Branded<\'session-request-id\'>;',
   },
   {
     name: 'SubmissionHandle',
@@ -1264,16 +1248,8 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type UseFactorySlot<F extends keyof SlotFactoryMap & string> = <N extends FactoryLocalNameOf<F>>(name: N, fallback: FactoryLocalComponent<F, N>) => SlotComponent<FactoryLocalInputPropsOf<F, N>>;',
   },
   {
-    name: 'WorkspaceCreateRequest',
-    declaration: 'export interface WorkspaceCreateRequest {\n    readonly path?: string;\n    readonly title?: string;\n    readonly directories?: readonly WorkspaceDirectory[];\n}',
-  },
-  {
-    name: 'WorkspaceDirectory',
-    declaration: 'export interface WorkspaceDirectory {\n    readonly path: string;\n    readonly access: \'read-only\' | \'read-write\';\n}',
-  },
-  {
     name: 'WorkspaceView',
-    declaration: 'export interface WorkspaceView {\n    readonly workspaceId: WorkspaceId;\n    readonly path: string;\n    readonly title: string;\n    readonly directories?: readonly WorkspaceDirectory[];\n    readonly configurationRevision?: number;\n    readonly formerPrimaryPaths?: readonly string[];\n    readonly sessionIds: readonly SessionId[];\n    readonly createdAt: string;\n    readonly updatedAt: string;\n}',
+    declaration: 'export interface WorkspaceView {\n    readonly directories?: readonly EnvironmentResource[];\n    readonly workspaceId: WorkspaceId;\n    readonly defaultEnvironmentId: EnvironmentId;\n    readonly path: string;\n    readonly title: string;\n    readonly sessionIds: readonly SessionId[];\n    readonly createdAt: string;\n    readonly updatedAt: string;\n}',
   },
 ]
 
@@ -1286,7 +1262,7 @@ export const INHERITED_CTX_API: readonly InheritedApiEntry[] = [
   { name: 'ctx.get / ctx.set / ctx.provide / ctx.accessor / ctx.mixin', summary: 'Low-level service-store access and binding.' },
   { name: 'ctx.extend / ctx.isolate / ctx.intercept', summary: 'Derive a child context (scoped services / isolation / interception).' },
   { name: 'ctx[Context.root] / ctx.fiber / ctx.registry / ctx.reflect / ctx.events / ctx.logger', summary: 'Ambient handles onto the running context graph.' },
-  { name: 'ctx.timer (+ interval / timeout / throttle / debounce)', summary: 'Disposable timer helpers. The `timer` key is provided at runtime; the four supported helpers are mixed onto ctx directly (declared via Pick).' },
+  { name: 'ctx.std.timer (+ interval / timeout / throttle / debounce)', summary: 'Disposable timer helpers. The `std:timer` key is provided at runtime; the four supported helpers are mixed onto ctx directly (declared via Pick).' },
   { name: 'ctx.loader', summary: 'The config Loader that booted the app (present under the loader).' },
 ]
 

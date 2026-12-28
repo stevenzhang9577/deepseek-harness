@@ -27,6 +27,8 @@ kind: "package-reference"
 <a id="what-it-registers"></a>
 ## 注册了什么
 
+本地会话关联了附加目录时，可通过目录选择器浏览会话目录或附加目录。远程执行主机只显示自身的目录。
+
 命令 `workspace.files` 在焦点分栏内显示停靠预览旁的导航栏，或展开已有停靠文件页的搜索栏，并把键盘焦点移到其搜索框，保留该 tab；从聊天区触发时使用当前会话的活动停靠分栏。其他情况下（不带导航栏的 tab、没有工作目录的会话、浮动 tab）打开或聚焦文件页，文件页的目录树始终显示。文件页替换开始页，同一分栏内重复打开仍保留一个文件页。桌面默认键为 Mod+P。开始页入口显示有效快捷键；Windows 和 macOS Web 使用[快捷键服务的平台默认值](../shortcuts/README.zh.md)；Linux Web 默认不绑定此命令。
 
 - **类型**：`ctx.sidebarRightTabs.register(...)`，kind 为 `files`，id 为 `@deepseek-ai/dsh-client-ui-sidebar-files`，档位 `builtin`，没有 patterns，另有一个打开该类型的引导页入口（order 10，标题与描述取自 `sidebarFiles` 命名空间，图标为黄色文件夹）。它声明一个页面参数 `{ path?: string }`，供 [`ui-sidebar-documentpreview`](../ui-sidebar-documentpreview/README.zh.md) 移交目录链接：页面把目录树展开到该目录，把它的行画成当前行并滚动到可见位置，因此指向文件夹的链接落在该文件夹上而不是工作区根。周围的整个工作区目录树仍可正常浏览。
@@ -56,9 +58,7 @@ kind: "package-reference"
 <a id="the-tree"></a>
 ## 树
 
-文件树默认使用 `selectSessionDirectory` 选出的会话目录，优先取投影的 `workingDirectory`，否则取 header 目录。`/` 和 Windows 盘根均可作为根目录。各层以绝对路径为键。首次展开时调用 `remote.workspaceFiles.list(sessionId, { root, path })`。目录监听传入同一个根目录，选择附加文件夹时也一样。[目录树 Factory](#tree-factory) 负责排序。`workspace-tree.ts` 提供条目名称、作为 `meta.kind` 的类型、去掉末尾分隔符的根键及本地化错误。Factory 自行从 files locale 读取文案。名称以 `.` 开头的条目在读者[显示隐藏条目](#search)之前不显示。
-
-工作区有附加目录时，使用**浏览目录**切换文件树与搜索范围。它默认显示会话目录，在所选目录从工作区移除后回到该目录。会话继续使用原来的执行目录。
+文件树通过 `useProjection('workingDirectoryHost')` 与 `useProjection('workingDirectory')` 订阅当前 Session 的活动执行主机和本机目录作为根。未选择执行主机且投影未提供字符串时，回退到 `useSession(s => s.cwd)` 读取的原始项目目录。`/` 和 Windows 盘根等文件系统根路径均可作为树的根。每一层以绝对路径为键；子路径是父路径以 `/` 拼上条目名。一层在首次展开时经 `@deepseek-ai/dsh-api-workspace-files` 命名空间的 `remote.workspaceFiles.list(sessionId, { path, hostId? }, signal)` 列出。各行由[目录树 Factory](#tree-factory) 绘制并排序；`workspace-tree.ts` 传入每个已列出的条目，名字取目录列表中的拼写，类型作为 `meta.kind`，根的键去掉末尾分隔符，并传入已本地化的失败行。Factory 自行从 files locale 读取文案。名称以 `.` 开头的条目，在读者[显示隐藏条目](#search)之前不显示。
 
 | 条目类型 | 行 |
 |---|---|

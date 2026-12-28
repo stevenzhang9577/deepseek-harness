@@ -1,6 +1,6 @@
 /** The workspace-write boundary follows the Session's working directory. */
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -72,38 +72,12 @@ function agentFor(ctx: Context, session: Session): Agent {
   return {
     id: session.id, session, options: {}, status: 'idle', ctx: scope.ctx, model: unsupportedModel(),
     inbox: unsupportedInbox(),
-    send() {}, followup() {}, steer() {}, inject() {}, cancel() {},
+    send() {}, followup() {}, steer() {}, inject() {}, wake() {}, cancel() {},
     whenIdle: async () => {}, runMaintenance: task => task(new AbortController().signal),
   }
 }
 
 describe('workspace root as the write boundary', () => {
-  it('limits attached write grants to one Workspace’s Sessions and revokes missing, replaced or removed folders', async () => {
-    const { base, repo } = await scratch()
-    const { ctx } = await mounted(base)
-    const write = join(base, 'write')
-    const read = join(base, 'read')
-    await Promise.all([mkdir(write), mkdir(read)])
-    const member = await createLiveSession(ctx, { id: brandString<SessionId>('member'), meta: { cwd: repo } })
-    const unrelated = await createLiveSession(ctx, { id: brandString<SessionId>('unrelated'), meta: { cwd: repo } })
-    type Directory = { path: string; access: 'read-only' | 'read-write' }
-    let directories: Directory[] = [{ path: write, access: 'read-write' }, { path: read, access: 'read-only' }]
-    ctx.provide('workspaceRegistry', {
-      forSession: (id: SessionId) => id === member.id ? { directories } : undefined,
-    } as never)
-    expect(ctx.sandboxPolicy.resolve({ session: member })).toMatchObject({ workspaceRoot: repo, additionalWritableRoots: [write] })
-    expect(ctx.sandboxPolicy.resolve({ session: unrelated }).additionalWritableRoots).toBeUndefined()
-    expect(ctx.sandboxPolicy.resolve({ session: member, mode: 'read-only' }).additionalWritableRoots).toBeUndefined()
-    await rename(write, `${write}-moved`)
-    expect(ctx.sandboxPolicy.resolve({ session: member }).additionalWritableRoots).toBeUndefined()
-    await symlink(read, write, process.platform === 'win32' ? 'junction' : 'dir')
-    expect(ctx.sandboxPolicy.resolve({ session: member }).additionalWritableRoots).toBeUndefined()
-    directories = [{ path: read, access: 'read-write' }]
-    expect(ctx.sandboxPolicy.resolve({ session: member }).additionalWritableRoots).toEqual([read])
-    directories = []
-    expect(ctx.sandboxPolicy.resolve({ session: member }).additionalWritableRoots).toBeUndefined()
-  })
-
   it('follows the Session into a linked worktree and back, granting only what is configured or registered', async () => {
     const { base, repo } = await scratch()
     const { ctx } = await mounted(base)

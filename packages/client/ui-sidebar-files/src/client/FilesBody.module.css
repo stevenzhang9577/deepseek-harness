@@ -52,32 +52,6 @@
   border-left: 0;
 }
 
-.directorySelector {
-  display: flex;
-  min-width: 0;
-  padding: 6px 10px;
-}
-
-.directorySelector select {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  min-height: 28px;
-  padding: 2px 6px;
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: var(--dsw-radius-lg);
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-base);
-  font: inherit;
-  text-overflow: ellipsis;
-}
-
-@media (pointer: coarse) {
-  .directorySelector select {
-    font-size: 16px;
-  }
-}
-
 /* The resize edge straddles the navigator's left rule. */
 .separator {
   position: absolute;
@@ -568,6 +542,32 @@
   /* Below 16px, mobile browsers zoom the page when a field takes focus. */
   .searchInput,
   .ruleInput {
+    font-size: 16px;
+  }
+}
+
+.directorySelector {
+  display: flex;
+  min-width: 0;
+  padding: 6px 10px;
+}
+
+.directorySelector select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding: 2px 6px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-lg);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+@media (pointer: coarse) {
+  .directorySelector select {
     font-size: 16px;
   }
 }

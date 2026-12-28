@@ -27,6 +27,8 @@ Browse a Session's workspace tree beside the files you preview. Each pane keeps 
 <a id="what-it-registers"></a>
 ## What it registers
 
+For a local Session with attached folders, use the folder selector to browse the Session directory or an attachment. An execution host shows its own directory only.
+
 The `workspace.files` command shows the navigator beside a docked preview or expands the search bar on an existing docked files page, and moves keyboard focus to its search field, keeping the tab; from the conversation it uses the current Session's active dock pane. Elsewhere — a tab without the navigator, a Session without a working directory, a floating tab — it opens or focuses the files page, whose tree always shows. A guide gives way to the files page, and repeated opens retain one files page per pane. Desktop defaults to Mod+P. The guide entry displays the effective shortcut; Windows and macOS Web use the [shortcut service’s platform defaults](../shortcuts/README.md); Linux Web leaves this command unbound by default.
 
 - **The type** — `ctx.sidebarRightTabs.register(...)` with kind `files`, id `@deepseek-ai/dsh-client-ui-sidebar-files`, band `builtin`, no patterns, and one guide entry (order 10, its title and description from the `sidebarFiles` namespace, its glyph a yellow folder) that opens the type. It declares one page parameter, `{ path?: string }`, so [`ui-sidebar-documentpreview`](../ui-sidebar-documentpreview/README.md) can hand a directory link over: the page expands the tree to that folder, draws its row as current, and scrolls it into view, which is how a link to a folder lands on the folder instead of the workspace root. The whole workspace tree stays browsable around it.
@@ -56,9 +58,7 @@ The tree marks the row of the current file with `aria-current`, and a directory 
 <a id="the-tree"></a>
 ## The tree
 
-The tree defaults to the Session directory from `selectSessionDirectory`, using the projected `workingDirectory` or the header directory. `/` and Windows drive roots are valid. Each level has an absolute path key. The first expansion calls `remote.workspaceFiles.list(sessionId, { root, path })`. Directory watches carry the same root, including when the reader selects an attached folder. The [tree Factory](#tree-factory) orders the rows. `workspace-tree.ts` supplies entry names, types as `meta.kind`, the root key without trailing separators and localized errors. The Factory reads its own copy from the files locale. Dotfiles stay hidden until the reader [shows hidden entries](#search).
-
-When a Workspace has additional folders, the **Browse folder** control switches the tree and search to the selected folder. It initially shows the Session folder and returns to that folder when the selection is removed from the Workspace. The Session continues using its own execution directory.
+The tree subscribes to the current Session’s active execution host (`useProjection('workingDirectoryHost')`) and local directory (`useProjection('workingDirectory')`). When no execution host is active and the projection has no string value, it uses the original project directory from `useSession(s => s.cwd)`. Filesystem roots such as `/` and Windows drive roots are valid tree roots. Every level is keyed by absolute path; a child's path is its parent's joined with the entry name by `/`. A level is listed when it is first expanded, through `remote.workspaceFiles.list(sessionId, { path, hostId? }, signal)` on the `@deepseek-ai/dsh-api-workspace-files` namespace. The rows are drawn by the [tree Factory](#tree-factory), which orders them; `workspace-tree.ts` passes every listed entry with its listing's name and type as `meta.kind`, the root key without trailing separators, and localized failure lines. The Factory reads its own copy from the files locale. Entries whose name starts with `.` are left out until the reader [shows hidden entries](#search).
 
 | Entry type | Row |
 |---|---|

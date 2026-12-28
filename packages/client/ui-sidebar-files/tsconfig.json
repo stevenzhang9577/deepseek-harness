@@ -8,6 +8,7 @@
     "src"
   ],
   "references": [
+    { "path": "../../api/workspace-controller/tsconfig.client.json" },
     {
       "path": "../../../vendor/cordis"
     },
@@ -42,10 +43,10 @@
       "path": "../../util/workspace-path"
     },
     {
-      "path": "../../api/workspace-files/tsconfig.client.json"
+      "path": "../../session/working-directory"
     },
     {
-      "path": "../../api/workspace-controller/tsconfig.client.json"
+      "path": "../../api/workspace-files/tsconfig.client.json"
     },
     {
       "path": "../shortcuts/tsconfig.client.json"

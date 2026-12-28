@@ -7,7 +7,6 @@
  * follows `PUSH_FROM`, `FILL_BELOW`, and `FULLSCREEN_QUERY`; the package
  * README describes its behavior, search included.
  */
-import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from 'react'
 import clsx from 'clsx'
@@ -19,7 +18,10 @@ import {
   Button, IconCloseOutlineRegular, IconEyeOffOutlineRegular, IconEyeOutlineRegular, IconInfoOutlineRegular, IconSearchOutlineRegular,
   StateDot, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { fileAddressFor, relativeDirectoryUnder, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
+import {
+  fileAddressFor, relativeDirectoryUnder, resolveWorkingDirectory, resolveWorkspacePath,
+} from '@deepseek-ai/dsh-util-workspace-path'
+import type {} from '@deepseek-ai/dsh-working-directory/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { FilesInjected } from './face.ts'
 import type { SidebarFilesKey } from './locales.ts'
@@ -261,7 +263,7 @@ function markedPathOf(
 ): string | undefined {
   if (tree === undefined) return undefined
   if (page) return relativeDirectoryUnder(tree.root, revealPath)
-  return relativeFileOf(address, sessionId, tree.root)
+  return relativeFileOf(address, sessionId, tree.root, tree.hostId)
 }
 
 /**
@@ -270,28 +272,31 @@ function markedPathOf(
  * @returns the navigator, or nothing while hidden or without a workspace.
  */
 export function FileNavigator({
-  useTabInfo, page, onOpen, sessionId, useSessions, useWorkspaceList, useStore, actions, useRowWidth, useCanOpen, useSearchPreferences,
+  useTabInfo, page, onOpen, sessionId, useSession, useProjection, useWorkspaceList, useStore, actions, useRowWidth, useCanOpen, useSearchPreferences,
   attach, placeBeside, hold, toggle, scrolled, bodyDrawn, currentDrawn, navigatorDrawn,
   setQuery, toggleSearch, retrySearch, setSearchPreferences, searchDrawn, t, renderFactorySlot, useContextMenu,
 }: FactoryComponentPropsOf<'sidebar.files.navigator'>): ReactNode {
   const { tab, panel } = useTabInfo()
   const { getTriggerProps } = useContextMenu()
   const paneId = panel.id
-  const sessionDirectory = useSessions(sessions => selectSessionDirectory(sessions, sessionId))
-  const additionalDirectories = useWorkspaceList(snapshot => snapshot?.items.find(workspace =>
-    workspace.sessionIds.includes(sessionId))?.directories)
-  const workspaceListReady = useWorkspaceList(snapshot => snapshot?.phase === 'ready')
+  // The tree is rooted at the active execution host's directory, or the local working directory.
+  const execHost = useProjection('workingDirectoryHost') ?? undefined
+  const projectedCwd = useProjection('workingDirectory')
+  const sessionCwd = useSession(s => s.cwd)
+  const hostId = execHost?.id
+  const sessionDirectory = execHost?.cwd ?? resolveWorkingDirectory(projectedCwd, sessionCwd)
   const state = useStore(store => store.byPane[paneId])
-  const selectedDirectory = state?.selectedDirectory
-  const attachment = additionalDirectories?.find(directory => directory.path === selectedDirectory && directory.path !== sessionDirectory)
-  const attached = attachment !== undefined
+  const savedDirectories = useWorkspaceList(snapshot => snapshot?.items.find(workspace =>
+    workspace.sessionIds.includes(sessionId))?.directories)
+  const additionalDirectories = hostId === undefined ? savedDirectories : undefined
+  const attachment = additionalDirectories?.find(item => item.path === state?.selectedDirectory && item.path !== sessionDirectory)
   const cwd = attachment?.path ?? sessionDirectory
   const rowWidth = useRowWidth(paneId)
   const canOpen = useCanOpen(check => check)
   const open = page || state?.open === true
   // Measured by the face; the viewport rule is CSS's, read again when a file opens.
   const mode = navigatorMode(rowWidth)
-  const tree = state?.tree?.root === cwd ? state?.tree : undefined
+  const tree = state?.tree?.root === cwd && state?.tree?.hostId === hostId ? state?.tree : undefined
   // The face resolves every key to a source, so the renderer never reports one unavailable.
   /* v8 ignore next -- the fallback only satisfies the keyed hook's optional snapshot type. */
   const preferences: WorkspaceSearchPreferences = useSearchPreferences(cwd ?? '') ?? defaultSearchPreferences()
@@ -330,12 +335,9 @@ export function FileNavigator({
   const currentRef = useCallback((row: HTMLElement | null) => { currentDrawn(paneId, row) }, [currentDrawn, paneId, resultsShown])
 
   useEffect(() => attach(paneId, tab.id, tab.signal), [attach, paneId, tab.id, tab.signal])
-  useEffect(() => {
-    if (workspaceListReady && selectedDirectory !== undefined && !attached) actions.selectDirectory(paneId, undefined)
-  }, [actions, attached, paneId, selectedDirectory, workspaceListReady])
   // Only a navigator that can draw a tree keeps the workspace command on its tab.
   useEffect(() => page || cwd === undefined ? undefined : placeBeside(tab.id), [page, cwd, placeBeside, tab.id])
-  useEffect(() => cwd === undefined || !open ? undefined : hold(paneId, cwd, attached), [cwd, attached, open, paneId, hold])
+  useEffect(() => cwd === undefined || !open ? undefined : hold(paneId, cwd, hostId), [cwd, hostId, open, paneId, hold])
 
   // A file tab marks the file it shows; the page marks the directory its own
   // navigation names, so a link to a folder lands on that folder's row. A
@@ -384,17 +386,18 @@ export function FileNavigator({
   // not on every measure of the row or render of the host.
   const view = useMemo(() => {
     if (tree === undefined) return undefined
+    const hostField = tree.hostId === undefined ? {} : { hostId: tree.hostId }
     return {
       root: treeRootOf(tree.root),
       expanded: tree.expanded,
       onToggle: (entry: TreeEntry) => { toggle(paneId, parentOf(tree, entry.path), entry.path, tree.expanded) },
-      onOpen: (entry: TreeEntry) => { onOpen(fileAddressFor(sessionId, sessionDirectory, entry.path)) },
-      canOpen: (entry: TreeEntry) => canOpen(fileAddressFor(sessionId, sessionDirectory, entry.path)),
+      onOpen: (entry: TreeEntry) => { onOpen(fileAddressFor(sessionId, tree.root, entry.path, tree.hostId)) },
+      canOpen: (entry: TreeEntry) => canOpen(fileAddressFor(sessionId, tree.root, entry.path, tree.hostId)),
       rowTriggerProps: (entry: TreeEntry, kind: 'file' | 'directory') => getTriggerProps(kind === 'directory'
-        ? { kind, value: { sessionId, path: entry.path } }
-        : { kind, value: { sessionId, path: entry.path, paneId } }),
+        ? { kind, value: { sessionId, path: entry.path, ...hostField } }
+        : { kind, value: { sessionId, path: entry.path, paneId, ...hostField } }),
     }
-  }, [tree, paneId, sessionId, sessionDirectory, toggle, canOpen, onOpen, getTriggerProps])
+  }, [tree, paneId, sessionId, toggle, canOpen, onOpen, getTriggerProps])
   // The results keep their own expansion; every other gesture acts as on the tree.
   const resultView = useMemo(() => view === undefined || resultTree === undefined ? undefined : {
     ...view,
@@ -414,7 +417,7 @@ export function FileNavigator({
   const shown = page ? undefined : mode
   const clamp = (next: number): number => Math.min(Math.max(next, geometry.minimum), geometry.maximum)
   const clear = (): void => {
-    setQuery(paneId, cwd, '')
+    setQuery(paneId, cwd, '', hostId)
     input.current?.focus()
   }
   return (
@@ -515,7 +518,7 @@ export function FileNavigator({
             autoComplete="off"
             spellCheck={false}
             data-files-search
-            onChange={(event) => { setQuery(paneId, cwd, event.target.value) }}
+            onChange={(event) => { setQuery(paneId, cwd, event.target.value, hostId) }}
           />
           <Tooltip label={t('search.showHidden')} side="bottom" portal>
             <button type="button" className={clsx(css.tool, css.searchTool)} aria-pressed={preferences.showHidden}

@@ -27,7 +27,7 @@ async function fixture() {
     id: session.id, session, ctx, options, model, status: 'idle',
     get inbox() { return unused() },
     cancel: unused, whenIdle: unused, runMaintenance: unused,
-    send: unused, followup: unused, steer: unused, inject: unused,
+    send: unused, followup: unused, steer: unused, inject: unused, wake: unused,
   }
   return { ctx, agent, options, resolve, flush }
 }

@@ -43,7 +43,7 @@
       "path": "../../core/tools"
     },
     {
-      "path": "../../host/webserver"
+      "path": "../../host/webserver/tsconfig.host.json"
     },
     {
       "path": "../../deliverables/tool-present"

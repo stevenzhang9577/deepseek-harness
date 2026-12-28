@@ -6,13 +6,12 @@
  * only draws the matches it returns.
  */
 import type { ClientRemote, RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
+import type { WorkspaceLocation } from '@deepseek-ai/dsh-api-workspace-files/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SearchMatch } from './search-tree.ts'
 
 /** What one search asks the Host for. */
 export interface WorkspaceSearchRequest {
-  /** Selected additional directory, when searching outside the Session's current directory. */
-  readonly root?: string
   /** The query without surrounding whitespace; never empty. */
   readonly query: string
   /** The paths of the enabled exclusion rules, in list order, as `search-rules.ts` defines them. */
@@ -37,16 +36,17 @@ export interface WorkspaceSearchAnswer {
 }
 
 /**
- * One workspace search. The session travels with the call because the Host
- * resolves the workspace root from it. A failure settles the result's error
- * branch; aborting `signal` lets the caller drop the answer.
- * @param sessionId - Session whose workspace is searched.
+ * One workspace search. A failure settles the result's error branch; aborting `signal`
+ * lets the caller drop the answer.
+ * @param sessionId - Session authorizing the search.
+ * @param location - target host and absolute directory to search.
  * @param request - the query and the preferences it follows.
  * @param signal - the search's lifetime; the face aborts it when a newer search or the end of the search replaces it.
  * @returns the matches, or why the Host could not search.
  */
 export type SearchWorkspace = (
   sessionId: SessionId,
+  location: WorkspaceLocation,
   request: WorkspaceSearchRequest,
   signal: AbortSignal,
 ) => Promise<RemoteResult<WorkspaceSearchAnswer>>
@@ -65,5 +65,5 @@ export type WorkspaceFilesSearchRemote = {
  * @returns the search the tree's face performs.
  */
 export function createSearch(remote: WorkspaceFilesSearchRemote): SearchWorkspace {
-  return (sessionId, request, signal) => remote.workspaceFiles.search(sessionId, request, signal)
+  return (sessionId, location, request, signal) => remote.workspaceFiles.search(sessionId, location, request, signal)
 }

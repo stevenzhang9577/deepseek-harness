@@ -50,16 +50,18 @@ kind: "package-reference"
 <a id="contribute-a-section"></a>
 ### 贡献分栏
 
-静态环境与工作区上下文分栏（「环境」`order: 0` 与 [forge 套件](../../experimental/client-ui-forge/README.zh.md)的「变更请求」`100`）注册到 `conversation.session.panel.section`：`id` 用于寻址，`order` 在用户[调整分栏顺序](#section-order)之前决定升序排列，必填的 `label` 是标题。分栏组件通过 owner props 收到 `presentation`（`docked` 或 `overlay`）和 `dismissOverlay()`，无内容时不渲染，标题随之隐藏；标题尾部内容注册到以 `id` 为键的 `conversation.session.panel.section.actions`。实时活动分栏——[「子智能体」](../ui-subagent/README.zh.md)（`200`）、实验性[侧栏对话插件](../../experimental/client-ui-sidechat/README.zh.md)的「侧栏对话」（`220`）、[「共享任务」](../ui-agent-team/README.zh.md)（`250`）、[「后台任务」](../ui-jobs/README.zh.md)（`300`）与[自动电脑操作包](../../experimental/cua/README.zh.md)的「自动电脑操作」（`400`）——改由 [`sessionPanelActivities`](#session-island) 注册，由面板统一渲染列表、标题旁的灰色总计徽章、按权重自动折叠与缩进对齐的纯文本展开收起、自动运行与相对时间计时、跟随主题且展示完整名称的面板左侧悬停详情与悬停显示的二次确认停止。
+静态环境与工作区上下文分栏（「环境」`order: 0` 与 [forge 套件](../../experimental/client-ui-forge/README.zh.md)的「变更请求」`100`）注册到 `conversation.session.panel.section`：`id` 用于寻址，`order` 在用户[调整分栏顺序](#section-order)之前决定升序排列，必填的 `label` 是标题。分栏组件通过 owner props 收到 `presentation`（`docked` 或 `overlay`）和 `dismissOverlay()`，无内容时不渲染，标题随之隐藏；标题尾部内容注册到以 `id` 为键的 `conversation.session.panel.section.actions`。实时活动分栏——[「子智能体」](../ui-subagent/README.zh.md)（`200`）、实验性[侧栏对话插件](../../experimental/client-ui-sidechat/README.zh.md)的「侧栏对话」（`220`）、[「共享任务」](../ui-agent-team/README.zh.md)（`250`）、[「后台任务」](../ui-jobs/README.zh.md)（`300`）与[自动电脑操作包](../../computer-use/cua/README.zh.md)的「自动电脑操作」（`400`）——改由 [`sessionPanelActivities`](#session-island) 注册，由面板统一渲染列表、标题旁的灰色总计徽章、按权重自动折叠与缩进对齐的纯文本展开收起、自动运行与相对时间计时、跟随主题且展示完整名称的面板左侧悬停详情与悬停显示的二次确认停止。
 
-多个插件共用一个标题时，把行注册到分栏拥有者的行 slot 中。内置「环境」分栏（`id: 'environment'`，`order: 0`）声明 `conversation.session.panel.environment.row`，其中的行与分栏收到相同的 owner props；其 `project` 行（`order: 0`）显示会话的工作目录：`workingDirectory` 投影记录的当前目录；投影尚未送达或没有记录时，依次取会话创建时所在的目录、列出本会话的工作区目录。该行先显示目录名，再以三级文字色显示父目录，放不下时以省略号截断；悬停 500ms 后出现的提示写明工作目录并给出完整路径。两处都把宿主家目录缩写为 `~`。右键该行或点其「更多」按钮会打开共享的 `directory` 上下文菜单。forge 套件在 order 20 与 30 处添加检出行与本地变更行。拥有共享分栏的插件用同样方式声明自己的行 slot。
+多个插件共用一个标题时，把行注册到分栏拥有者的行 slot 中。内置「环境」分栏（`id: 'environment'`，`order: 0`）声明 `conversation.session.panel.environment.row`，其中的行与分栏收到相同的 owner props。其 `environment` 条目（`order: -10`）是第一行：一个立方体图标，加上列出本会话的工作区的标题。带有首次使用时自动标题的工作区，按读者的语言显示为默认工作区的名称。悬停 500ms 后出现的提示写明**工作区环境**和这个标题。`useWorkspaceAccess(workspaceId, 'workspace/rename')` 回答 true 时，行末是**编辑工作区**按钮，经 `ctx.uiWorkspace.editProject` 打开该工作区的编辑工作区对话框。这个按钮始终显示；在有悬停指针的设备上，其他行的「更多」按钮只在悬停或键盘聚焦时显示。只有 `uiWorkspace` 服务可用时才注册这个条目；没有工作区列出本会话时，它不渲染任何内容。
+
+`Workspace` 条目（`order: 0`）用一行显示会话的主目录：会话创建时所在的目录，因此工作目录移到 worktree 的会话显示的是它开始时所在的目录。会话列表中没有该会话的目录时，该行依次取 `workingDirectory` 投影记录的当前目录、列出本会话的工作区目录。该行先显示目录名，再以三级文字色显示父目录，放不下时以省略号截断；悬停 500ms 后出现的提示写明**主目录**并给出完整路径。两处都把宿主家目录缩写为 `~`。右键该行或点其名为**主目录操作**的「更多」按钮，会打开针对该目录的共享 `directory` 上下文菜单。列出本会话的工作区的已保存环境里还有其余目录时，该行在父目录的位置显示它们的数量（如 **+2**，用的是活动分栏标题旁数量的 badge），整行是一个按钮：点一下把这些目录列为它下方挂在树状连线上的行，再点一下收起。连线从主目录图标下方沿这些行向下延伸，在最后一行拐向该行。这些行的写法和单目录行相同，提示里写**目录**，并带各自目录的 `directory` 上下文菜单。Host 报告不可用的目录（不存在，或者不是文件夹）显示警告三角，并在父目录的位置显示提醒色的**不可用** badge，主目录行上它在数量之前；它的提示写**主目录不可用**或**目录不可用**。其余目录里有不可用的时，数量的 badge 换成提醒色，按钮的无障碍名称写明有几个不可用。在读者点这一行之前，列表只在其余目录里有不可用的时展开，所以 Host 的答案会把它打开，目录回来后又把它收起；从第一次点击起以读者的选择为准，直到该行重新挂载，跨挂载不记忆。Host 不监视目录：可以调用 `workspace/checkResources` 的读者在这些行挂载、目录列表变化、窗口重新获得焦点时，通过 `ctx.workspaces.checkResources` 询问所显示的目录。条目经自己注入的 hook 从 `ctx.workspaces.environments` 和 `ctx.workspaces.unavailableDirectories` 读取环境和不可用的目录；组合里没有这项服务时只显示主目录，不带标签。forge 套件在 order 20 与 30 处添加检出行与本地变更行。拥有共享分栏的插件用同样方式声明自己的行 slot。
 
 <a id="session-island"></a>
 ### 会话活动与会话岛
 
 会话岛是开关上说出运行中工作的那部分，名字取自 Apple 的「灵动岛」（Dynamic Island），意思相同：只有此刻正在进行的工作才会出现在这里，状态、已经结束的结果和等待读者处理的条目都不属于它。
 
-插件通过本包提供的 `sessionPanelActivities` 服务上报 Session 的工作。`ctx.sessionPanelActivities.register(activity)` 注册一项 `SessionPanelActivity`（在面板中显示为一个活动分栏，并可选出现在会话岛上），并返回由调用方放进自己的 `ctx.effect` 的释放函数；`id` 已被注册时抛出错误。还有其他贡献的插件在 `ctx.inject(['sessionPanelActivities'], ...)` 里注册，这样其他贡献不必等待面板。每项活动包含 `id`、`title()`、可选的 `order`（默认 `200`）、可选的 `uncounted`、可选的 `showOnIsland`（默认 `true`），以及 `observe(sessionId)`。其 16px 会话岛装饰图标注册到 keyed 插槽 `conversation.session.panel.activity.icon`（`key` 等于 `id`）；可选的单条活动项状态覆盖（如计算机操作应用图标或 `stopping` 等自定义子状态图标）注册到 `conversation.session.panel.activity.item.status`（`key: id`，owner props `{ itemId, status }`，未注册时回退到 `ActivityStatusIcon`）；可选的自定义悬停卡片正文（如等宽命令预览）注册到 `conversation.session.panel.activity.item.details`（`key: id`，owner props `{ itemId }`）；可选展开内容注册到 `conversation.session.panel.activity.item.content`（`key: id`，owner props `{ itemId }`，仅在该项展开时挂载）；可选的行尾控件（如[子智能体](../ui-subagent/README.zh.md)行的「在侧边栏打开」）注册到 `conversation.session.panel.activity.item.actions`（`key: id`，owner props `{ itemId, status, dismissOverlay }`）。该键被占用时，这些控件始终显示在该活动每一行的末端，取代 `goto` 右上箭头，位于停止按钮之后、`expand` 展开箭头之前，并处于整行按下区域之上；其中的普通 `button` 获得 24px 点击区、保持 16px 占位，图标为三级色、悬停时加深；条目对某一项不渲染内容时，该行不显示这一列。`observe` 返回 `ObservableSnapshot<readonly SessionPanelActivityItem[]>`，承载该 Session 当前完整的活动项列表；服务仅在开关或面板保持该 Session 期间订阅。每条活动项包含 `id`、`status`、`text`、可选的 `icon`（图片 URL，例如原生 PNG data URL，以 16px 图标替代默认状态图标；省略时回退到状态插槽或 `ActivityStatusIcon`），以及可选的 `time`（`number` 纪元毫秒以自动展示 `running` 的已运行时间与 `done`／`failed`／`canceled` 带「前」的紧凑相对时间、`string` 直接显示静态尾部文案且不启动计时器、`null` 完全隐藏时间显示，或 `undefined` 回退到首次观察到该状态的时刻以自动计算耗时）、`weight`（可选优先级权重，未指定时默认为 `1`）、`action`（互斥的 `{ kind: 'expand' }` 展开箭头或 `{ kind: 'goto', onClick }` 右上箭头）、`contextMenu`（可选的 `ContextMenuTarget`，绑定该行的右键、Shift+F10 与 ContextMenu 键）、`onStop`（支持悬停的指针设备上悬停显示，点击后变为纯文字「停止」的二次确认；返回的 Promise 未完成且该项仍处于活跃状态期间，行尾时间位置始终显示「正在停止」，即使原本不显示耗时，Promise 结束或该项不再处于活跃状态后即清除；若回调抛出异常、返回 `false` 或被拒绝则显示「无法停止」）与悬停 `details`。活跃项按 `attention`（展示文案为「需要处理」／“Action required”）→ `running` → `waiting` 排在已结束项（`done`、`failed`、`canceled`、`inactive`，按最近更新倒序）之前，组成单一平铺列表。通过标题收起的分栏或用户手动展开的折叠列表不计入 10 项预算。当计入预算的活动项总数不超过 10 时，各计入预算的分栏全部展开且不显示折叠控件；超过 10 项时，面板检查在最多显示四条活跃项后至少可隐藏两项（保留活跃项 `> 5` 的阈值并避免单行折叠）的分栏，按被折叠项总权重由低到高依次折叠（权重相同时优先折叠面板中靠下的分栏），直到计入预算的可见项不超过 10 或没有可折叠分栏为止。被折叠的分栏最多显示四条活跃项，并在列表下方显示带前置折叠箭头的紧凑型「展开」／「收起」切换按钮，图标与文字分别与上方条目的图标列和名称列对齐（过长名称在行内以省略号截断并在悬停卡片中完整显示，展开内容与所属行之间留有 2px 间距）：
+插件通过本包提供的 `sessionPanelActivities` 服务上报 Session 的工作。`ctx.sessionPanelActivities.register(activity)` 注册一项 `SessionPanelActivity`（在面板中显示为一个活动分栏，并可选出现在会话岛上），并返回由调用方放进自己的 `ctx.effect` 的释放函数；`id` 已被注册时抛出错误。还有其他贡献的插件在 `ctx.inject(['sessionPanelActivities'], ...)` 里注册，这样其他贡献不必等待面板。每项活动包含 `id`、`title()`、可选的 `order`（默认 `200`）、可选的 `uncounted`、可选的 `showOnIsland`（默认 `true`），以及 `observe(sessionId)`。其 16px 会话岛装饰图标注册到 keyed 插槽 `conversation.session.panel.activity.icon`（`key` 等于 `id`）；可选的单条活动项状态覆盖（如计算机操作应用图标或 `stopping` 等自定义子状态图标）注册到 `conversation.session.panel.activity.item.status`（`key: id`，owner props `{ itemId, status }`，未注册时回退到 `ActivityStatusIcon`）；可选的自定义悬停卡片正文（如等宽命令预览）注册到 `conversation.session.panel.activity.item.details`（`key: id`，owner props `{ itemId }`）；可选展开内容注册到 `conversation.session.panel.activity.item.content`（`key: id`，owner props `{ itemId }`，仅在该项展开时挂载）；可选的行尾控件（如[子智能体](../ui-subagent/README.zh.md)行的「在侧边栏打开」）注册到 `conversation.session.panel.activity.item.actions`（`key: id`，owner props `{ itemId, status, dismissOverlay }`）。该键被占用时，这些控件始终显示在该活动每一行的末端，取代 `goto` 右上箭头，位于停止按钮之后、`expand` 展开箭头之前，并处于整行按下区域之上；其中的普通 `button` 获得 24px 点击区、保持 16px 占位，图标为三级色、悬停时加深；条目对某一项不渲染内容时，该行不显示这一列。`observe` 返回 `ObservableSnapshot<readonly SessionPanelActivityItem[]>`，承载该 Session 当前完整的活动项列表；服务仅在开关或面板保持该 Session 期间订阅。每条活动项包含 `id`、`status`、`text`、可选的 `icon`（图片 URL，例如原生 PNG data URL，以 16px 图标替代默认状态图标；省略时回退到状态插槽或 `ActivityStatusIcon`），以及可选的 `time`（`number` 纪元毫秒以自动展示 `running` 的已运行时间与 `done`／`failed`／`canceled` 带「前」的紧凑相对时间、`string` 直接显示静态尾部文案且不启动计时器、`null` 完全隐藏时间显示，或 `undefined` 回退到首次观察到该状态的时刻以自动计算耗时）、`weight`（可选优先级权重，未指定时默认为 `1`）、`action`（互斥的 `{ kind: 'expand' }` 展开箭头或 `{ kind: 'goto', onClick }` 右上箭头）、`contextMenu`（可选的 `ContextMenuTarget`，绑定该行的右键、Shift+F10 与 ContextMenu 键）、`onStop`（支持悬停的指针设备上悬停显示，点击后变为纯文字「停止」的二次确认；返回的 Promise 未完成且该项仍处于活跃状态期间，行尾时间位置始终显示「正在停止」，即使原本不显示耗时，Promise 结束或该项不再处于活跃状态后即清除；若回调抛出异常、返回 `false` 或被拒绝则显示「无法停止」）与悬停 `details`。活跃项按 `attention`（展示文案为「需要处理」／“Action required”）→ `running` → `waiting` 排在已结束项（`done`、`failed`、`canceled`、`inactive`，按最近更新倒序）之前，组成单一平铺列表。通过标题收起的分栏不计入 10 项预算；手动展开已折叠分栏只展开该分栏被折叠的条目，不改变预算或其他分栏的折叠状态。当计入预算的活动项总数不超过 10 时，各计入预算的分栏全部展开且不显示折叠控件；超过 10 项时，面板检查在最多显示四条活跃项后至少可隐藏两项（保留活跃项 `> 5` 的阈值并避免单行折叠）的分栏，按被折叠项总权重由低到高依次折叠（权重相同时优先折叠面板中靠下的分栏），直到计入预算的可见项不超过 10 或没有可折叠分栏为止。被折叠的分栏最多显示四条活跃项，并在列表下方显示带前置折叠箭头的紧凑型「展开」／「收起」切换按钮，图标与文字分别与上方条目的图标列和名称列对齐（过长名称在行内以省略号截断并在悬停卡片中完整显示，展开内容与所属行之间留有 2px 间距）：
 
 | 状态 | 活动 |
 |---|---|
@@ -104,9 +106,9 @@ kind: "package-reference"
 
 面板是 [`dsh-client-ui-chat`](../ui-chat/README.zh.md#scroll-ownership) 中 `conversation.chat.aside` 的占位组件，因此只渲染在 Chat 视图中。开关与面板是两个独立的 Slot 条目，共享一份插件持有的状态：持久化的停靠偏好、打开了浮层的会话，以及每个已挂载的面板和每个会话是否有停靠空间。停靠空间由样式表决定。侧边层把末端留白发布为 `--dsh-chat-aside-gutter`。停靠探针在自身上推导出一个已注册的 0px 或 1px 阶跃值 `--dsh-session-panel-reserve-room`。它的样式表让侧边层成为 inline-size 查询容器，并把该层宽度取整到最近整像素，即 `round(nearest, 100cqw, 1px)`，与主体发布的整数像素滚动容器宽度一致。静止时侧边层的宽度是外框内容宽加上负外边距所伸过的末端内缩量；进入和退出动画期间，外框因内边距退出而变宽的量，正好等于该外边距收缩的量。因此无论在静止时还是整个动画期间，侧边层的宽度都是滚动容器经 DOM 取整为整像素之前的 `clientWidth`。阶跃值再从其中减去内容宽、输入区侧边间距、16px，以及停靠尺寸（间距 40px、边距 8px、最小宽度 300px）。这是对主体 `--dsh-chat-end-reserve-max` 的镜像计算，而不是由主体向下发布：当它是 Conversation 主体上的继承阶跃值时，每翻转一次都会让 Chromium 重算整个主体子树，包括 transcript。只有主 Conversation 主体的探针声明这个阶跃值；嵌入的实例永远不让位，保持注册的初始值 0px。没有其他读者读取这个阶跃值，它也不继承。停靠宽度和一个零高度的停靠探针由留白、阶跃值和这组尺寸推出。留白放得下最小宽度的面板（从 348px 起），或者最大预留覆盖这段留白时，探针宽 1px，否则宽度为 0。面板始终渲染探针，并通过注入的 `createProbeRef` 挂接它；插件只用 `ResizeObserver` 观察这一个元素，所以只在停靠判断翻转时收到通知，窗口在阈值同一侧缩放、拖动正文宽度或正文增长时都不会。探针宽度达到 1px 即有停靠空间；会话的任一探针有空间时该会话就有停靠空间，没有探针的会话表示没有 Chat 视图在显示它。面板读取自己的探针，开关读取所在会话，两者用同一个纯函数决定呈现方式，因此开关状态始终与面板一致；打开、关闭或停靠面板也不会让 Chat 视图重新渲染。没有 `ResizeObserver` 时任何探针都不会获得空间，面板只以浮层显示。侧边层还从滚动容器继承输入框区域与视口高度。
 
-停靠偏好开启时，探针带有 `data-session-panel-reserve`，面板样式表中的一条 `:has()` 规则据此在 Conversation 主体上把 `--dsh-chat-end-reserve` 设为 348px，主体随即按所缺的留白给滚动容器的末端加上内边距（[末端预留](../ui-conversation/README.zh.md#end-reserve)）。探针的第二项推导的是最大预留而不是内边距，因此正文移动前后它的结果相同：正文让出的位置不会反过来改变提出让位的那项判断。
+停靠偏好开启时，面板给 Conversation 主体（离它最近的 `[data-conversation-content]` 祖先）加上 `data-session-panel-reserve`，面板的样式表据此在该主体上把 `--dsh-chat-end-reserve` 设为 348px，主体随即按所缺的留白给滚动容器的末端加上内边距（[末端预留](../ui-conversation/README.zh.md#end-reserve)）。探针的第二项推导的是最大预留而不是内边距，因此正文移动前后它的结果相同：正文让出的位置不会反过来改变提出让位的那项判断。
 
-面板把上一次渲染时显示的内容与现在比较。显示与否变了而停靠空间没变，就是用户的一次按下造成的：面板给自己加上 `data-session-panel-motion`（`enter` 或 `exit`），给探针加上 `data-session-panel-moving`，直到面板的动画结束；在此期间，Conversation 滚动容器与 Chat 侧边层各自用 `:has()` 观察自己子树内的探针，以相同的时长和曲线把 transcript 移入或移出面板所需的位置；移动标记不在 Conversation 主体上发布任何时长或曲线；同一次按下在动画开始时一次性设置或清除的预留请求，才会改变随后参与缓动的滚动容器内边距。面板挂载后在第一帧得知自己的停靠空间，这属于空间变化，因此它直接显示，不播放进入动画。
+面板把上一次渲染时显示的内容与现在比较。显示与否变了而停靠空间没变，就是用户的一次按下造成的：面板给自己加上 `data-session-panel-motion`（`enter` 或 `exit`），给探针和 Conversation 滚动容器加上 `data-session-panel-moving`，直到面板的动画结束；在此期间，滚动容器与探针所在的 Chat 侧边层以相同的时长和曲线把 transcript 移入或移出面板所需的位置；主体和滚动容器上的标记由同一个 layout effect 一起更改，清理函数只在卸载时运行，因此任何测量都不会看到位置已经变化而移动标记还没加上；移动标记不在 Conversation 主体上发布任何时长或曲线；同一次按下在动画开始时一次性设置或清除的预留请求，才会改变随后参与缓动的滚动容器内边距。面板挂载后在第一帧得知自己的停靠空间，这属于空间变化，因此它直接显示，不播放进入动画。
 
 面板将自定义分栏插槽的实时注册（`entriesOfSlot`，因此同 `id` 且优先级更高的注册会替换已发布的分栏）与已注册的 `sessionPanelActivities` 活动合并投影为 `{ id, label, kind }` 条目，并按用户保存的顺序排列，只在台账版本、已注册活动、语言版本或该顺序变化时重新计算。自定义分栏用 `renderSlot(..., { only: id })` 渲染，正文为空时由 CSS 隐藏（即使还留有空的 [list 行根](../../../docs/subsystems/slots.zh.md#list-item-roots)；「环境」分栏的所有行都未渲染内容时同样隐藏）。活动分栏为空时直接省略，非空时由 `ActivitySection` 统一渲染。
 
@@ -114,7 +116,7 @@ kind: "package-reference"
 
 | 文件 | 作用 |
 |---|---|
-| [`src/client/index.ts`](src/client/index.ts) | 字典、`sessionPanelActivities` 服务、开关、面板、「环境」分栏与项目行 |
+| [`src/client/index.ts`](src/client/index.ts) | 字典、`sessionPanelActivities` 服务、开关、面板、「环境」分栏及其环境行与主目录行 |
 | [`src/client/slots.ts`](src/client/slots.ts) | Slot 声明与组件 props |
 | [`src/client/visibility.ts`](src/client/visibility.ts) | 呈现方式、共享可见性状态、停靠探针与每个会话的停靠空间 |
 | [`src/client/sections.ts`](src/client/sections.ts) | 统一分栏名单投影、用户保存的顺序（「环境」固定第一），以及改变它的移动操作 |
@@ -128,7 +130,8 @@ kind: "package-reference"
 | [`src/client/activities.ts`](src/client/activities.ts) | `sessionPanelActivities` 服务、结构去重、回退时间戳与按会话条目缓存 |
 | [`src/client/island.ts`](src/client/island.ts) | 按分栏顺序推导的会话岛快照与引用稳定的进行中计数 |
 | [`src/client/SessionPanel.module.css`](src/client/SessionPanel.module.css) | 面板的几何、停靠探针、向正文申请位置的规则、分栏标题控件与带标记的行的样式规则 |
-| [`src/client/ProjectRow.tsx`](src/client/ProjectRow.tsx) | 工作目录行 |
+| [`src/client/ProjectRow.tsx`](src/client/ProjectRow.tsx) | 主目录行 |
+| [`src/client/ProjectEnvironmentRow.tsx`](src/client/ProjectEnvironmentRow.tsx) | 环境行：工作区名称和编辑工作区按钮 |
 | [`src/client/PanelFold.tsx`](src/client/PanelFold.tsx) | 被收起自定义列表的收起控件，以 Component Factory 提供 |
 | [`src/client/PanelDetails.tsx`](src/client/PanelDetails.tsx) | 行的悬停卡片里的详情，以 Component Factory 提供 |
 
@@ -143,6 +146,7 @@ kind: "package-reference"
 - [`dsh-client-ui-chat`](../ui-chat/README.zh.md#scroll-ownership)——`conversation.chat.aside` 图层及其 `--dsh-chat-aside-gutter` 属性。
 - [`dsh-client-ui-conversation`](../ui-conversation/README.zh.md#end-reserve)——会话标题栏工具区与主体的末端预留。
 - [`dsh-client-ui-primitives`](../ui-primitives/README.zh.md#component-catalog)——`Button`、`Tooltip`、图标，以及模态层与输入法组合的判断。
+- [`dsh-client-ui-workspace`](../ui-workspace/README.zh.md#workspace-folders)——环境行的按钮打开的编辑工作区对话框。
 
 -----
 
@@ -163,7 +167,9 @@ kind: "package-reference"
 
 - **窄外框使用浮层而非停靠**——正文不会为面板变窄，因此默认正文宽度下 Chat 外框窄于约 1068px，或者正文被拖得很宽时，面板只以浮层显示。
 - **嵌入的 Chat 视图不让位**——嵌入的正文跟随外框宽度，因此面板在其中只在留白本身放得下时停靠。
-- **没有运行环境行**——客户端没有区分本机、SSH 主机或沙箱模式的会话级信息，因此「环境」分栏只显示工作目录。
+- **没有运行环境行**——客户端没有区分本机、SSH 主机或沙箱模式的会话级信息，因此「环境」分栏只显示工作区和会话的主目录。
+- **工作区的其余目录在这里只读**——「环境」分栏把它们列在主目录行之后，并带目录菜单；添加、移除和调整顺序在该工作区的编辑工作区对话框里进行。
+- **目录是否可用靠询问，不靠监视**——**不可用**标签反映 Host 最近一次的答案，在这些行挂载、目录列表变化或窗口重新获得焦点时取得。
 - **不能隐藏分栏**——所有有内容的分栏都会显示；用户可以调整分栏顺序，但不能隐藏某个分栏。
 - **调整顺序需要鼠标**——拖动使用浏览器的拖放，触摸不会触发拖放，面板也不提供用键盘调整顺序的方式。
 - **分栏顺序只保存在一个浏览器里**——它存放在 `localStorage` 中，不会随用户到另一个浏览器或设备。

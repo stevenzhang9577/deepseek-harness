@@ -1,15 +1,8 @@
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 /**
- * Browser half: register `text` as a right-Sidebar tab type.
- *
- * The type reaches the Sidebar through its public path only: the definition into
- * `ctx.sidebarRightTabs`, the body into the keyed `sidebar.right.pane.tab`
- * seat, and the chip title into `sidebar.right.pane.tab.title`, both under the
- * definition's `id`. Nothing here reaches into the Sidebar's store, its
- * panes, or its sequence. The file's metadata comes from the standard
- * `useResource`, served by the `file` provider; the content is this type's own
- * business, read through its face. Every import from another
- * client plugin is a type.
+ * Registers the text tab body and title under the same definition ID. The file resource supplies
+ * metadata while the preview owns page reads.
+ * @see [What it registers](../../README.md#what-it-registers)
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
@@ -28,7 +21,7 @@ import { TextTitle } from './TextTitle.tsx'
 import { TEXTPREVIEW_ID, textDefinition } from './definition.ts'
 import { FILES_PAGE_KIND } from './directory-handoff.ts'
 import { textFace } from './face.ts'
-import { createReadPage } from './rpc.ts'
+import { createReadPage, locationOf } from './rpc.ts'
 import { createTextStore } from './store.ts'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 import { DocumentPreviewRegistry } from './document/registry.ts'
@@ -40,7 +33,6 @@ import { apply as registerImage } from './image/index.ts'
 import { apply as registerPdf } from './pdf/index.ts'
 import { loadPdfModule } from './pdf/LazyPdfBody.tsx'
 import { apply as registerCode } from './code/index.ts'
-import { apply as registerSource } from './source/index.ts'
 import { apply as registerOffice } from './office/index.ts'
 import { apply as registerExcel } from './excel/index.ts'
 import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types'
@@ -58,8 +50,17 @@ export type { TextPage, TextState, TextStore, TextTabState } from './store.ts'
 export type { DocumentContent, DocumentPreviewProps, DocumentScrollNavigation, DocumentTextPage } from './document/contract.ts'
 export type { DocumentLoadMode, DocumentPreviewDefinition } from './document/registry.ts'
 
-/** Lazily loaded operations for rendering complete PDF bytes. */
-export type PdfRenderer = Pick<typeof import('./pdf/pdf.tsx'), 'openPdf' | 'renderPdfPage'>
+type PdfModule = typeof import('./pdf/pdf.tsx')
+type PdfSession = ReturnType<PdfModule['openPdf']>
+
+/** Lazy PDF operations for clients that need a page count and single-page rendering. */
+export interface PdfRenderer {
+  readonly openPdf: (...args: Parameters<PdfModule['openPdf']>) => {
+    readonly document: Promise<Pick<Awaited<PdfSession['document']>, 'numPages' | 'getPage'>>
+    readonly dispose: PdfSession['dispose']
+  }
+  readonly renderPdfPage: PdfModule['renderPdfPage']
+}
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -99,7 +100,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
  * Required browser services: the tab registry, the slot registry, copy, and the
  * workspace Remote for bytes and paged text reads.
  */
-export const inject = ['slots', 'locale', 'sidebarRightTabs', 'remote', 'remote.workspaceFiles', 'configForms', 'resources', 'fileDrag']
+export const inject = ['slots', 'locale', 'sidebarRightTabs', 'remote', 'remote:workspaceFiles', 'configForms', 'resources', 'fileDrag']
 
 /**
  * Client plugin body: register the type, its dictionaries, its body, and its chip title.
@@ -117,7 +118,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
   const store = createTextStore()
   const face = textFace(
     createReadPage(ctx.remote),
-    (file, signal) => ctx.remote.workspaceFiles.readBytes(file.sessionId, file.path, {}, signal),
+    (file, signal) => ctx.remote.workspaceFiles.readBytes(file.sessionId, locationOf(file), {}, signal),
     ctx.resources,
   )
   const source = { getSnapshot: previews.getSnapshot, subscribe: previews.subscribe }
@@ -154,7 +155,6 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
   registerOffice(ctx, config.office.get() ?? OFFICE_DEFAULTS)
   registerExcel(ctx, config.excel.get() ?? EXCEL_DEFAULTS)
   registerCode(ctx)
-  registerSource(ctx, config.newFilePreview)
   const summaryId = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/compaction'
   const t = ctx.locale.bind('documentMarkdown')
   ctx.effect(() => ctx.sidebarRightTabs.register({

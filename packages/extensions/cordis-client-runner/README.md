@@ -69,7 +69,7 @@ The entry installs the vendored Cordis `TimerService`, shared with the Host, in 
 
 ### Inspecting services and slot inputs
 
-A `workspaces` service query includes `WorkspaceCreateRequest` and `WorkspaceDirectory`. Inspect the directory declaration for the path and access modes accepted by `create`.
+A `workspaces` service query includes `DirectoryResource`. Its `path` and optional `access` describe the folders attached to a workspace.
 
 The Slots provider's exact `listSubTree` lookup includes documented owner fields and top-level alias, intersection, and union declarations. Nested field-value types remain named references, so inspecting a Tool view exposes its shared callbacks and stage union without expanding the full Session graph.
 
@@ -90,7 +90,7 @@ Read these pages when the package-level contract is not enough. They move from t
 - [Tool package](../tool-cordis/README.md) — read-only runtime API discovery.
 - [UI package](../ui-cordis/README.md) — the panel and cards that operate this face.
 - [Extensions subsystem](../../../docs/subsystems/extensions.md) — the generated `ctx.dynamicCordisRunner` API and `cordis/*` events.
-- [Client shells and dynamic packages Agent Note](../../../.agents/notes/implemented/architecture/2026-08-15-client-shells-and-dynamic-packages.md) — package placement and build faces for the client halves.
+- [Web client stack rules](../../client/AGENTS.md) — package placement, dependency rules, and build faces for the client halves.
 
 -----
 
@@ -133,7 +133,7 @@ None of its own. Reports travel over RPC and are stored, not appended to the con
 These limits define where the browser half needs special care. They are current package constraints, not a task backlog.
 
 - **A refused resolution is not retried** — the acknowledgement of `resolveRequestRun` is not read, so when the host declines a stale success (`accepted: false`, because the definition's revision moved on while this page was loading) the page keeps what it loaded and does not orchestrate again. The request stays answerable — another page's answer or the caller's cancellation settles it — and the stop that bumped the revision retracts the stale load.
-- **The plugin stays parked until the host namespace exists** — it declares `remote.dynamicCordisRunner`, so it loads no browser half whose host half it could never reach.
+- **The plugin stays parked until the host namespace exists** — it declares `remote:dynamicCordisRunner`, so it loads no browser half whose host half it could never reach.
 - **Slot admission has no carrier** — the dispatched row declares services, not target slots, so per-deployment allow or deny lists for slot admission have nowhere to ride.
 - **Guard whitelists are hand-mirrored twins** — the browser guard replicates the host-side sandbox facade; sharing one specification is deferred.
 

@@ -9,9 +9,6 @@
   ],
   "references": [
     {
-      "path": "../../util/error"
-    },
-    {
       "path": "../../../vendor/cosmokit"
     },
     {
@@ -40,6 +37,9 @@
     },
     {
       "path": "../../util/brand"
+    },
+    {
+      "path": "../../util/error"
     }
   ]
 }

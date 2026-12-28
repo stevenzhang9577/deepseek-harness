@@ -11,9 +11,12 @@
     "src/types.ts",
     "src/changes.ts",
     "src/descent.ts",
-    "src/search.ts"
+    "src/search.ts",
+    "src/scope-auth.ts"
   ],
   "references": [
+    { "path": "../../workspace/workspace" },
+    { "path": "../../session-query/session-query" },
     { "path": "../../util/native-command" },
     {
       "path": "../../../vendor/cordis"
@@ -55,7 +58,10 @@
       "path": "../../subprocess/subprocess"
     },
     {
-      "path": "../../workspace/workspace"
+      "path": "../../fs/fs-exec-host"
+    },
+    {
+      "path": "../../experimental/exec-host"
     }
   ]
 }

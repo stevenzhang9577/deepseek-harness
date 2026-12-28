@@ -279,6 +279,17 @@ export async function scrollIntoView(target: Locator): Promise<void> {
 }
 
 /**
+ * Detect a read of older Session events in a browser request.
+ * @param request - Request observed by Playwright.
+ * @returns whether the caller supplied the backwards pagination cursor.
+ */
+export function isOlderSessionEventsRequest(request: Request): boolean {
+  if (new URL(request.url()).pathname !== '/api/session/events') return false
+  const frame = request.postDataJSON() as { payload?: { args?: { request?: { beforeSeq?: number } } } } | null
+  return frame?.payload?.args?.request?.beforeSeq !== undefined
+}
+
+/**
  * Request one earlier page without scrolling the transcript to its automatic pagination threshold.
  * @param page - Page showing the English Chat history control.
  */
@@ -375,9 +386,18 @@ export async function revealNavigationDrawer(page: Page, locale: 'en' | 'zh' | '
 }
 
 /**
- * Create a Workspace through the sidebar form and open its live composer.
- * Staging the folder keeps repeated connections idempotent. The default name
- * keeps the Session header cwd at `<root>/workspace`.
+ * Drive the hero's workspace picker through the composed directory dialog
+ * until the live composer unlocks. A fresh world has no Workspace, so the boot
+ * lands in the Workspace-trigger view state (startup auto-selection has nothing to
+ * select); every scenario that types into the composer must connect one
+ * first. With nothing to list, activating the composer surface raises the dialog directly —
+ * adding a workspace is the picker's only entry. The directory is staged here
+ * and adopted through the path editor, which is idempotent across the repeated
+ * connects a scenario may make; creating a folder from inside the dialog (the
+ * product's other half of the same route) is covered by
+ * workspace-management.e2e.ts. The default name 'workspace' keeps the session
+ * header cwd at <root>/workspace, the materialization proof several scenarios
+ * assert.
  * @param page - the page under test.
  * @param root - host directory the workspace folder is staged in (the scaffold's `workspaceCwd`).
  * @param name - folder name staged and adopted as the workspace.
@@ -386,16 +406,13 @@ export async function connectFreshWorkspace(page: Page, root: string, name = 'wo
   mkdirSync(join(root, name), { recursive: true })
   await revealNavigationDrawer(page, 'en')
   await page.getByRole('button', { name: 'Add workspace', exact: true }).click()
-  const form = page.getByRole('dialog', { name: 'New workspace' })
-  await form.getByRole('button', { name: 'Add folder…', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Select Workspace Directory' })
+  const dialog = page.getByRole('dialog', { name: 'Select folder' })
   await dialog.waitFor({ timeout: 10_000 })
   await dialog.getByRole('button', { name: 'Edit path' }).click()
   const pathInput = dialog.getByRole('textbox', { name: 'Edit path' })
   await pathInput.fill(join(root, name))
   await pathInput.press('Enter')
   await dialog.getByRole('button', { name: 'Open', exact: true }).click()
-  await form.getByRole('button', { name: 'Create and open a new session', exact: true }).click()
   // The pick connected the workspace: the blank session's live composer
   // replaces the locked placeholder and enables.
   await page.locator('[data-composer-input][contenteditable="true"][data-placeholder="Describe what you want to build, / commands, @ files or sessions"]')
@@ -416,16 +433,13 @@ export async function connectFreshWorkspaceZh(page: Page, root: string, name = '
   mkdirSync(join(root, name), { recursive: true })
   await revealNavigationDrawer(page, 'zh')
   await page.getByRole('button', { name: '添加工作区', exact: true }).click()
-  const form = page.getByRole('dialog', { name: '新建工作区' })
-  await form.getByRole('button', { name: '添加文件夹…', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: '选择工作区目录' })
+  const dialog = page.getByRole('dialog', { name: '选择文件夹' })
   await dialog.waitFor({ timeout: 10_000 })
   await dialog.getByRole('button', { name: '编辑路径' }).click()
   const pathInput = dialog.getByRole('textbox', { name: '编辑路径' })
   await pathInput.fill(join(root, name))
   await pathInput.press('Enter')
   await dialog.getByRole('button', { name: '打开', exact: true }).click()
-  await form.getByRole('button', { name: '创建并打开新会话', exact: true }).click()
   const editable = modelAvailable ? '[contenteditable="true"]' : ''
   await page.locator(`[data-composer-input]${editable}[data-placeholder="描述你想要构建的内容, / 调用指令, @ 文件或对话"]`)
     .waitFor({ timeout: 15_000 })
@@ -689,31 +703,4 @@ export async function waitReporting(
     }
     throw new Error(`${expectation}; the panel rendered "${rendered}"`, { cause: error })
   }
-}
-
-const EXPERIMENTAL_PLUGINS_HEAD = '- heading "实验性插件" [level=3]\n- button "更多"\n- list:\n'
-const CUA_MAIN_CARD_ARIA = [
-  '  - listitem:',
-  '    - button "查看 自动电脑操作": 自动电脑操作',
-  '    - text: 实验性 允许智能体直接操作电脑上的应用程序。',
-  '    - status',
-  '    - switch "启用 自动电脑操作"',
-  '',
-].join('\n')
-
-/**
- * Reconcile the host-dependent Computer Use card at the top of the Chinese Plugins main list so one
- * expected file covers both supported (macOS, Windows) and unsupported (Linux) Hosts.
- * @param snapshot - normalized ARIA snapshot of `[data-plugin-panel]` in Chinese.
- * @returns the snapshot with the Computer Use card present at position 1.
- */
-export function normalizePluginPanelCuaSnapshot(snapshot: string): string {
-  const cuaSupported = process.platform === 'darwin' || process.platform === 'win32'
-  if (cuaSupported) {
-    expect(snapshot).toContain(`${EXPERIMENTAL_PLUGINS_HEAD}${CUA_MAIN_CARD_ARIA}`)
-    return snapshot
-  }
-  expect(snapshot).not.toContain('自动电脑操作')
-  expect(snapshot).toContain(EXPERIMENTAL_PLUGINS_HEAD)
-  return snapshot.replace(EXPERIMENTAL_PLUGINS_HEAD, `${EXPERIMENTAL_PLUGINS_HEAD}${CUA_MAIN_CARD_ARIA}`)
 }

@@ -63,6 +63,7 @@ export async function testAgent(rawId: string, ctx = new Context()) {
     followup: vi.fn((message: UserMessage) => { nextTurn.push(message) }),
     steer: vi.fn((message: UserMessage) => { nextStep.push(message) }),
     inject: vi.fn<Agent['inject']>(),
+    wake: vi.fn<Agent['wake']>(),
     cancel: vi.fn<Agent['cancel']>(),
     whenIdle: () => Promise.resolve(),
     runMaintenance: task => task(new AbortController().signal),

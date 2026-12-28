@@ -21,9 +21,6 @@
       "path": "../../core/agent"
     },
     {
-      "path": "../../fs/fs"
-    },
-    {
       "path": "../sandbox"
     },
     {
@@ -42,10 +39,7 @@
       "path": "../../session/working-directory"
     },
     {
-      "path": "../../workspace/workspace"
-    },
-    {
-      "path": "../../experimental/tool-exec-host"
+      "path": "../../experimental/exec-host-policy"
     }
   ]
 }

@@ -1,6 +1,7 @@
 /** Floating Session panel in the Chat View's aside: unified roster of custom environment/context sections and live activity sections. */
 import {
-  useCallback, useEffect, useId, useMemo, useRef, useState, type AnimationEvent, type DragEvent, type FocusEvent, type ReactNode,
+  useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
+  type AnimationEvent, type DragEvent, type FocusEvent, type ReactNode,
 } from 'react'
 import {
   IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconDragHandleOutlineRegular,
@@ -152,6 +153,35 @@ function motionAfter(
 }
 
 /**
+ * Mark the Conversation around the panel: its body with `data-session-panel-reserve` while the docking
+ * preference is on, and its scrollport with `data-session-panel-moving` while the panel plays its entrance
+ * or exit. Both elements are looked up once, on mount. One effect changes both marks, and the cleanup runs
+ * only on unmount: a cleanup between two changes would let another component's layout effect measure the room
+ * already gone and not yet animated.
+ * @param reserve - whether the docking preference is on.
+ * @param moving - whether the panel plays its entrance or exit.
+ * @returns the ref of an element inside the Conversation.
+ */
+function useConversationMarks(reserve: boolean, moving: boolean): { current: HTMLElement | null } {
+  const inside = useRef<HTMLElement>(null)
+  const marked = useRef<{ readonly body: Element | null | undefined; readonly scrollport: Element | null | undefined }>(null)
+  useLayoutEffect(() => {
+    const body = inside.current?.closest('[data-conversation-content]')
+    const scrollport = inside.current?.closest('[data-conversation-scroll]')
+    marked.current = { body, scrollport }
+    return () => {
+      body?.removeAttribute('data-session-panel-reserve')
+      scrollport?.removeAttribute('data-session-panel-moving')
+    }
+  }, [])
+  useLayoutEffect(() => {
+    marked.current?.body?.toggleAttribute('data-session-panel-reserve', reserve)
+    marked.current?.scrollport?.toggleAttribute('data-session-panel-moving', moving)
+  }, [reserve, moving])
+  return inside
+}
+
+/**
  * Let the reader reorder the sections by dragging a section's drag handle onto
  * another section. The drag is the browser's own, with an offscreen copy of
  * the title row as its image, and a drop moves the section through
@@ -252,21 +282,22 @@ export function SessionPanel({
     setCollapsedSections(current => ({ ...current, [id]: current[id] !== true }))
   }, [])
   const activityEntries: { readonly id: string; readonly items: readonly SessionPanelActivityItem[] }[] = []
-  let budgetItems = 0
   for (const section of sections) {
     if (section.kind !== 'activity') continue
-    // Sections collapsed to title-only or whose fold was manually opened do not count toward the 10-item budget.
-    if (collapsedSections[section.id] === true || expandedSections[section.id] === true) continue
+    // Sections collapsed to title-only do not count toward the 10-item budget; manually expanding a fold does not alter the budget.
+    if (collapsedSections[section.id] === true) continue
     const items = itemsByActivity?.get(section.id) ?? EMPTY_ITEMS
-    if (items.length > 0) {
-      activityEntries.push({ id: section.id, items })
-      budgetItems += items.length
-    }
+    if (items.length > 0) activityEntries.push({ id: section.id, items })
   }
   const autoCollapsed = selectAutoCollapsedSections(activityEntries, ACTIVITY_PANEL_FOLD_THRESHOLD)
   const dismissOverlay = useCallback(() => { closeOverlay(sessionId) }, [closeOverlay, sessionId])
   const [motion, setMotion] = useState<PanelMotion>({ presentation, fits })
   if (motion.presentation !== presentation || motion.fits !== fits) setMotion(motionAfter(motion, presentation, fits, reducedMotion))
+  const inside = useConversationMarks(docks, motion.phase !== undefined)
+  const attachProbe = useCallback((element: HTMLElement | null): void => {
+    inside.current = element
+    probeRef(element)
+  }, [inside, probeRef])
   const rendered = presentation === 'hidden' && motion.leaving !== undefined ? motion.leaving : presentation
   const owner = useMemo((): SessionPanelSectionOwnerProps | undefined => rendered === 'hidden'
     ? undefined
@@ -283,10 +314,9 @@ export function SessionPanel({
   return (
     <>
       <span
-        ref={probeRef}
+        ref={attachProbe}
         className={css.dockProbe}
         data-session-panel-probe=""
-        data-session-panel-reserve={docks ? '' : undefined}
         data-session-panel-moving={motion.phase === undefined ? undefined : ''}
       />
       {owner !== undefined && (
@@ -360,8 +390,7 @@ export function SessionPanel({
                         items={items}
                         dismissOverlay={owner.dismissOverlay}
                         canHover={canHover}
-                        fold={autoCollapsed.has(section.id)
-                          || (expandedSections[section.id] === true && budgetItems + items.length > ACTIVITY_PANEL_FOLD_THRESHOLD)}
+                        fold={autoCollapsed.has(section.id)}
                         expanded={expandedSections[section.id] ?? false}
                         onExpandedChange={setSectionExpanded}
                         renderSlot={renderSlot}
